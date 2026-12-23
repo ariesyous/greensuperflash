@@ -110,7 +110,7 @@ describe('boss', () => {
     expect(b.state).toBe('dead'); expect(w.phase).toBe('won');
   });
   it('arrives after enough crimes, and each broken tank feeds the meter', () => {
-    const w = quiet(); w.solved = T.crimes.toBoss; w.act = 2; run(w, 5.2); expect(w.phase).toBe('boss');
+    const w = quiet(); w.grip = 0; w.act = 2; w.rival.beaten = true; run(w, 5.2); expect(w.phase).toBe('boss');
     const b = w.boss!; run(w, 3); b.tanks = [1, 0, 0]; const p = place(w, 0, 0); w.enemies = []; w.meter = 0;
     run(w, 20, (_, n) => { p.hp = 100; const a = b.angle, dx = b.x + Math.sin(a) * 6 - p.x, dz = b.z + Math.cos(a) * 6 - p.z, d = Math.hypot(dx, dz) + 0.01; return input({ mx: dx / d, mz: dz / d, buttons: n % 24 < 3 ? Btn.Attack : 0 }); }, () => w.meter >= 100);
     expect(w.meter).toBe(100);

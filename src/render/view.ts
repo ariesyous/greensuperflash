@@ -5,7 +5,7 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
-import { GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
 import { floorAt, RAMP, WALL } from '../sim/collision';
 import { standing } from '../sim/memory';
 import { nearestHero } from '../sim/who';
@@ -173,6 +173,7 @@ export class View {
       case 'gate': case 'trialStart': f.burst('coin', e.x, e.y, e.z, 20, 12, 0.3, 8); break;
       case 'trialWon': case 'outpost': f.burst('coin', e.x, e.y, e.z, 44, 17, 0.36, 20, 1.3); f.ring(e.x, 0, e.z, 9, [1, 0.85, 0.4], 0.7); this.kick(0.4); break;
       case 'lock': f.burst('grit', e.x, e.y + 1, e.z, 14, 12, 0.34); f.burst('spark', e.x, e.y + 1, e.z, 12, 12, 0.3); break;
+      case 'smash': { const big = e.s === 'billboard'; f.burst('coin', e.x, e.y, e.z, big ? 34 : 14, big ? 15 : 11, 0.3, 18, 1); f.burst('spark', e.x, e.y, e.z, big ? 20 : 9, 12, 0.32); f.burst('grit', e.x, e.y, e.z, big ? 18 : 7, 10, 0.4); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 30) this.kick(big ? 0.45 : 0.22); break; }
       case 'rescue': f.burst('green', e.x, e.y, e.z, 22, 11, 0.3, 10, 0.9); break;
       case 'beam': if (e.n) { const [tx, ty, tz] = e.s.split(',').map(Number); this.bends.push({ x: e.x, y: e.y, z: e.z, tx, ty, tz, t: 0.12 }); } else f.burst('violet', e.x, e.y, e.z, 8, 8, 0.24, 6); break;
       case 'tool': f.burst('violet', e.x, e.y, e.z, 16, 11, 0.28, 8); break;
@@ -414,6 +415,7 @@ export class View {
     this.tokens.setEnabled(n > 0); this.tokens.thinInstanceCount = n;
     if (n) this.tokens.thinInstanceBufferUpdated('matrix');
     OUTPOSTS.forEach((o, i) => { const r = this.place(-1000 - i, 'booth', o.x + 6.5, 0, o.z + 6.5, Math.PI, 1.9); if (r) r.parts.arm.rotation.z = lerp(r.parts.arm.rotation.z, w.outposts[i].done ? 1.35 : 0, Math.min(1, dt * 4)); });
+    FIXTURES.forEach((f, i) => { this.place(-2000 - i, (f.kind === 'meter' ? 'toll' : f.kind) + (w.broken[i] ? 'Off' : ''), f.x, f.y, f.z, f.a, f.kind === 'billboard' ? 1.5 : 0.4); });
     SHOPS.forEach((o, i) => { this.place(-1100 - i, 'cart', o.x, 0, o.z + 1.6, Math.PI, 1.7); if (!this.far(o.x, o.z) && Math.random() < dt * 3) this.fx.puff('green', o.x + Math.random() * 3 - 1.5, 0.3, o.z - 0.5, 0.16, 3); });
     TRIALS.forEach((t, i) => {
       const live = w.trial?.i === i;

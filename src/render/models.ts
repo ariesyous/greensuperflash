@@ -97,6 +97,12 @@ export const MODELS: Record<string, () => Record<string, Part>> = {
   // A parking meter wired to a time lock.
   meter: () => ({ torso: { geo: G(0.07).cyl(0, 0.9, 0, 0.16, 0.2, 1.8, 6, COAL).box(0, 2.2, 0, 1, 1.2, 0.7, 0xa23b3b, { taper: 0.9 }).cyl(0, 2.9, 0, 0.5, 0.35, 0.4, 8, YELLOW).box(0, 2.3, 0.36, 0.7, 0.5, 0.06, 0xff7a5a, { glow: true, ink: 0 }).box(0, 0.3, 0, 1.5, 0.5, 0.4, YELLOW, { rz: 0.2 }) } }),
   meterOff: () => ({ torso: { geo: G(0.07).cyl(0, 0.5, 0, 0.16, 0.2, 1, 6, COAL).box(0.5, 0.4, 0, 1, 0.8, 0.7, 0x6b7080, { rz: 0.7 }) } }),
+  // What the Levy has put up around town. Always red and yellow, so it reads as theirs.
+  toll: () => ({ torso: { geo: G(0.05).cyl(0, 0.6, 0, 0.09, 0.11, 1.2, 6, COAL).box(0, 1.5, 0, 0.56, 0.7, 0.42, 0xd3423a, { taper: 0.9 }).cyl(0, 1.92, 0, 0.28, 0.16, 0.2, 8, YELLOW).box(0, 1.6, 0.22, 0.36, 0.24, 0.05, 0xffe08a, { glow: true, ink: 0 }) } }),
+  tollOff: () => ({ torso: { geo: G(0.05).cyl(0.06, 0.28, 0, 0.09, 0.11, 0.56, 6, COAL, { rz: -0.3 }).box(0.6, 0.24, 0.15, 0.56, 0.7, 0.42, 0x7a4a48, { rz: 1.4, ry: 0.5 }) } }),
+  camera: () => ({ torso: { geo: G(0.06).cyl(0, 2.1, 0, 0.11, 0.15, 4.2, 6, COAL).box(0, 0.12, 0, 0.6, 0.24, 0.6, YELLOW).box(0, 4.35, 0.25, 0.56, 0.52, 1.1, 0xd3423a, { rx: 0.25 }).box(0, 4.15, 0.88, 0.34, 0.34, 0.1, 0xff5b3a, { glow: true, rx: 0.25 }).box(0, 4.72, 0.2, 0.7, 0.1, 1.3, YELLOW, { rx: 0.25 }) } }),
+  cameraOff: () => ({ torso: { geo: G(0.06).cyl(0, 0.5, 0, 0.12, 0.15, 1, 6, COAL).box(0, 0.12, 0, 0.6, 0.24, 0.6, YELLOW).cyl(0.7, 0.55, 0.3, 0.11, 0.11, 1.9, 6, COAL, { rz: 1.1 }).box(1.5, 0.28, 0.6, 0.56, 0.52, 1, 0x7a4a48, { ry: 0.7 }) } }),
+  billboard: () => ({ torso: { geo: billboard(false) } }), billboardOff: () => ({ torso: { geo: billboard(true) } }),
   snack: () => ({ torso: { geo: G().cyl(0, 0.75, 0, 0.42, 0.34, 1.1, 8, 0xe85d75).cyl(0, 0.75, 0, 0.44, 0.4, 0.4, 8, CREAM, { ink: 0 }).cyl(0, 1.35, 0, 0.46, 0.46, 0.14, 8, CREAM).cyl(0.12, 1.7, 0, 0.05, 0.05, 0.7, 5, ORANGE, { rz: -0.2 }) } }),
   hoop: () => hoop(0xffd34d), hoopNext: () => hoop(0x4fd0c8),
   booth: () => ({
@@ -221,6 +227,15 @@ function citizen(top: number, legs: number): Record<string, Part> {
     armL: { geo: arm(), at: [-0.35, 1.4, 0] }, armR: { geo: arm(), at: [0.35, 1.4, 0] },
     legL: { geo: leg(), at: [-0.14, 0.74, 0] }, legR: { geo: leg(), at: [0.14, 0.74, 0] },
   };
+}
+
+/** A roadside advert for paying up: a big coin and a row of price tags. Broken, only the posts and a torn corner are left. */
+function billboard(torn: boolean): Geo {
+  const g = G(0.07); for (const s of [-1, 1]) g.box(s * 1.7, torn ? 0.7 : 0.9, 0, 0.22, torn ? 1.4 : 1.8, 0.22, COAL).box(s * 1.7, 0.5, -0.5, 0.16, 1.2, 0.16, COAL, { rx: 0.6 });
+  if (torn) return g.box(-1.2, 1.7, 0, 1.4, 0.7, 0.2, 0x7a4a48, { rz: 0.4 }).box(1.1, 0.2, 0.7, 1.9, 0.14, 1.1, 0x7a4a48, { ry: 0.4 });
+  g.box(0, 3, 0, 4.6, 2.5, 0.24, 0xd3423a).box(0, 3, 0.13, 4.2, 2.1, 0.06, 0xfff0c8, { ink: 0, glow: true }).cyl(-1.1, 3, 0.2, 0.75, 0.75, 0.12, 10, YELLOW, { rx: Math.PI / 2 }).box(-1.1, 3, 0.29, 0.18, 0.9, 0.05, 0xa23b3b, { ink: 0 });
+  for (let k = 0; k < 3; k++) g.box(0.95, 3.65 - k * 0.62, 0.2, 1.7 - k * 0.35, 0.34, 0.08, k % 2 ? COAL : 0xd3423a, { ink: 0 });
+  return g;
 }
 
 function wheels(g: Geo, x: number, z: number): Geo {

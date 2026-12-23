@@ -4,6 +4,7 @@ import { TRAM } from './collision';
 import { canHurtCore, isOpenCore, weakSpot } from './weak';
 import type { Enemy, EventKind, Player, Tag, World } from './types';
 import { lv } from './upgrades';
+import { smashAround, temptation } from './grip';
 import { nextRandom } from './rng';
 
 export function emit(w: World, k: EventKind, x: number, y: number, z: number, n = 0, s = '') {
@@ -191,6 +192,7 @@ export function strike(
     if (tag !== 'beam' || w.tick % 24 < 6) emit(w, dmg >= 30 ? 'heavy' : 'hit', t.x, t.y, t.z, dmg);
     n++;
   }
+  if (by && tag !== 'burn') smashAround(w, x, y, z, r, vertical);
   if (n && by && tag !== 'ram' && tag !== 'burn' && tag !== 'env') w.used[tag] = (w.used[tag] ?? 0) + (tag === 'beam' ? 0.2 : 1);
   if (n && by && tag === 'beam' && w.moves[w.moves.length - 1] === 'beam') by.focus = Math.max(0, by.focus);
   else if (n && by && !FREE.includes(tag)) {
@@ -227,6 +229,8 @@ export function aimAt(w: World, p: Player, reach: number): { x: number; z: numbe
     const s = d * (1.6 - cos * 0.6);
     if (s < bs) { bs = s; best = t; bd = d; }
   }
+  const lure = best ? null : temptation(w, p, fx, fz, reach);
+  if (lure) return { x: lure.x, z: lure.z, t: null, d: lure.d };
   if (!best || bd < 0.01) return { x: fx, z: fz, t: best, d: bd };
   return { x: (best.x - p.x) / bd, z: (best.z - p.z) / bd, t: best, d: bd };
 }

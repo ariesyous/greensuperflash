@@ -1,8 +1,9 @@
 import { T } from '../config/tuning';
 import type { Device, Input } from '../input/input';
 import type { View } from '../render/view';
-import { BOUNDS, CITY, districtAt, DISTRICT_NAMES, GLOVE_SPOTS, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
+import { BOUNDS, CITY, districtAt, DISTRICT_NAMES, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
 import { styleRank } from '../sim/combat';
+import { havocLeft } from '../sim/grip';
 import { standing } from '../sim/memory';
 import { shopPrice } from '../sim/street';
 import { STUNTS } from '../sim/stunts';
@@ -19,7 +20,7 @@ const JOBS: Record<CrimeKind, [string, string]> = {
   party: ['Street party', 'Keep the Levy out of the circle'], parcel: ['Ticking parcel', 'Grab it and get it out to sea'], duel: ['Lieutenant', 'Beat them one on one'],
 };
 const LTS = ['Big Fine', 'Lady Late Fee', 'The Adjuster', 'Surge Price'];
-const BOSSES = { toll: ['The Toll Collector', 'Meridian Plaza is closed', 'Toll waived!'], impound: ['The Impounder', 'Your city has been towed', 'Scrapped!'] } as const;
+const BOSSES = { toll: ['The Toll Collector', 'The Levy wants its city back', 'Toll waived!'], impound: ['The Impounder', 'The Levy is towing the whole city', 'Scrapped!'] } as const;
 const MOVES: Record<Tag, string> = { dash: 'dashes', air: 'air strikes', slip: 'Slipstream', throw: 'throws', punch: 'punches', slam: 'Drop Load', charge: 'tackles', beam: 'your beam', tool: 'drafted tools', draft: 'glove drafts', counter: 'counters', ram: 'rams', burn: 'fire', env: 'accidents' };
 const SURPRISES: Record<string, [string, string]> = { blackout: ['Blackout!', 'They cannot see you. Hit harder'], rivals: ['The Tow Crew!', 'A rival gang wants this street'], truck: ['Runaway truck!', 'Get off the red line'], spill: ['Look up!', 'A crane just dropped its cargo'] };
 const TOOL_NAMES = { square: 'Set Square', compass: 'Compass', crane: 'Crane' };
@@ -28,6 +29,7 @@ const PAYS: Record<Reward, string> = { hero: 'Hero upgrade', glove: 'Glove upgra
 const TINT = { quickstep: '#4fd0c8', tonnage: '#f6bf26', plumbline: '#b48bff', freight: '#f47b35' };
 const RANKS = ['', 'Brisk', 'Bold', 'Blazing', 'Headline'];
 const KINDS = { quickstep: 'Quickstep', tonnage: 'Tonnage', plumbline: 'Plumbline', any: 'Any hero', glove: 'Drafting Glove', merge: 'Freight Train' };
+const SMASHED: Record<string, string[]> = { meter: ['Free parking!', 'Refund!', 'Time is up!'], camera: ['Smile!', 'No photos!', 'Click!'], billboard: ['Ad blocked!', 'Unsubscribed!', 'Skip ad!'] };
 const S = 2.4; // map pixels per metre
 const el = <E extends HTMLElement = HTMLElement>(html: string): E => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as E; };
 
@@ -67,6 +69,7 @@ export class Hud {
         <div class="bar"><i data-q="hp"></i><span>HEALTH</span></div><div class="bar merge"><i data-q="merge"></i><span data-q="mergeL">MERGE</span></div>
         <div class="bar pen" data-q="penBar" hidden><i data-q="pen"></i><span data-q="penL">PEN</span></div>
         <div class="bar ink" data-q="inkBar" hidden><i data-q="ink"></i><span data-q="inkL">INK</span></div></div>
+      <div class="grip" data-q="grip"><b class="disp">The Levy's grip</b><div class="bar"><u data-q="gripGhost"></u><i data-q="gripB"></i></div></div>
       <div class="job panel" data-q="job" hidden><div class="t disp" data-q="jobT"></div><div class="d" data-q="jobD"></div><div class="bar"><i data-q="jobB"></i></div>
         <div class="foe" data-q="foe" hidden><b data-q="foeT"></b><div class="bar"><i data-q="foeB"></i></div></div></div>
       <div class="score"><div class="n disp" data-q="score">0</div><div class="c disp" data-q="combo"></div><div class="s" data-q="solved"></div></div>
@@ -137,7 +140,7 @@ export class Hud {
       this.kit.forEach((b, i) => b.classList.toggle('sel', i === p.bp));
     }
     this.text('score', w.score.toLocaleString('en-US')); this.text('combo', w.combo > 1 ? `${w.combo} hits${w.fans > 1 ? ` · ${w.fans} watching` : ''}` : '');
-    this.text('solved', w.phase === 'city' ? `${w.tokens} tokens · ${w.solved} of ${T.crimes.toBoss} jobs` : `${w.tokens} tokens`);
+    this.text('solved', `${w.tokens} tokens`); this.grip(w);
     const rank = styleRank(w);
     q.style.hidden = w.style < 4 && !rank; this.text('styleT', RANKS[rank] || 'Style'); this.fill('styleB', w.style / 100); q.style.dataset.rank = String(rank);
     if (rank > this.rank) { q.style.classList.remove('pop'); void q.style.offsetWidth; q.style.classList.add('pop'); }
@@ -151,6 +154,23 @@ export class Hud {
     this.point(w);
     this.minimap(w);
     this.tips(w, dt);
+  }
+
+  /** The one thing to watch: how much of the city the Levy still holds. It jolts whenever it drops. */
+  private grip(w: World) {
+    const n = this.q.grip; n.hidden = w.phase !== 'city';
+    if (w.grip === this.held) return;
+    const lost = this.held - w.grip; this.held = w.grip;
+    this.fill('gripB', w.grip / 100); this.fill('gripGhost', w.grip / 100);
+    if (lost > 0) { n.classList.remove('hit', 'big'); void n.offsetWidth; n.classList.add(lost > 5 ? 'big' : 'hit'); }
+  }
+  private held = 100;
+
+  /** The opening line: who they are and what to do about it. Play carries on underneath. */
+  opening() {
+    this.hud.querySelectorAll('.shout').forEach((n) => n.remove());
+    const n = el('<div class="shout opening disp"><small>The Levy charges for everything</small>Break their stuff</div>');
+    this.hud.append(n); this.tipT = 3.4; this.q.tip.hidden = true; setTimeout(() => n.remove(), 3400);
   }
 
   /** Three upgrade cards. The city is frozen until one is taken. */
@@ -184,12 +204,12 @@ export class Hud {
       return;
     }
     const live = w.crimes.filter((c) => c.after <= 0), c = live.find((k) => !k.wait);
-    q.job.hidden = !live.length;
-    if (!live.length) return;
+    q.job.hidden = !live.length && w.grip > 0;
+    if (!live.length) { if (w.grip <= 0) { this.text('jobT', 'Their grip is broken'); this.text('jobD', 'Something big is coming to the plaza'); this.fill('jobB', 1); } return; }
     if (!c) {
       const duel = live.find((k) => k.kind === 'duel');
-      this.text('jobT', duel ? LTS[w.cast[w.act % 2]] : live.length > 1 ? 'Two calls. Pick one' : 'Call coming in');
-      this.text('jobD', duel ? 'is waiting for you' : 'Follow a marker to take the job'); this.fill('jobB', 1);
+      this.text('jobT', duel ? LTS[w.cast[w.act % 2]] : live.length > 1 ? 'Two calls. Pick one' : w.solved || w.lost ? 'Call coming in' : 'Trouble ahead');
+      this.text('jobD', duel ? 'is waiting for you' : live.length > 1 ? 'Follow a marker to take the job' : 'Follow the gold marker'); this.fill('jobB', 1);
       return;
     }
     let d = JOBS[c.kind][1], v = c.hp / c.max;
@@ -223,12 +243,12 @@ export class Hud {
         else spots.push({ x: c.x, y: c.kind === 'blimp' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : `${JOBS[c.kind][0]}<br>${PAYS[c.reward]}${c.twist ? `<br>${TWISTS[c.twist]}` : ''}`) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
       }
       const thief = w.enemies.find((e) => e.bag && e.state !== 'down'); if (thief && !on) spots.push({ x: thief.x, y: thief.y + 4, z: thief.z, label: 'Pickpocket', tone: 'hot' });
-      if (!w.gloveFound && !on) { const g = GLOVE_SPOTS[w.gloveSpot]; spots.push({ x: g.x, y: 4, z: g.z, label: 'Something violet', tone: 'violet' }); }
+      if (!w.gloveFound && !on && w.solved) { const g = GLOVE_SPOTS[w.gloveSpot]; spots.push({ x: g.x, y: 4, z: g.z, label: 'Something violet', tone: 'violet' }); }
     }
     const dist = (s: Spot) => Math.hypot(s.x - p.x, s.z - p.z), m = this.mate(w);
     if (m && m.rider < 0 && p.rider < 0) { const s = { x: m.x, y: m.y + 3.6, z: m.z, label: m.ko > 0 ? 'Partner is down' : m.mergeT > 0 ? 'Wants to merge!' : NAMES[m.hero], tone: m.mergeT > 0 ? 'gold' : 'mate' }; if (dist(s) > 16 || m.ko > 0 || m.mergeT > 0) spots.push(s); }
     spots = spots.sort((a, b) => dist(a) - dist(b)).slice(0, this.arrows.length);
-    const taken: { l: number; r: number; t: number; b: number }[] = [];
+    const taken: { l: number; r: number; t: number; b: number }[] = [], job = this.q.job, jobLow = job.hidden ? 0 : job.offsetTop + job.offsetHeight + 4, jobL = job.hidden ? 0 : job.getBoundingClientRect().left, jobR = jobL + job.offsetWidth;
     this.arrows.forEach((n, i) => {
       const s = spots[i];
       n.hidden = !s;
@@ -243,6 +263,7 @@ export class Hud {
       if (this.lastText.get(m) !== t) { m.innerHTML = t; this.lastText.set(m, t); this.sizes.set(m, [m.offsetWidth, m.offsetHeight]); }
       // The nearest goal keeps its place. Anything that would cover it moves up, out of the way.
       const [wide, high] = this.sizes.get(m) ?? [80, 34], box = () => (off ? { l: x - wide / 2, r: x + wide / 2, t: y - 14, b: y + 19 + high } : { l: x - wide / 2, r: x + wide / 2, t: y - 19 - high, b: y + 14 });
+      const b0 = box(); if (b0.t < jobLow && b0.r > jobL && b0.l < jobR) y += jobLow - b0.t; // keep clear of the job panel
       for (let k = 0; k < taken.length; k++) {
         const a2 = box(), hit = taken.find((q) => a2.l < q.r && a2.r > q.l && a2.t < q.b && a2.b > q.t);
         if (!hit) break;
@@ -300,8 +321,10 @@ export class Hud {
       || say('hover', w.time > 0.5 && line, `Aim with the crosshair and hold ${hit} for the beam. ${key('Right click', 'Square', 'Y')} drafts a giant tool, and landing one refills your pen.`)
       || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'A')} to rise. Look down and you can fire from the sky.`)
       || say('fly', w.time > 0.5 && !quick && !line, `Hold ${key('Space', 'Jump', 'A')} to fly. ${hit} next to a car picks it up, then throws it.`)
+      || say('smash', w.time > 7 && w.phase === 'city' && FIXTURES.some((f, i) => !w.broken[i] && Math.hypot(f.x - p.x, f.z - p.z) < 16 && Math.abs(f.y - p.y) < 9), 'Levy meters, cameras and billboards are all yours to break. Wrecks and stunts loosen their grip too.')
       || say('dodge', w.combo > 1, `${dodge} dodges. Time it as a crook swings and everything slows but you.`)
       || say('mix', w.combo > 7, 'Repeating one move makes it weaker. Mix them up to raise your style and fill the Merge meter faster.')
+      || say('enough', w.phase === 'city' && w.havoc > 0 && havocLeft(w) < 0.05 && w.grip > 0, w.act < 2 ? 'You have smashed all you can for now. Take jobs until a lieutenant shows up, and beat them to loosen the rest.' : 'You have smashed all you can. Jobs will finish them off.')
       || say('barrier', near('barrier'), quick ? 'Barrier crooks block from the front. Get behind, strike from the air, or drag them with Slipstream.' : line ? 'Barrier crooks block the beam. Fire down on them from above, or use a tool.' : 'Barrier crooks block from the front. Throw something, or drop on them from above.')
       || say('drone', near('drone'), quick ? `${hit} aims upward by itself, so you can leap at drones.` : 'Fly up to drones, or throw something at them.')
       || say('charger', near('charger'), `Chargers run in a straight line. ${dodge} aside and let them hit a wall.`)
@@ -316,7 +339,7 @@ export class Hud {
       || say('merge2', this.duo && w.meter >= 100 && p.hero !== 'freight', `Meter full! Get close to your partner, then both press ${key('E', 'Merge', 'RB')}. Whoever presses first steers. The other aims and attacks.`)
       || say('merge', !this.duo && w.meter >= 100 && p.hero !== 'freight', `Meter full! ${key('E', 'Merge', 'RB')} calls in your partner and fuses you into Freight Train.`)
       || say('glove', p.glove, `${key('F', 'Draft', 'RT')} drafts the chosen blueprint in solid light. Spend past empty to overcharge it, if you dare.`)
-      || say('chalk', w.time > 14 && !w.gloveFound, 'Those violet chalk arrows lead somewhere. Follow them.')
+      || say('chalk', w.solved > 0 && !w.gloveFound, 'Those violet chalk arrows lead somewhere. Follow them.')
       || say('shop', w.tokens >= shopPrice(w) && w.solved > 0, `You have enough tokens for an extra upgrade. Find a ★ cart. Price: ${shopPrice(w)}.`)
       || say('race', TRIALS.some((t, i) => !w.trialsDone[i] && Math.hypot(t.x - p.x, t.z - p.z) < 16), 'Step into the teal hoop to start a race.')
       || say('post', OUTPOSTS.some((o, i) => !w.outposts[i].done && Math.hypot(o.x - p.x, o.z - p.z) < 26), 'A Levy toll booth. Clear the crew to open the road.'));
@@ -392,8 +415,9 @@ export class Hud {
       case 'denied': this.pow(e, e.s, '#fff6e0', 20); break;
       case 'merge': this.shout('Freight Train!', 'All power to the wheels'); break;
       case 'glove': this.shout('Drafting Glove', 'If you can sketch it, you can build it'); break;
-      case 'crimeStart': this.shout(e.s === 'duel' ? 'One on one!' : JOBS[e.s as CrimeKind][0] + '!'); break;
-      case 'crimeWon': this.shout('Case closed'); break;
+      case 'smash': this.pow(e, any(SMASHED[e.s]), '#ffd34d', e.s === 'billboard' ? 46 : 32); break;
+      case 'crimeStart': if (!this.hud.querySelector('.opening')) this.shout(e.s === 'duel' ? 'One on one!' : JOBS[e.s as CrimeKind][0] + '!'); break;
+      case 'crimeWon': this.shout(e.s === 'duel' ? 'Lieutenant down!' : 'Case closed', this.world && this.world.grip <= 0 ? 'The Levy has lost its grip' : 'The Levy is losing its grip'); break;
       case 'perfect': this.pow(e, 'Whoosh!', '#7fe0d8', 44); break;
       case 'block': if (Math.random() < 0.6) this.pow(e, 'Clonk', '#b9c1c9', 22); break;
       case 'ward': if (Math.random() < 0.4) this.pow(e, 'Protected', '#8dffb0', 20); break;
@@ -457,7 +481,7 @@ export class Hud {
     const again = () => this.titleScreen(low, on), h = save.hero;
     const card = (k: BaseHero, name: string, text: string) => `<button class="pick ${k}${h === k ? ' sel' : ''}" data-a="${k}" aria-pressed="${h === k}"><b class="disp">${name}</b><span>${text}</span></button>`;
     this.open(`<div class="screen title"><div class="in"><div class="logo disp"><span>Merge</span><span>Lane</span></div>
-      <p>A bay city, and a gang that charges for everything. Choose who goes out tonight.</p>
+      <p>The Levy charges this city for everything. Pick a hero and break their stuff until they let go.</p>
       <div class="picks">${card('quickstep', 'Quickstep', 'Runs up walls, strikes at speed')}${card('tonnage', 'Tonnage', 'Flies, throws cars, lands hard')}${card('plumbline', 'Plumbline', 'Hovers, fires a beam, drafts giant tools')}</div>
       <div class="row"><button class="btn" data-a="play">Play</button><button class="btn" data-a="duo">Play together</button><button class="btn alt" data-a="how">How to play</button><button class="btn alt" data-a="set">Settings</button><button class="btn alt" data-a="q">Graphics: ${low ? 'light' : 'full'}</button>
       ${maxHeat() ? `<button class="btn alt" data-a="heat">Surcharge: ${save.heat}</button>` : ''}</div>
@@ -491,7 +515,7 @@ export class Hud {
       <div><h3 class="disp" style="color:#c2521a">Freight Train</h3><p>A full meter fuses you with the crew for ${T.freight.time} seconds. Runs through nearly anything. Special: Full Stop shockwave.</p></div>
       <div><h3 class="disp" style="color:#6a3fd0">Drafting Glove</h3><p>Hidden nearby in every run. Follow the violet chalk, then draft planes, hammers, cannons, walls, ramps and springs out of light.</p></div></div>
       ${this.input.device === 'touch' ? '<p style="font-size:14px">Left thumb moves. Drag on the right to look around. Hits go where you push the stick.</p>' : `<table class="keys">${KEY_ROWS}</table>`}
-      <p style="font-size:14px">Every job you finish earns an upgrade, and some pairs fuse into something wild. After ${T.crimes.toBoss} jobs and two lieutenants, one of two bosses comes out.</p><p style="font-size:14px"><b>Playing together:</b> stand close with a full meter and both press Merge. Whoever pressed first steers, the other aims and attacks. You take turns choosing upgrades.</p><button class="btn" data-a="back">Got it</button></div></div>`, { back });
+      <p style="font-size:14px"><b>Break the Levy's grip:</b> smash their meters, cameras, billboards and toll booths, wreck cars and show off. Jobs loosen it most and earn upgrades, and some pairs fuse into something wild. Beat two lieutenants and empty the bar, and one of two bosses comes out.</p><p style="font-size:14px"><b>Playing together:</b> stand close with a full meter and both press Merge. Whoever pressed first steers, the other aims and attacks. You take turns choosing upgrades.</p><button class="btn" data-a="back">Got it</button></div></div>`, { back });
   }
 
   pauseScreen(w: World, resume: () => void, quit: () => void, change: () => void) {

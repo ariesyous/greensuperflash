@@ -1,6 +1,7 @@
 import { T } from '../../config/tuning';
 import { floorAt, raycast } from '../collision';
 import { aimAt, blast, emit, strike, targets, type Target } from '../combat';
+import { smashAlong } from '../grip';
 import { Btn, type Build, type InputFrame, type Player, type Tool, TOOLS, type World } from '../types';
 import { lv } from '../upgrades';
 import { drive } from './shared';
@@ -100,7 +101,11 @@ function ruledLine(w: World, p: Player, i: InputFrame, aim: Sight, dt: number) {
     o.state = 'flying'; o.by = p.id; const v = o.kind === 'car' ? 15 : 27; o.vx = ux * v; o.vz = uz * v; o.vy = 7;
     break;
   }
-  if (!hit.length) return;
+  if (!hit.length) { // nobody there: cut down whatever the Levy left standing
+    const s = smashAlong(w, { x: ox, y: oy, z: oz }, aim, end, 0.4);
+    if (s >= 0) { p.bx = ox + ux * s; p.by = oy + uy * s; p.bz = oz + uz * s; }
+    return;
+  }
   // Prism: the line bends on to more crooks. Kaleidoscope: it reaches everyone in sight.
   const wild = lv(w, 'kaleido') > 0, n = wild ? 7 : lv(w, 'prism'), from = hit[0].t, done = hit.map((h) => h.t.id);
   if (n) for (const t of near(w, from, wild ? 15 : 9).filter((q) => !done.includes(q.id)).slice(0, n)) {

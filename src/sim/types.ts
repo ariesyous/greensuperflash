@@ -162,7 +162,7 @@ export type EventKind =
   | 'crimeStart' | 'crimeWon' | 'crimeLost' | 'bossStart' | 'bossBreak' | 'bossDead' | 'coin' | 'stomp'
   | 'backup' | 'shoot' | 'slip' | 'denied' | 'boost' | 'dodge' | 'perfect' | 'block' | 'ward' | 'token' | 'snack'
   | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call'
-  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'wreck' | 'mine' | 'hook' | 'surge' | 'join' | 'leave';
+  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'smash' | 'wreck' | 'mine' | 'hook' | 'surge' | 'join' | 'leave';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
@@ -186,6 +186,10 @@ export interface World {
   outposts: { spawned: boolean; done: boolean }[];
   trial: { i: number; gate: number; t: number } | null; trialsDone: boolean[];
   heat: number;
+  /** The Levy's hold on the city, 100 down to 0, and how much of that came from plain smashing. */
+  grip: number; havoc: number;
+  /** Which pieces of Levy property have been smashed, in the order of FIXTURES. */
+  broken: boolean[];
   /** Which boss ends this run, which two lieutenants turn up on the way, and live traffic cones. */
   finale: BossKind; cast: number[]; mines: { id: number; x: number; z: number; t: number; fuse: number }[];
   /** Seconds of blackout left, and runaway tow trucks. */

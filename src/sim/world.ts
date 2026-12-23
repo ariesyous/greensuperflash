@@ -1,8 +1,8 @@
 import { T } from '../config/tuning';
 import { stepBoss, startBoss } from './boss';
-import { GLOVE_SPOTS, isWater, OUTPOSTS, SEA, TRIALS } from './city';
+import { FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SEA, TRIALS } from './city';
 import { collide, floorAt, TRAM } from './collision';
-import { blast, emit, hurtEnemy, strike } from './combat';
+import { blast, dropTokens, emit, hurtEnemy, strike } from './combat';
 import { shuffled, stepCrimes } from './crimes/crimes';
 import { spawnEnemy, stepEnemies } from './enemies/levy';
 import { addFolk, bail, stepBag, stepFolk } from './folk';
@@ -14,7 +14,8 @@ import { stepPlumbline } from './heroes/plumbline';
 import { stepQuickstep } from './heroes/quickstep';
 import { speedOf } from './heroes/shared';
 import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
-import { rivalWaiting, stepRival } from './rival';
+import { rivalSettled, stepRival } from './rival';
+import { chip, nearProperty, spoils, stepProperty } from './grip';
 import { nextRandom } from './rng';
 import { stepMines } from './mines';
 import { layPickups, roomFor, stepStreet, TRAFFIC } from './street';
@@ -78,7 +79,7 @@ export function createWorld(seed: number, players = 1, o: RunOptions = {}): Worl
     crimes: [], boss: null, gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
     meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: [], bossT: 0,
     slow: 0, tokens: 0, bought: 0, atShop: -1, up: {}, pool: o.pool ?? [...START_POOL], picks: 0, offerT: 0, bias: 'tokens', offer: null,
-    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, events: [],
+    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, grip: 100, havoc: 0, broken: FIXTURES.map(() => false), events: [],
     folk: [], fans: 0, dark: 0, trucks: [], lastSurprise: '', bagT: 24, rival: { seen: 0, beaten: false, guard: 'dash', t: 0 }, used: {}, places: {}, stunts: {}, stuntT: 0, boomT: 0,
     chooser: players - 1, finale: o.boss ?? (seed % 2 ? 'toll' : 'impound'), cast: [[0, 1], [3, 1], [0, 3]][Math.abs(seed >> 1) % 3], mines: [],
   };
@@ -108,6 +109,7 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
 
   w.players.forEach((p, n) => stepPlayer(w, p, inputs[n] ?? NO_INPUT, inputs, dt));
   for (const p of w.players) p.prev = (inputs[p.slot] ?? NO_INPUT).buttons;
+  stepProperty(w);
   stepBuilds(w, dt);
   stepEnemies(w, edt);
   stepProps(w, dt);
@@ -120,7 +122,7 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepStreet(w, dt);
   stepBag(w, edt, (x, z) => { spawnEnemy(w, 'attendant', x, z, -80).bag = true; });
   findGlove(w);
-  if (w.phase === 'city' && w.solved >= T.crimes.toBoss && w.act >= 2 && !w.picks && !rivalWaiting(w)) {
+  if (w.phase === 'city' && w.grip <= 0 && w.act >= 2 && !w.picks && rivalSettled(w)) {
     w.bossT += dt;
     if (w.bossT > 5) startBoss(w);
   }
@@ -283,6 +285,7 @@ function smash(w: World, o: Prop, x: number, y: number, z: number) {
   else if (o.hp <= 0) { // a wreck goes up, and can set off the next one
     blast(w, by, x, Math.max(0, y - 0.5), z, T.street.boomR, T.street.boomDmg, 15); emit(w, 'boom', x, y + 0.5, z, T.street.boomR); emit(w, 'wreck', x, Math.max(0, y), z);
     remember(w, x, z, 0, by ? 0.5 : 0);
+    if (by) { spoils(w, T.grip.wreck.score, T.grip.wreck.meter); dropTokens(w, x, Math.max(0, y), z, 1); chip(w, T.grip.car); }
     o.burnt = true; o.hp = 1; o.route = o.lane = 0; o.alarm = 0; // what is left stays on the street, good for one more throw
     const hulls = w.props.filter((q) => q.burnt && q.hp > 0);
     if (hulls.length > T.memory.wrecks) { const far = hulls.sort((a, b) => dist(w, b) - dist(w, a))[0]; if (far !== o) far.hp = 0; }
@@ -346,7 +349,7 @@ function stepProps(w: World, dt: number) {
     const fast = Math.hypot(o.vx, o.vz) > 9;
     if (!towed) threading(w, o);
     let hit = c.hit && fast;
-    if (!hit && fast && !towed && o.by >= 0) hit = strike(w, null, o.x, o.y - 0.4, o.z, spec.r, 1, 4, null, null, 1.4) > 0;
+    if (!hit && fast && !towed && o.by >= 0) hit = strike(w, null, o.x, o.y - 0.4, o.z, spec.r, 1, 4, null, null, 1.4) > 0 || nearProperty(w, o.x, o.y, o.z, spec.r);
     if (hit && !towed && (o.bounce ?? 0) > 0) { // Wrecking Ball: on to the next crook
       o.bounce!--;
       const s = PROP[o.kind], next = w.enemies.filter((e) => e.state !== 'down' && Math.hypot(e.x - o.x, e.z - o.z) > 2.4 && Math.hypot(e.x - o.x, e.z - o.z) < 26).sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z))[0];

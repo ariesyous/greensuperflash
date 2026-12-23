@@ -10,9 +10,13 @@ const R = T.rival;
 const here = (w: World) => w.enemies.find((e) => e.kind === 'lieutenant' && e.variant === 2 && e.state !== 'down');
 
 /** The Adjuster assesses heroes for a living. They turn up three times, ready for whatever you lean on most. */
-export const rivalDue = (w: World) => !w.rival.beaten && w.rival.seen < 3 && !here(w) && w.solved >= [R.first, R.again, R.last][w.rival.seen];
-/** The last visit has to be settled before the boss comes out. */
-export const rivalWaiting = (w: World) => w.rival.seen === 3 && !!here(w);
+export const rivalDue = (w: World) => !w.rival.beaten && w.rival.seen < 3 && !here(w) && w.solved >= R.jobs[w.rival.seen];
+/** The last visit has to be settled before the boss comes out. Someone who wins fast enough to miss it gets it now. */
+export function rivalSettled(w: World): boolean {
+  if (w.rival.beaten) return true;
+  if (w.rival.seen < 3 && !here(w)) { w.rival.seen = 2; arrive(w); }
+  return false;
+}
 
 const STUDY: Tag[] = ['dash', 'air', 'slip', 'throw', 'punch', 'slam', 'charge', 'beam', 'tool', 'draft'];
 export const favourite = (w: World): Tag => STUDY.reduce((a, b) => ((w.used[b] ?? 0) > (w.used[a] ?? 0) ? b : a), STUDY[0]);

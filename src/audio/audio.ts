@@ -75,6 +75,7 @@ export class Sound {
         case 'backup': case 'crimeStart': this.tune([7, 12, 7, 12], 0.12, 'square', 0.12); break;
         case 'crimeWon': this.tune([0, 4, 7, 12, 16], 0.09, 'triangle', 0.26); break;
         case 'crimeLost': this.tune([4, 1, -3], 0.18, 'triangle', 0.22); break;
+        case 'smash': this.hiss(3400, 500, 0.22, 0.42); this.tone('square', 1175 * v, 1175, 0.06, 0.1, now + 0.05); this.tone('square', 1568 * v, 1568, 0.18, 0.1, now + 0.11); break;
         case 'bossStart': this.tone('sawtooth', 60, 40, 1.6, 0.5); this.tune([-12, -11, -12, -6], 0.3, 'sawtooth', 0.14); break;
         case 'bossBreak': this.hiss(4000, 200, 0.7, 0.55); this.tune([24, 19, 28, 16, 31], 0.05, 'square', 0.1); break;
         case 'bossDead': this.tone('sine', 110, 24, 1.6, 0.9); this.hiss(2400, 60, 1.6, 0.7); break;

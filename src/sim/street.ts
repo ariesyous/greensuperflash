@@ -2,6 +2,7 @@ import { T } from '../config/tuning';
 import { CITY, DECK, isOpen, isWater, OUTPOSTS, SHOPS, TRIALS } from './city';
 import { dropTokens, emit, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
+import { chip } from './grip';
 import { nextRandom } from './rng';
 import { nearestHero } from './who';
 import type { World } from './types';
@@ -53,7 +54,7 @@ function stepOutposts(w: World) {
       spawnEnemy(w, 'attendant', o.x + 3, o.z + 2, id); spawnEnemy(w, 'attendant', o.x - 3, o.z + 2, id); spawnEnemy(w, extra, o.x, o.z - 3, id, extra === 'drone' ? 5 : 0);
     } else if (!w.enemies.some((e) => e.crime === id && e.state !== 'down')) {
       s.done = true;
-      score(w, 400); w.meter = Math.min(100, w.meter + 10);
+      score(w, 400); w.meter = Math.min(100, w.meter + 10); chip(w, T.grip.booth);
       dropTokens(w, o.x, 0.2, o.z, T.outpost.tokens);
       w.pickups.push({ id: w.nextId++, x: o.x, y: 0, z: o.z, kind: 'snack', t: 40 });
       emit(w, 'outpost', o.x, 2, o.z);

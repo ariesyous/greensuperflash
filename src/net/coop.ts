@@ -48,7 +48,7 @@ export function tidy(i: InputFrame): InputFrame {
 export function fingerprint(w: World): number {
   let h = 7;
   const add = (v: number) => { h = (Math.imul(h, 31) + Math.round(v * 10)) | 0; };
-  add(w.tick); add(w.rng % 1e6); add(w.nextId); add(w.meter); add(w.solved);
+  add(w.tick); add(w.rng % 1e6); add(w.nextId); add(w.meter); add(w.solved); add(w.grip);
   for (const p of w.players) { add(p.x); add(p.y); add(p.z); add(p.hp); }
   for (const e of w.enemies) { add(e.id); add(e.x); add(e.z); add(e.hp); }
   if (w.boss) { add(w.boss.x); add(w.boss.core); }

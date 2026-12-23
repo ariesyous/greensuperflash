@@ -42,7 +42,7 @@ function title() {
 function play() { begin(fresh(), 0); }
 function begin(w: World, me: number) {
   sound.unlock(); view.reset(); world = w; view.me = hud.me = view.cam.me = me; hud.duo = !!link; held = false; hud.banner(''); view.cam.snap(world);
-  input.clear(); hud.closeScreen(); hud.show(true); bank = 0; setMode('play');
+  input.clear(); hud.closeScreen(); hud.show(true); hud.opening(); bank = 0; setMode('play');
   if (input.device === 'touch') document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   input.capture(canvas);
   if (link && document.hidden) pause(); // busy sending the code to a friend, most likely

@@ -10,12 +10,15 @@ A free 3D superhero game that runs in the browser, on computers and phones, alon
 
 ## How a run goes
 
-1. Calls come in, usually two at once. Pick one by what it is and what it pays.
-2. Something usually goes wrong halfway: a blackout, a rival gang, a runaway truck or falling cargo.
-3. Each finished job offers three upgrades. Take one. Certain pairs fuse into a new power.
-4. After three jobs, and again after six, a lieutenant of the Levy, a gang that charges for everything, calls you out. Two of three appear each run.
-5. The Adjuster crashes up to three jobs, ready for the move you use most. Beat them on the last visit to win a unique power.
-6. After eight jobs and two lieutenants, one of two bosses arrives: the Toll Collector, or the Impounder, a car crusher that walks.
+The Levy charges Port Meridian for everything, and the bar at the top shows their grip on the city. Everything you do loosens it, and when it is gone the boss comes out.
+
+1. Break their stuff. Parking meters, cameras, billboards and toll booths can all be smashed, and wrecked cars and stunts count too.
+2. Calls come in, usually two at once. Pick one by what it is and what it pays. Jobs loosen the grip most.
+3. Something usually goes wrong halfway: a blackout, a rival gang, a runaway truck or falling cargo.
+4. Each finished job offers three upgrades. Take one. Certain pairs fuse into a new power.
+5. After three jobs, and again after six, a lieutenant of the Levy, a gang that charges for everything, calls you out. Two of three appear each run, and each holds on to a piece of the city until beaten.
+6. The Adjuster crashes up to three jobs, ready for the move you use most. Beat them on the last visit to win a unique power.
+7. With the grip gone, after seven to nine jobs and two lieutenants, one of two bosses arrives: the Toll Collector, or the Impounder, a car crusher that walks.
 
 The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode. The city also remembers: burnt-out wrecks and scorch marks stay, and districts come to love or fear you. Nine stunts pay tokens, listed in the pause menu.
 

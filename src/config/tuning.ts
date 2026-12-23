@@ -60,7 +60,7 @@ export const T = {
   wardRange: 11,
 
   crimes: {
-    perAct: 3, toBoss: 8, firstDelay: 2.5, gap: 5, answer: 42, expire: 100,
+    perAct: 3, firstDelay: 0.4, gap: 5, answer: 42, expire: 100,
     van: { hp: 480, speed: 20, limit: 90 },
     shakedown: { safety: 100, drain: 1.5, limit: 140 },
     tram: { momentum: 100, warn: 9, speed: 7.5 },
@@ -69,6 +69,16 @@ export const T = {
     blimp: { hp: 520, speed: 5, y: 9, limit: 75 },
     party: { r: 9, time: 42, every: 7, drain: 5 },
     parcel: { time: 48, r: 2.6 },
+  },
+
+  /**
+   * The Levy's grip on the city, from 100 to 0. The boss comes out when it is gone. `havoc` is how much plain
+   * smashing can add for each lieutenant's stretch of the run, so a wrecker needs seven jobs and a tidy hero nine.
+   */
+  grip: {
+    job: 10, duel: 8, havoc: 6, car: 1.2, stunt: 1.2, booth: 2.5, bump: 8, tempt: 10, love: 0.2,
+    meter: { grip: 0.6, score: 60, meter: 1.5, tokens: 1 }, camera: { grip: 0.8, score: 90, meter: 2, tokens: 1 }, billboard: { grip: 1.6, score: 200, meter: 4, tokens: 3 },
+    wreck: { score: 120, meter: 2.5 },
   },
 
   boss: {
@@ -91,8 +101,8 @@ export const T = {
   /** People and cars. */
   street: { hear: 17, run: 7.5, walk: 1.5, fanRange: 26, fanMeter: 0.35, honk: 0.9, boomR: 5.2, boomDmg: 26 },
   surprise: { min: 7, max: 15, dark: 15, darkDmg: 1.4, truckWarn: 1.7, truckSpeed: 36, truckDmg: 26 },
-  /** The Adjuster. `resist` is what is left of a hit from the move they have studied. */
-  rival: { hp: 620, resist: 0.2, flee: 0.45, first: 2, again: 5, last: 7, stay: 50 },
+  /** The Adjuster. `resist` is what is left of a hit from the move they have studied. Each visit needs this many jobs done. */
+  rival: { hp: 620, resist: 0.2, flee: 0.45, jobs: [2, 4, 6], stay: 50 },
   /** Showing off, and what the city remembers. */
   stunt: { first: 14, again: 4, gap: 5, jump: 58, skim: 75, snipe: 34 },
   memory: { loved: 2, feared: 3, wrecks: 16 },

@@ -1,9 +1,10 @@
 import { T } from '../../config/tuning';
-import { canDrive, CITY, FIGHT_SPOTS, isOpen, isWater, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { canDrive, CITY, FIGHT_SPOTS, isOpen, isWater, PLAZA, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
 import { TRAM, toLocal, WALL } from '../collision';
 import { dropTokens, emit, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { surpriseIn } from '../surprise';
+import { loosen } from '../grip';
 import { speedOf } from '../heroes/shared';
 import { remember } from '../memory';
 import { nextRandom, pick, range } from '../rng';
@@ -36,7 +37,9 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     c.hp = c.max = C.van.hp * grow(w); c.limit = C.van.limit;
   } else if (kind === 'shakedown') {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 130 && !w.crimes.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 40); });
-    const s = pick(w, far.length ? far : FIGHT_SPOTS);
+    // A run opens with a fight in plain sight, straight up the alley from where the hero stands.
+    const opening = wait && !w.solved && !w.lost && Math.hypot(PLAZA.x - lead.x, PLAZA.z - lead.z) < 60;
+    const s = opening ? PLAZA : pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.hp = C.shakedown.safety; c.limit = C.shakedown.limit;
     c.waves = w.solved >= 6 ? 2 : w.solved >= 2 ? 1 : 0;
     crew(w, c, 3 + w.players.length + Math.min(3, Math.floor(w.solved / 2)), w.solved >= 1 ? 1 : 0);
@@ -131,6 +134,7 @@ function finish(w: World, c: Crime, won: boolean) {
   for (const v of w.civs) if (v.crime === c.id) { v.safe = true; v.t = 0; }
   if (won) {
     if (c.kind === 'duel') w.act++; else w.solved++;
+    loosen(w, c.kind === 'duel' ? T.grip.duel : T.grip.job);
     w.picks += c.kind === 'duel' ? 2 : 1; w.offerT = 1.6; w.bias = c.reward;
     const p = nearestHero(w, c);
     dropTokens(w, p.x, p.y, p.z, (c.reward === 'tokens' ? 28 : 8) * (c.twist ? 1.5 : 1));
@@ -180,7 +184,7 @@ export function stepCrimes(w: World, dt: number) {
     if (live.some((c) => c.kind === 'duel' || !c.wait)) return;
     for (const c of live) drop(w, c);
     startCrime(w, 'duel', true);
-  } else if (w.solved < C.toBoss && live.length < (w.solved ? 2 : 1) && !live.some((c) => c.kind === 'duel')) { // two calls at once: pick your job
+  } else if (w.grip > 0 && live.length < (w.solved ? 2 : 1) && !live.some((c) => c.kind === 'duel')) { // two calls at once: pick your job
     if (!w.bag.length) {
       w.bag = shuffled(w);
     }

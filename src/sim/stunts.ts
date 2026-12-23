@@ -1,6 +1,7 @@
 import { T } from '../config/tuning';
 import { CITY, isWater } from './city';
 import { dropTokens, emit, score } from './combat';
+import { chip } from './grip';
 import type { GameEvent, Player, Prop, World } from './types';
 
 /** Showing off pays. Each stunt has a name for the shout and a line for the list in the pause menu. */
@@ -23,6 +24,7 @@ export function stunt(w: World, id: string, p: { x: number; y: number; z: number
   const pay = first ? T.stunt.first : T.stunt.again;
   dropTokens(w, p.x, p.y, p.z, pay); score(w, first ? 400 : 150);
   w.style = Math.min(100, w.style + (first ? 22 : 10)); w.meter = Math.min(100, w.meter + (first ? 10 : 4));
+  chip(w, first ? T.grip.stunt : T.grip.stunt / 2);
   emit(w, 'stunt', p.x, p.y + 2, p.z, first ? 1 : 0, id);
 }
 

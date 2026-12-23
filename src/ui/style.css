@@ -49,6 +49,15 @@ button { font: inherit; color: inherit; }
 .round { position: absolute; pointer-events: auto; width: 40px; height: 40px; border: 3px solid var(--ink); background: var(--paper); border-radius: 50%; font-size: 16px; cursor: pointer; padding: 0; }
 .pausebtn { right: 14px; top: 108px; } .mute { right: 62px; top: 108px; }
 
+/* the Levy's grip: the goal of the whole run */
+.grip { position: absolute; left: 50%; top: 12px; width: min(400px, 34vw); transform: translateX(-50%); text-align: center; color: var(--paper); }
+.grip b { font-weight: 400; font-size: 19px; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; } .grip .bar { height: 17px; margin-top: 3px; border-width: 3px; background: var(--ink); }
+.grip .bar i { background: repeating-linear-gradient(115deg, #d3423a 0 12px, #a23b3b 12px 24px); } .grip .bar u { position: absolute; inset: 0; transform-origin: left; background: var(--paper); transition: transform .5s .25s ease-in; }
+.grip.hit { animation: jolt .22s; } .grip.big { animation: jolt .22s 3; } .grip.big b { color: var(--gold); }
+@keyframes jolt { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 6px)) rotate(-1deg); } 70% { transform: translateX(calc(-50% + 5px)) rotate(1deg); } }
+.grip:not([hidden]) ~ .job { top: 66px; }
+.opening { text-align: center; animation-duration: 3.4s; } .opening small { margin: 0 0 10px; font-size: .42em; }
+
 /* goal markers */
 .mark { position: absolute; left: 0; top: 0; width: 0; height: 0; --c: var(--gold); } .mark.violet { --c: #b48bff; } .mark.hot { --c: var(--hot); }
 .mark i { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; background: var(--ink); clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }
@@ -96,6 +105,8 @@ button { font: inherit; color: inherit; }
 .is-touch .map { width: 98px; height: 98px; right: 8px; top: 62px; bottom: auto; } .is-touch .score { right: 8px; top: 6px; } .is-touch .score .n { font-size: 24px; } .is-touch .score .c { font-size: 17px; min-height: 0; } .is-touch .score .s { display: none; }
 .is-touch .pausebtn { right: 120px; top: 8px; } .is-touch .mute { right: 166px; top: 8px; }
 .is-touch .job { top: 8px; min-width: 200px; max-width: 34vw; left: 46%; padding: 4px 10px 6px; } .is-touch .job .t { font-size: 15px; } .is-touch .job .d { font-size: 11px; }
+.is-touch .grip { top: 6px; left: 46%; width: 30vw; } .is-touch .grip b { font-size: 12px; -webkit-text-stroke-width: 3px; } .is-touch .grip .bar { height: 11px; margin-top: 1px; border-width: 2px; } .is-touch .grip:not([hidden]) ~ .job { top: 38px; }
+.is-touch .opening { left: 46%; top: 42%; font-size: min(6vw, 52px); }
 .is-touch .kit { bottom: 8px; left: 44%; gap: 4px; } .is-touch .kit button { width: 46px; font-size: 9px; padding: 4px 0; } .is-touch .kit button b { font-size: 15px; line-height: 16px; }
 .is-touch .tip { bottom: 66px; font-size: 13px; max-width: 42vw; left: 46%; }
 
@@ -123,10 +134,10 @@ button { font: inherit; color: inherit; }
 .turn { display: none; }
 @media (orientation: portrait) and (pointer: coarse) { .turn { display: flex; z-index: 9; background: var(--ink); color: var(--paper); text-align: center; font-size: 22px; } }
 @media (max-height: 460px) { .title .in { max-width: 460px; margin-left: 4vw; } .logo { font-size: 21vh; } .picks { margin-bottom: 10px; } .pick { padding: 6px 10px; } .pick b { font-size: 19px; } .pick span { font-size: 11px; } .btn { font-size: 18px; padding: 7px 16px; } .btn.alt { font-size: 14px; padding: 7px 11px; } .best { margin-top: 8px; } .deal h2 { font-size: 24px; margin-bottom: 8px; } .up { min-height: 160px; padding: 8px 12px; } .up b { font-size: 19px; } .up p { font-size: 13px; } .title p { margin: 14px 0 12px; font-size: 14px; } .card { padding: 12px 18px; } .card h2 { font-size: 26px; } }
-@media (prefers-reduced-motion: reduce) { .hero.full .bar.merge, .pad.ready { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .grip.hit, .grip.big { animation: none; } .hero.full .bar.merge, .pad.ready { animation: none; } }
 
 /* Tall or narrow windows: the job box drops below the health panel instead of covering it. */
-@media (max-width: 900px) { body:not(.is-touch) .job { top: 128px; left: 14px; transform: none; min-width: 0; width: 276px; max-width: none; } body:not(.is-touch) .tip { max-width: 88vw; } body:not(.is-touch) .kit { left: 14px; transform: none; gap: 3px; } body:not(.is-touch) .kit button { width: 54px; font-size: 10px; } .cards { gap: 8px; } }
+@media (max-width: 900px) { body:not(.is-touch) .grip { width: 26vw; left: 56%; } body:not(.is-touch) .grip b { font-size: 15px; } body:not(.is-touch) .grip ~ .job, body:not(.is-touch) .job { top: 128px; left: 14px; transform: none; min-width: 0; width: 276px; max-width: none; } body:not(.is-touch) .tip { max-width: 88vw; } body:not(.is-touch) .kit { left: 14px; transform: none; gap: 3px; } body:not(.is-touch) .kit button { width: 54px; font-size: 10px; } .cards { gap: 8px; } }
 @media (max-width: 640px) and (min-height: 521px) { .picks { grid-template-columns: 1fr; gap: 6px; } }
 @media (max-height: 460px) { .title .in { max-width: 520px; } .picks { gap: 8px; } }
 

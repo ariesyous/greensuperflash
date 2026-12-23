@@ -206,3 +206,42 @@ export const TRIALS: { name: string; x: number; z: number; time: number; gates: 
   { name: 'Harbor Hoops', x: 26, z: -73, time: 6, gates: [[26, 8, -88], [50, 14, -104], [90, 16, -98], [124, 18, -80], [135, 14, -48], [135, 9, -10]].map(([x, y, z]) => ({ x, y, z })) },
   { name: 'High Rise', x: -17, z: 20, time: 6, gates: [[-34, 12, 17], [-51, 18, 2], [-34, 24, -17], [0, 26, -17], [34, 20, -17], [34, 12, 17]].map(([x, y, z]) => ({ x, y, z })) },
 ];
+
+/** Things the Levy has put up to charge, watch or nag people. All of it can be smashed, and stays smashed for the run. */
+export interface Fixture { kind: 'meter' | 'camera' | 'billboard'; x: number; y: number; z: number; /** Which way it faces. */ a: number; /** Half its width, and its height. */ r: number; h: number }
+
+function putUp(): Fixture[] {
+  const r = { rng: 4711 }, out: Fixture[] = [], busy = [...GLOVE_SPOTS, ...SHOPS, ...TRIALS, ...OUTPOSTS.map((o) => ({ x: o.x + 6.5, z: o.z + 6.5 }))];
+  const add = (kind: Fixture['kind'], x: number, z: number, a: number, y = 0) => {
+    if (!y && (!isOpen(x, z, 0.6) || busy.some((q) => Math.hypot(q.x - x, q.z - z) < 4.5))) return;
+    if (out.some((q) => Math.hypot(q.x - x, q.z - z) < (kind === 'billboard' ? 26 : 3))) return;
+    out.push({ kind, x, y, z, a, ...{ meter: { r: 0.45, h: 1.9 }, camera: { r: 0.5, h: 4.6 }, billboard: { r: 2, h: 4.4 } }[kind] });
+  };
+  // A row beside the starting street and another at the far end of the alley, so there is something to break at once.
+  for (const x of [-9, -5, 5, 9]) { add('meter', x, -28.4, Math.PI); add('meter', x, -5.6, 0); }
+  add('camera', 6, 6, Math.PI * 0.75);
+  // Parking meters in short rows along the kerb.
+  for (let i = 0; i < ROADS_X.length; i++) for (let j = 0; j < ROADS_Z.length; j++) for (const across of [0, 1]) {
+    const i2 = i + across, j2 = j + 1 - across;
+    if (i2 >= ROADS_X.length || j2 >= ROADS_Z.length || !hasRoad(i, j, i2, j2)) continue;
+    const roll = nextRandom(r), side = nextRandom(r) < 0.5 ? 5.7 : -5.7, mx = (ROADS_X[i] + ROADS_X[i2]) / 2, mz = (ROADS_Z[j] + ROADS_Z[j2]) / 2;
+    if (roll < 0.2) for (const k of [-4.5, 0, 4.5]) if (across) add('meter', mx + k, mz + side, side > 0 ? Math.PI : 0); else add('meter', mx + side, mz + k, side > 0 ? -Math.PI / 2 : Math.PI / 2);
+  }
+  // Cameras watching the junctions.
+  for (const x of ROADS_X) for (const z of ROADS_Z) {
+    const roll = nextRandom(r), sx = nextRandom(r) < 0.5 ? 1 : -1, sz = nextRandom(r) < 0.5 ? 1 : -1;
+    if (roll < 0.4) add('camera', x + sx * 6, z + sz * 6, Math.atan2(-sx, -sz));
+  }
+  // Billboards on low roofs, facing the nearest street. A reason to go up.
+  for (const b of CITY) {
+    if (b.base || b.top < 4 || b.top > 15 || b.kind === 'dome' || b.kind === 'silo' || b.kind === 'stack' || nextRandom(r) > 0.6) continue;
+    const gap = (list: number[], v: number) => Math.min(...list.map((q) => Math.abs(q - v))), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const [side] = [
+      { d: gap(ROADS_X, b.x0), x: b.x0 + 0.9, z: cz, a: -Math.PI / 2, wide: b.z1 - b.z0 }, { d: gap(ROADS_X, b.x1), x: b.x1 - 0.9, z: cz, a: Math.PI / 2, wide: b.z1 - b.z0 },
+      { d: gap(ROADS_Z, b.z0), x: cx, z: b.z0 + 0.9, a: Math.PI, wide: b.x1 - b.x0 }, { d: gap(ROADS_Z, b.z1), x: cx, z: b.z1 - 0.9, a: 0, wide: b.x1 - b.x0 },
+    ].filter((q) => q.wide >= 5.5).sort((p, q) => p.d - q.d);
+    if (side && side.d < 9 && !CITY.some((q) => q.top > b.top && side.x > q.x0 - 2 && side.x < q.x1 + 2 && side.z > q.z0 - 2 && side.z < q.z1 + 2)) add('billboard', side.x, side.z, side.a, b.top);
+  }
+  return out;
+}
+export const FIXTURES: Fixture[] = putUp();

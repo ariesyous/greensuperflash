@@ -12,7 +12,7 @@ import { lv } from './upgrades';
 const S = T.street;
 /** What makes people run, and how far away they notice it. */
 const LOUD: Partial<Record<EventKind, number>> = { boom: 26, burst: 18, crash: 15, shock: 14, stomp: 40, heavy: 8, bossStart: 80, truck: 24 };
-const GOOD: Partial<Record<EventKind, number>> = { crimeWon: 45, outpost: 45, trialWon: 40, rivalDown: 60, rivalFled: 40, merge: 34, perfect: 20, bag: 30, gate: 22 };
+const GOOD: Partial<Record<EventKind, number>> = { crimeWon: 45, outpost: 45, trialWon: 40, rivalDown: 60, rivalFled: 40, merge: 34, perfect: 20, bag: 30, gate: 22, smash: 13 };
 
 export function addFolk(w: World, n = 22) {
   for (let i = 0; i < n; i++) w.folk.push({ id: w.nextId++, x: 0, y: -50, z: 0, px: 0, py: -50, pz: 0, vy: 0, facing: 0, look: i % 3, mood: 'stroll', t: 0, road: 0, dir: i % 4 < 2 ? 1 : -1, vertical: i % 2 === 0, dx: 0, dz: 0, cd: nextRandom(w) * 3 });
