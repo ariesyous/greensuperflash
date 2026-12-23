@@ -51,8 +51,10 @@ npm run build    # type check and build to dist/
 - `src/render` draws a small picture and scales it up with hard pixels. `camera.ts` is the behind-the-hero camera, `city.ts` the buildings and streets.
 - `src/net/transport.ts` is where co-op will plug in. The simulation already supports two players, including the shared merge.
 
-All art is built in code and all sound is synthesised, so there are no asset files.
+All in-game art is built in code and all sound is synthesised. The image in `public/merge-lane.jpg` is only used for link previews.
 
 ## Deployment
 
 Pushing to `main` runs the tests and publishes to GitHub Pages. In the repository settings, set Pages to deploy from GitHub Actions first.
+
+If you move the site, update the absolute URLs in `og:url` and `og:image` in `index.html` so shared links point to the new location.
