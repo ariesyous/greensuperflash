@@ -35,6 +35,15 @@ const TWISTS: Record<Twist, string> = { '': '', rush: 'Rush job: less time', dro
 const PAYS: Record<Reward, string> = { hero: 'Hero upgrade', glove: 'Glove upgrade', tokens: 'Tokens', merge: 'Full Merge meter' };
 /** For phones, where two calls have to fit on two lines. */
 const PAYS_SHORT: Record<Reward, string> = { hero: 'upgrade', glove: 'glove', tokens: 'tokens', merge: 'meter' };
+/** Tips for phones: one short line each. A tip missing from here shows its first sentence. */
+const BRIEF: Record<string, string> = {
+  move: 'Sprint to run up walls and over water', hover: 'Aim, then hold <b>Beam</b>', smash: 'Smash meters, cameras and billboards', free: 'You heal faster in free districts',
+  late: 'A call is about to run out', notice: 'Failed jobs bring the boss early', dodge: '<b>Dodge</b> as they swing to slow time', mix: 'Mix your moves for more style', enough: 'Nothing left to smash. Take a job',
+  barrier: 'Hit barrier crooks from above', drone: 'Jump or fly up to hit drones', charger: '<b>Dodge</b> chargers into a wall', clerk: 'Catch the clerk in green first', repo: '<b>Dodge</b> when the red line turns thick',
+  fans: 'A crowd fills your Merge meter faster', drop: '<b>Drop</b> from higher to hit harder', slip: '<b>Slip</b> past a crowd to drag it along', tram: 'Push the tram from the front', chase: 'Bounce off awnings to reach the roofs',
+  crane: 'Get out of the red ring!', press: 'Hit the furnace while the ram is up', heist: 'Stop them drilling the vault', molten: 'Knock crooks into the metal', traffic: 'Knock crooks into the traffic',
+  merge2: 'Get close and both press <b>Merge</b>', merge: 'Meter full! Press <b>Merge</b>', glove: '<b>Draft</b> builds the chosen tool', chalk: 'Follow the violet chalk arrows', shop: 'Spend tokens at a ★ cart', race: 'Step into the teal hoop to race', post: 'Clear the toll booth crew',
+};
 const TINT = { quickstep: '#4fd0c8', tonnage: '#f6bf26', plumbline: '#b48bff', freight: '#f47b35' };
 const RANKS = ['', 'Brisk', 'Bold', 'Blazing', 'Headline'];
 const KINDS = { quickstep: 'Quickstep', tonnage: 'Tonnage', plumbline: 'Plumbline', any: 'Any hero', glove: 'Drafting Glove', merge: 'Freight Train' };
@@ -215,7 +224,7 @@ export class Hud {
 
   private job(w: World) {
     const b = w.boss, q = this.q, adj = w.enemies.find((e) => e.kind === 'lieutenant' && e.variant === 2 && e.state !== 'down');
-    q.foe.hidden = !adj;
+    q.foe.hidden = !adj; q.job.classList.remove('calls');
     if (adj) { this.text('foeT', `The Adjuster. Ready for ${MOVES[w.rival.guard]}`); this.fill('foeB', adj.hp / adj.max); if (!w.crimes.some((c) => c.after <= 0)) { q.job.hidden = false; this.text('jobT', 'Unfinished business'); this.text('jobD', w.rival.seen === 3 ? 'Settle it for good' : 'Drive them off'); this.fill('jobB', 1); return; } }
     if (b && b.state !== 'dead') {
       const open = isOpenCore(b), toll = b.kind === 'toll';
@@ -232,7 +241,7 @@ export class Hud {
     }
     if (w.final && w.phase === 'city') { q.job.hidden = false; this.text('jobT', 'Final notice'); this.text('jobD', 'The boss is on its way to the plaza, and it is furious'); this.fill('jobB', 1 - w.bossT / T.notice.delay); return; }
     const live = w.crimes.filter((c) => c.after <= 0), c = live.find((k) => !k.wait);
-    q.job.hidden = !live.length && w.grip > 0;
+    q.job.hidden = !live.length && w.grip > 0; if (!c && live.length && !live.some((k) => k.kind === 'duel')) q.job.classList.add('calls');
     if (!live.length) { if (w.grip <= 0) { this.text('jobT', 'Their grip is broken'); this.text('jobD', 'Something big is coming to the plaza'); this.fill('jobB', 1); } return; }
     if (!c) {
       const duel = live.find((k) => k.kind === 'duel');
@@ -368,7 +377,8 @@ export class Hud {
     const p = this.self(w), d = this.input.device, key = (k: string, t: string, g: string) => (d === 'touch' ? `<b>${t}</b>` : `<kbd>${d === 'pad' ? g : k}</kbd>`);
     const say = (id: string, when: boolean, html: string) => {
       if (!when || this.tipsSeen.has(id)) return false;
-      this.tipsSeen.add(id); this.q.tip.innerHTML = html; this.q.tip.hidden = false; this.tipT = 6.5;
+      const brief = d === 'touch'; // small screens get a short line, for a shorter time
+      this.tipsSeen.add(id); this.q.tip.innerHTML = brief ? BRIEF[id] ?? html.match(/^.*?[.!](?=\s|$)/)?.[0] ?? html : html; this.q.tip.hidden = false; this.tipT = brief ? 4 : 6.5;
       return true;
     };
     const near = (kind: string) => w.enemies.some((e) => e.kind === kind && e.state !== 'down' && Math.hypot(e.x - p.x, e.z - p.z) < 22), quick = p.base === 'quickstep', line = p.base === 'plumbline', hit = key('Click', 'Hit', 'X'), dodge = key('Shift', 'Dodge', 'B');
