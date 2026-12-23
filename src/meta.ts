@@ -1,8 +1,8 @@
 import { byId, LOCKED, START_POOL } from './sim/upgrades';
-import type { World } from './sim/types';
+import type { BaseHero, World } from './sim/types';
 
 /** What carries over between runs, kept in this browser only. */
-interface Save { rep: number; wins: number; heat: number; best: number; hero: 'quickstep' | 'tonnage' }
+interface Save { rep: number; wins: number; heat: number; best: number; hero: BaseHero }
 const KEY = 'ml.save', STEP = 6;
 
 function load(): Save {

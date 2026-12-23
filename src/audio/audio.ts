@@ -89,6 +89,18 @@ export class Sound {
         case 'trialWon': case 'outpost': this.tune([12, 16, 19, 24, 28], 0.07, 'triangle', 0.24); break;
         case 'trialLost': this.tune([7, 3], 0.15, 'triangle', 0.18); break;
         case 'spring': this.tone('sine', 180, 900, 0.25, 0.3); break;
+        case 'beam': if (!e.n) { this.tone('sawtooth', 1500 * v, 900, 0.22, 0.09); this.hiss(4200, 2600, 0.2, 0.12); } break;
+        case 'tool': this.tune([19, 26, 31], 0.03, 'sine', 0.18); this.hiss(500, 2200, 0.2, 0.25); break;
+        case 'honk': this.tone('square', e.n === 1 ? 196 : 349, e.n === 1 ? 190 : 345, e.n === 2 ? 0.16 : 0.26, 0.07); this.tone('square', e.n === 1 ? 247 : 440, e.n === 1 ? 240 : 436, e.n === 2 ? 0.16 : 0.26, 0.06); break;
+        case 'eek': this.tone('sine', 900 * v, 1500, 0.16, 0.07); break;
+        case 'yay': this.tone('triangle', 520 * v, 780, 0.2, 0.1); break;
+        case 'boom': this.tone('sine', 110, 26, 0.7, 0.8); this.hiss(2200, 90, 0.7, 0.7); break;
+        case 'surprise': case 'truck': this.tune([6, 0, 6, 0], 0.09, 'sawtooth', 0.12); break;
+        case 'rival': this.tune([-5, -4, 1, 2, -5], 0.13, 'sawtooth', 0.14); break;
+        case 'rivalFled': this.hiss(3000, 300, 0.6, 0.35); this.tune([2, 1, -4], 0.12, 'square', 0.1); break;
+        case 'rivalDown': case 'fused': this.tune([0, 7, 12, 19, 24, 31], 0.07, 'square', 0.14); break;
+        case 'resist': this.tone('square', 210, 180, 0.12, 0.16); break;
+        case 'bag': case 'carry': this.tune([12, 19, 24], 0.06, 'triangle', 0.22); break;
         case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
       }
     }

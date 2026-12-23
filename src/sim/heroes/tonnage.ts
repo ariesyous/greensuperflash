@@ -67,7 +67,7 @@ function attack(w: World, p: Player) {
     const vx = a.x * N.throwSpeed, vz = a.z * N.throwSpeed;
     const vy = a.t ? Math.max(-24, Math.min(16, ((a.t.y - (p.y + 2.9)) * N.throwSpeed) / Math.max(4, a.d) + (0.5 * T.gravity * a.d) / N.throwSpeed)) : 4;
     const o = w.props.find((q) => q.id === p.held);
-    if (o) { o.state = 'flying'; o.by = p.id; o.vx = vx; o.vz = vz; o.vy = vy; }
+    if (o) { o.state = 'flying'; o.by = p.id; o.vx = vx; o.vz = vz; o.vy = vy; o.bounce = lv(w, 'wreck') ? 5 : 0; }
     const e = w.enemies.find((q) => q.id === p.held);
     if (e) { e.state = 'flung'; e.t = 0; e.vx = vx; e.vz = vz; e.vy = vy; }
     p.held = -1;
@@ -124,6 +124,10 @@ export function slamLand(w: World, p: Player) {
   const r = N.slamRadius + Math.min(6, h * 0.28);
   blast(w, p, p.x, p.y, p.z, r, N.slamDmg + Math.min(50, h * 1.9), 20, 'slam');
   if (lv(w, 'seismic')) { p.echoT = 0.4; p.echoR = r * 1.35; }
+  if (lv(w, 'meteor') && h > 6) for (let n = 0; n < 6; n++) { // the sky comes down with you
+    const e = w.enemies.filter((q) => q.state !== 'down' && Math.hypot(q.x - p.x, q.z - p.z) < 24)[n], a = n * 1.047 + p.facing, x = e ? e.x : p.x + Math.sin(a) * 8, z = e ? e.z : p.z + Math.cos(a) * 8, y = p.y + 22 + n * 5;
+    w.shots.push({ id: w.nextId++, kind: 'meteor', x, y, z, px: x, py: y, pz: z, vx: 0, vy: -40, vz: 0, dmg: 36, t: 0, by: p.id });
+  }
   score(w, 10);
   p.slam = 0; p.vy = 0;
   emit(w, 'shock', p.x, p.y + 0.3, p.z, r);

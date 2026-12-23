@@ -10,7 +10,7 @@ export function emit(w: World, k: EventKind, x: number, y: number, z: number, n 
 }
 
 export function score(w: World, base: number) {
-  w.score += Math.round(base * (1 + Math.min(w.combo, 40) * 0.05));
+  w.score += Math.round(base * (1 + Math.min(w.combo, 40) * 0.05) * (1 + styleRank(w) * 0.15)); // showing off pays
 }
 
 /** 0 to 4: how stylish the current fight is. */
@@ -20,13 +20,16 @@ const FREE: Tag[] = ['ram', 'draft', 'burn', 'env'];
 /** Repeating one move makes it weaker; a move you have not used lately hits harder. */
 export function freshness(w: World, tag: Tag): number {
   if (FREE.includes(tag)) return 1;
+  if (tag === w.rival.guard && lv(w, 'loophole')) return 1.4;
+  if (tag === 'air' && lv(w, 'skip')) return 1.1;
+  if (tag === 'beam') return 1; // the pen running dry is limit enough
   return Math.max(T.style.floor, T.style.fresh - T.style.stale * w.moves.filter((m) => m === tag).length);
 }
 
 function landed(w: World, dmg: number, tag: Tag) {
   if (tag === 'burn' || tag === 'env') return;
   const f = freshness(w, tag), rank = styleRank(w);
-  w.combo++;
+  if (tag !== 'beam' || w.tick % 24 < 6) w.combo++;
   w.comboT = 3;
   w.bestCombo = Math.max(w.bestCombo, w.combo);
   w.style = Math.min(100, w.style + Math.min(40, dmg) * 0.22 * Math.max(0.1, f - 0.35));
@@ -42,7 +45,7 @@ export function dropTokens(w: World, x: number, y: number, z: number, n: number)
 /** A crook backed by a clerk nearby shrugs off most damage. */
 export const warded = (w: World, e: Enemy) => e.kind !== 'clerk' && w.enemies.some((c) => c.kind === 'clerk' && c.state !== 'down' && c.state !== 'held' && Math.hypot(c.x - e.x, c.z - e.z) < T.wardRange);
 
-const BREAKS: Tag[] = ['slam', 'throw', 'ram', 'draft', 'counter', 'slip', 'env', 'burn'];
+const BREAKS: Tag[] = ['slam', 'throw', 'ram', 'draft', 'counter', 'slip', 'env', 'burn', 'tool'];
 /** Barriers stop frontal blows. Get behind, hit from above, throw something, or counter. */
 function guarded(e: Enemy, dx: number, dz: number, tag: Tag) {
   if (BREAKS.includes(tag)) return false;
@@ -63,10 +66,15 @@ export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: numbe
     dmg *= 0.08; kb *= 0.15;
     emit(w, 'block', e.x + Math.sin(e.facing), e.y + 1.3, e.z + Math.cos(e.facing));
   } else if (e.kind === 'charger' && e.state === 'stun') dmg *= 1.8;
+  if (e.variant === 2 && e.kind === 'lieutenant') {
+    if (tag === w.rival.guard) { dmg *= T.rival.resist; kb = 0; if (tag !== 'beam' || w.tick % 24 < 6) emit(w, 'resist', e.x, e.y + 3, e.z); }
+    if (w.rival.seen < 3) dmg = Math.min(dmg, Math.max(0, e.hp - e.max * T.rival.flee)); // they always leave themselves a way out
+  }
   if (warded(w, e)) { dmg *= 0.25; emit(w, 'ward', e.x, e.y + 1.4, e.z); }
   e.hp -= dmg;
   e.hurt = 0.15;
   if (tag === 'burn' && e.hp > 0) return;
+  if (tag === 'beam' && e.hp > 0) { const k = e.kind === 'lieutenant' ? 0 : 1; e.vx = e.vx * (1 - 0.45 * k) + dx * kb * k; e.vz = e.vz * (1 - 0.45 * k) + dz * kb * k; return; }
   const big = e.kind === 'bruiser' || e.kind === 'charger' || e.kind === 'lieutenant';
   const mass = e.kind === 'lieutenant' ? 0.12 : big ? 0.45 : e.kind === 'barrier' ? 0.6 : 1;
   e.vx = dx * kb * mass; e.vz = dz * kb * mass;
@@ -84,7 +92,8 @@ export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: numbe
 export function knockout(w: World, e: Enemy) {
   score(w, e.kind === 'lieutenant' ? 2500 : e.max * 1.1);
   emit(w, 'down', e.x, e.y + 1.4, e.z, 1, e.kind);
-  dropTokens(w, e.x, e.y, e.z, e.kind === 'lieutenant' ? 16 : e.elite ? 4 : 1);
+  dropTokens(w, e.x, e.y, e.z, e.bag ? 14 : e.kind === 'lieutenant' ? 16 : e.elite ? 4 : 1);
+  if (e.bag) emit(w, 'bag', e.x, e.y + 2, e.z);
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
   if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
@@ -166,6 +175,7 @@ export function strike(
   let n = 0;
   if (by) {
     dmg *= freshness(w, tag) * (1 + lv(w, 'strong') * 0.12) * (tag === 'draft' ? 1 + lv(w, 'nib') * 0.25 : 1);
+    if (w.dark > 0) dmg *= T.surprise.darkDmg; // they never see it coming
     if (by.focus > 0 && tag !== 'burn') { dmg *= 1.7 + lv(w, 'timing') * 0.4; kb *= 1.4; }
   }
   for (const t of targets(w)) {
@@ -175,10 +185,12 @@ export function strike(
     const ux = dir ? dir.x : d > 0.01 ? dx / d : 0, uz = dir ? dir.z : d > 0.01 ? dz / d : 1;
     hits?.push(t.id);
     t.apply(dmg, ux, uz, kb, by, tag);
-    emit(w, dmg >= 30 ? 'heavy' : 'hit', t.x, t.y, t.z, dmg);
+    if (tag !== 'beam' || w.tick % 24 < 6) emit(w, dmg >= 30 ? 'heavy' : 'hit', t.x, t.y, t.z, dmg);
     n++;
   }
-  if (n && by && !FREE.includes(tag)) {
+  if (n && by && tag !== 'ram' && tag !== 'burn' && tag !== 'env') w.used[tag] = (w.used[tag] ?? 0) + (tag === 'beam' ? 0.2 : 1);
+  if (n && by && tag === 'beam' && w.moves[w.moves.length - 1] === 'beam') by.focus = Math.max(0, by.focus);
+  else if (n && by && !FREE.includes(tag)) {
     by.focus = 0;
     w.moves.push(tag);
     if (w.moves.length > 6) w.moves.shift();

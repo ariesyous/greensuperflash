@@ -22,6 +22,13 @@ export const T = {
     punchDmg: 26, punchKb: 17, punchRange: 3.6, punchCd: 0.36, throwSpeed: 42, chargeDmg: 30, chargeSpeed: 44,
     slamSpeed: 62, slamCd: 3.5, slamRadius: 5, slamDmg: 28,
   },
+  plumbline: {
+    max: 15, accel: 60, grip: 8, brake: 70, friction: 40, airMax: 24, airAccel: 44, rise: 15, sink: 18, ceiling: 34,
+    // The ruled line: hits per second, reach, and how long the pen lasts before it runs dry.
+    beamEvery: 0.1, beamDmg: 6.2, beamReach: 27, beamWidth: 0.75, beamKb: 3, penUse: 0.36, penFill: 0.5, penDry: 0.35,
+    toolCd: 1.9, squareDmg: 40, squareR: 5.6, squareKb: 24, compassDmg: 13, compassR: 5.4, compassEvery: 0.26, craneDmg: 58, craneR: 4.8, craneReach: 22,
+    life: { square: 0.42, compass: 3, crane: 1.15 },
+  },
   freight: {
     time: 20, max: 36, accel: 34, grip: 3, brake: 40, friction: 14, jump: 14,
     ramDmg: 24, ramSpeedDmg: 1.1, ramKb: 26, boost: 50, boostTime: 0.5, boostCd: 1.1,
@@ -51,13 +58,15 @@ export const T = {
   wardRange: 11,
 
   crimes: {
-    perAct: 4, toBoss: 12, firstDelay: 2.5, gap: 5, answer: 42, expire: 100,
+    perAct: 3, toBoss: 8, firstDelay: 2.5, gap: 5, answer: 42, expire: 100,
     van: { hp: 480, speed: 20, limit: 90 },
     shakedown: { safety: 100, drain: 1.5, limit: 140 },
     tram: { momentum: 100, warn: 9, speed: 7.5 },
     locks: { count: 6, each: 11 },
     roofs: { count: 5, limit: 85 },
     blimp: { hp: 520, speed: 5, y: 9, limit: 75 },
+    party: { r: 9, time: 42, every: 7, drain: 5 },
+    parcel: { time: 48, r: 2.6 },
   },
 
   boss: {
@@ -67,6 +76,11 @@ export const T = {
     stompWarn: 0.9, stompSpeed: 15, stompR: 18, stompDmg: 20,
   },
 
+  /** People and cars. */
+  street: { hear: 17, run: 7.5, walk: 1.5, fanRange: 26, fanMeter: 0.35, honk: 0.9, boomR: 5.2, boomDmg: 26 },
+  surprise: { min: 7, max: 15, dark: 15, darkDmg: 1.4, truckWarn: 1.7, truckSpeed: 36, truckDmg: 26 },
+  /** The Adjuster. `resist` is what is left of a hit from the move they have studied. */
+  rival: { hp: 620, resist: 0.2, flee: 0.45, first: 2, again: 5, last: 7, stay: 50 },
   shop: { price: 35, step: 20 },
   trial: { tokens: 30, reach: 4 },
   outpost: { wake: 44, tokens: 10 },

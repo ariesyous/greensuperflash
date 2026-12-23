@@ -1,8 +1,9 @@
 import { T } from '../../config/tuning';
-import { canDrive, CITY, FIGHT_SPOTS, isOpen, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { canDrive, CITY, FIGHT_SPOTS, isOpen, isWater, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
 import { TRAM, toLocal, WALL } from '../collision';
 import { dropTokens, emit, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
+import { surpriseIn } from '../surprise';
 import { speedOf } from '../heroes/shared';
 import { nextRandom, pick, range } from '../rng';
 import type { Crime, CrimeKind, EnemyKind, Reward, Twist, World } from '../types';
@@ -18,7 +19,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
     hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
     twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, ['rush', 'drones', 'volatile'] as Twist[]) : '',
-    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0,
+    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, surprise: -1, carrier: -1,
   };
   if (kind === 'van') {
     let best = -1;
@@ -61,6 +62,22 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     const a = nextRandom(w) * 6.28;
     c.x = Math.max(-120, Math.min(90, lead.x + Math.sin(a) * 70)); c.z = Math.max(-40, Math.min(130, lead.z + Math.cos(a) * 70)); c.y = C.blimp.y;
     c.angle = Math.atan2(-c.x, 40 - c.z); c.hp = c.max = C.blimp.hp * grow(w); c.limit = C.blimp.limit;
+  } else if (kind === 'party' || kind === 'parcel') {
+    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 130 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
+    c.x = s.x; c.z = s.z;
+    if (kind === 'party') {
+      c.limit = C.party.time;
+      for (let n = 0; n < 7; n++) w.civs.push({ id: w.nextId++, y: 0, x: s.x + Math.sin(n * 0.9) * 3.2, z: s.z + Math.cos(n * 0.9) * 3.2, crime: c.id, t: n * 0.4, safe: false });
+    } else { // somewhere out at sea that is a decent run away
+      let q = { x: 160, z: 0 }, best = Infinity;
+      for (let n = 0; n < 200; n++) {
+        const x = range(w, SEA.x0 + 12, SEA.x1 - 12), z = range(w, SEA.z0 + 12, SEA.z1 - 12), d = Math.hypot(x - s.x, z - s.z);
+        if (d < 70 || d > 190 || ![[0, 0], [11, 0], [-11, 0], [0, 11], [0, -11]].every(([a, b]) => isWater(x + a, z + b))) continue;
+        const e = Math.abs(d - 105) + nextRandom(w) * 30; if (e < best) { best = e; q = { x, z }; }
+      }
+      c.spots.push({ x: q.x, y: 0, z: q.z, done: false });
+      c.limit = C.parcel.time + Math.hypot(q.x - s.x, q.z - s.z) * 0.08;
+    }
   } else if (kind === 'duel') {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.limit = 1e9;
@@ -83,6 +100,8 @@ const exits = (i: number, j: number) => [[i + 1, j], [i - 1, j], [i, j + 1], [i,
 /** A hero has arrived, so the clock starts. */
 function begin(w: World, c: Crime) {
   c.wait = false; c.t = 0;
+  if (c.kind !== 'duel') c.surprise = surpriseIn(w);
+  if (c.kind === 'parcel') crew(w, c, 4, 0);
   for (const p of w.players) p.wind = !!w.up.wind;
   if (c.twist === 'drones') for (let n = 0; n < 3; n++) spawnEnemy(w, 'drone', c.x + n * 3 - 3, c.z + 4, c.id, 7).mad = true;
   if (c.kind === 'roofs' && w.solved >= 3) for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', c.x + n * 4, c.z, c.id, 9).mad = true;
@@ -142,6 +161,8 @@ export function stepCrimes(w: World, dt: number) {
     else if (c.kind === 'roofs') roofs(w, c);
     else if (c.kind === 'blimp') blimp(w, c, dt);
     else if (c.kind === 'duel') duel(w, c);
+    else if (c.kind === 'party') party(w, c, dt);
+    else if (c.kind === 'parcel') parcel(w, c);
     else shakedown(w, c, dt);
   }
   w.crimes = w.crimes.filter((c) => c.after < 6);
@@ -158,8 +179,7 @@ export function stepCrimes(w: World, dt: number) {
     startCrime(w, 'duel', true);
   } else if (w.solved < C.toBoss && live.length < (w.solved ? 2 : 1) && !live.some((c) => c.kind === 'duel')) { // two calls at once: pick your job
     if (!w.bag.length) {
-      w.bag = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'shakedown'];
-      for (let i = w.bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [w.bag[i], w.bag[j]] = [w.bag[j], w.bag[i]]; }
+      w.bag = shuffled(w);
     }
     const next = w.bag.findIndex((k) => !live.some((c) => c.kind === k));
     if (next >= 0) startCrime(w, w.bag.splice(next, 1)[0], true); else w.bag = [];
@@ -171,6 +191,61 @@ export function stepCrimes(w: World, dt: number) {
 function drop(w: World, c: Crime) {
   c.state = 'lost'; c.after = 99;
   w.enemies = w.enemies.filter((e) => e.crime !== c.id); w.civs = w.civs.filter((v) => v.crime !== c.id);
+}
+
+/** Every kind of job once, in a new order. */
+export function shuffled(w: World): CrimeKind[] {
+  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel'];
+  for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  return bag;
+}
+
+const clearOut = (w: World, c: Crime) => { for (const e of w.enemies) if (e.crime === c.id && e.state !== 'down') { e.state = 'down'; e.t = 0; e.vy = 8; } };
+
+/** A street party the Levy wants to bill. Keep them out of the circle until the music stops. */
+function party(w: World, c: Crime, dt: number) {
+  const R = C.party, crooks = w.enemies.filter((e) => e.crime === c.id && e.state !== 'down');
+  c.cd -= dt;
+  if (c.cd <= 0 && c.t < c.limit - 6 && crooks.length < 9) {
+    c.cd = R.every;
+    const from = nextRandom(w) * 6.28, n = 3 + Math.min(3, Math.floor(w.solved / 2));
+    for (let k = 0, tries = 0; k < n && tries < 50; tries++) {
+      const a = from + (k - n / 2) * 0.3 + nextRandom(w) * tries * 0.12, x = c.x + Math.sin(a) * 19, z = c.z + Math.cos(a) * 19;
+      if (!isOpen(x, z, 1)) continue;
+      const kinds: EnemyKind[] = w.solved < 2 ? ['attendant'] : ['attendant', 'attendant', 'barrier', 'charger'];
+      spawnEnemy(w, k === 0 && w.solved > 3 ? 'bruiser' : pick(w, kinds), x, z, c.id); k++;
+    }
+    if (c.t > 1) emit(w, 'backup', c.x, 3, c.z);
+  }
+  const inside = crooks.filter((e) => e.state !== 'stun' && e.state !== 'held' && Math.hypot(e.x - c.x, e.z - c.z) < 5.5).length;
+  c.hp = Math.min(100, c.hp - inside * R.drain * dt + (inside ? 0 : 2 * dt));
+  if (inside) c.hurt = 0.1;
+  if (c.hp <= 0) return finish(w, c, false);
+  if (c.t > c.limit) { finish(w, c, true); clearOut(w, c); }
+}
+
+/** A ticking parcel. Grab it and get it out over the water before it goes off. */
+function parcel(w: World, c: Crime) {
+  const to = c.spots[0], p = w.players.find((q) => q.id === c.carrier);
+  c.hp = Math.max(0, 1 - c.t / c.limit) * 100;
+  if (c.t > c.limit) { emit(w, 'boom', c.x, 1, c.z, 9); return finish(w, c, false); }
+  if (!p) {
+    const q = w.players.find((h) => h.ko <= 0 && h.rider < 0 && Math.hypot(h.x - c.x, h.z - c.z) < C.parcel.r && h.y - c.y < 3);
+    if (q) { c.carrier = q.id; c.cd = 4; emit(w, 'carry', c.x, 2, c.z); }
+    return;
+  }
+  if (p.ko > 0) { c.carrier = -1; c.x = p.safeX; c.z = p.safeZ; c.y = 0; return; } // dropped it
+  c.x = p.x; c.y = p.y; c.z = p.z;
+  c.cd -= T.dt;
+  if (c.cd <= 0 && w.enemies.filter((e) => e.crime === c.id && e.state !== 'down').length < 7) {
+    c.cd = 7;
+    for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', p.x + p.vx * 0.8 + n * 5 - 2, p.z + p.vz * 0.8 + 4, c.id, p.y + 8).mad = true;
+  }
+  if (Math.hypot(p.x - to.x, p.z - to.z) < 11) {
+    to.done = true; c.x = to.x; c.z = to.z; c.y = 0;
+    emit(w, 'boom', to.x, 1, to.z, 12); emit(w, 'splash', to.x, 0, to.z, 3);
+    finish(w, c, true); clearOut(w, c);
+  }
 }
 
 function duel(w: World, c: Crime) {

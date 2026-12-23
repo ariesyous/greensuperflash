@@ -1,7 +1,7 @@
 import { T } from '../../config/tuning';
-import { isWater } from '../city';
+import { isOpen, isWater } from '../city';
 import { collide, floorAt } from '../collision';
-import { emit, hurtPlayer, knockout, strike, warded } from '../combat';
+import { emit, hurtEnemy, hurtPlayer, knockout, strike, warded } from '../combat';
 import { thinkSpecial } from './specials';
 import { turnTo } from '../heroes/shared';
 import { nextRandom } from '../rng';
@@ -12,7 +12,7 @@ export function spawnEnemy(w: World, kind: EnemyKind, x: number, z: number, crim
   const hp = T.enemies[kind].hp * (1 + w.solved * 0.05 + w.heat * 0.3) * (elite ? 1.8 : 1);
   const e: Enemy = {
     id: w.nextId++, kind, x, y, z, px: x, py: y, pz: z, vx: 0, vy: 0, vz: 0, hp, max: hp,
-    facing: nextRandom(w) * 6.28, state: 'chase', t: nextRandom(w), crime, hurt: 0, mad: false, ground: true, elite, ward: false, variant: 0, next: 0, dx: 0, dz: 1,
+    facing: nextRandom(w) * 6.28, state: 'chase', t: nextRandom(w), crime, hurt: 0, mad: false, ground: true, elite, ward: false, variant: 0, next: 0, dx: 0, dz: 1, team: 0, bag: false,
   };
   w.enemies.push(e);
   return e;
@@ -71,13 +71,20 @@ function stepEnemy(w: World, e: Enemy, dt: number) {
 
 function think(w: World, e: Enemy, dt: number) {
   const spec = T.enemies[e.kind];
-  let tx = e.x, tz = e.z, ty = 0, d = Infinity, hero = null;
+  if (e.bag) { scarper(w, e, dt); return; }
+  let tx = e.x, tz = e.z, ty = 0, d = Infinity, hero = null, foe: Enemy | null = null;
+  const sight = w.dark > 0 ? 9 : 17; // nobody sees far in a blackout
   for (const p of w.players) {
     if (p.ko > 0 || p.rider >= 0) continue;
     const q = Math.hypot(p.x - e.x, p.z - e.z);
-    if (q < d && (e.mad || q < 17 || w.boss)) { d = q; tx = p.x; tz = p.z; ty = p.y; hero = p; }
+    if (q < d && ((e.mad && w.dark <= 0) || q < sight || w.boss)) { d = q; tx = p.x; tz = p.z; ty = p.y; hero = p; }
   }
-  if (!hero) { // no hero in sight: lean on the nearest citizen
+  if (e.kind !== 'booter' && w.enemies.some((o) => o.team)) for (const o of w.enemies) { // two gangs, one street
+    if (o.team === e.team || o.state === 'down' || o.state === 'held' || o.kind === 'drone' || o.bag) continue;
+    const q = Math.hypot(o.x - e.x, o.z - e.z);
+    if (q < d * 0.8 && q < 20) { d = q; tx = o.x; tz = o.z; ty = o.y; foe = o; hero = null; }
+  }
+  if (!hero && !foe) { // no hero in sight: lean on the nearest citizen
     for (const c of w.civs) {
       if (c.safe) continue;
       const q = Math.hypot(c.x - e.x, c.z - e.z);
@@ -93,12 +100,13 @@ function think(w: World, e: Enemy, dt: number) {
     e.vx *= 0.8; e.vz *= 0.8;
     if (e.t < (e.kind === 'bruiser' ? 0.75 : e.kind === 'barrier' ? 0.6 : 0.5)) return;
     e.state = 'recover'; e.t = 0;
-    if (!hero) return;
-    if (e.kind === 'booter') {
+    if (!hero && !foe) return;
+    if (hero && (e.kind === 'booter' || e.next === 9)) {
+      e.next = 0;
       const v = 21, tt = d / v;
       w.shots.push({
         id: w.nextId++, kind: 'clamp', x: e.x + ux, y: e.y + 1.6, z: e.z + uz, px: e.x, py: e.y + 1.6, pz: e.z,
-        vx: ux * v, vz: uz * v, vy: (ty + 1 - e.y - 1.6) / tt + 7 * tt, dmg: spec.dmg, t: 0, by: e.id,
+        vx: ux * v, vz: uz * v, vy: (ty + 1 - e.y - 1.6) / tt + 7 * tt, dmg: e.kind === 'booter' ? spec.dmg : 8, t: 0, by: e.id,
       });
       emit(w, 'throw', e.x, e.y + 1.6, e.z);
     } else {
@@ -106,6 +114,10 @@ function think(w: World, e: Enemy, dt: number) {
       for (const p of w.players) {
         const dx = p.x - e.x, dz = p.z - e.z, q = Math.hypot(dx, dz);
         if (q < spec.range + 0.9 && dx * s + dz * c > 0 && Math.abs(p.y - e.y) < 2) hurtPlayer(w, p, spec.dmg * (e.elite ? 1.4 : 1), s, c, e.kind === 'bruiser' ? 24 : e.kind === 'barrier' ? 16 : 9);
+      }
+      for (const o of w.enemies) if (o.team !== e.team && o.state !== 'down' && o.state !== 'held') {
+        const dx = o.x - e.x, dz = o.z - e.z;
+        if (Math.hypot(dx, dz) < spec.range + 1 && dx * s + dz * c > 0) { hurtEnemy(w, o, spec.dmg * 1.7, s, c, 12); emit(w, 'hit', o.x, o.y + 1, o.z, 10); }
       }
       emit(w, 'swing', e.x + s, e.y + 1.2, e.z + c);
     }
@@ -117,7 +129,7 @@ function think(w: World, e: Enemy, dt: number) {
     return;
   }
 
-  const stop = hero ? spec.range * 0.85 : 2;
+  const stop = hero || foe ? spec.range * 0.85 : 2;
   let mx = 0, mz = 0;
   if (d > stop) { mx = ux; mz = uz; }
   else if (e.kind === 'booter' && hero && d < 6) { mx = -ux; mz = -uz; }
@@ -129,5 +141,26 @@ function think(w: World, e: Enemy, dt: number) {
   const m = Math.hypot(mx, mz), s = m > 1 ? spec.speed / m : spec.speed, k = Math.min(1, 10 * dt);
   if (isWater(e.x + mx * 1.5, e.z + mz * 1.5) && e.y < 0.5) { mx = 0; mz = 0; }
   e.vx += (mx * s - e.vx) * k; e.vz += (mz * s - e.vz) * k;
-  if (hero && d <= spec.range && Math.abs(ty - e.y) < (e.kind === 'booter' ? 20 : 2.2) && e.t > 0.35) { e.state = 'windup'; e.t = 0; }
+  // Out of reach overhead? Then things get thrown.
+  if (hero && e.kind !== 'booter' && ty - e.y > 3.4 && d < 22 && e.t > 2.6) { e.next = 9; e.state = 'windup'; e.t = 0; return; }
+  if ((hero || foe) && d <= spec.range && Math.abs(ty - e.y) < (e.kind === 'booter' ? 20 : 2.2) && e.t > 0.35) { e.state = 'windup'; e.t = 0; }
+}
+
+/** A pickpocket runs for the clearest way out, and only stops when somebody stops them. */
+function scarper(w: World, e: Enemy, dt: number) {
+  const p = w.players[0], speed = 12.5;
+  if (e.next <= 0) {
+    e.next = 0.35;
+    const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1;
+    let best = -Infinity;
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4, x = Math.sin(a), z = Math.cos(a);
+      let free = 0; while (free < 5 && isOpen(e.x + x * (free + 1) * 2.4, e.z + z * (free + 1) * 2.4, 0.7)) free++;
+      const s = free * 1.2 + ((x * dx + z * dz) / d) * (d < 24 ? 4 : 1.5) + (x * e.dx + z * e.dz) * 1.6;
+      if (free && s > best) { best = s; e.dx = x; e.dz = z; }
+    }
+  }
+  e.next -= dt;
+  const k = Math.min(1, 7 * dt); e.vx += (e.dx * speed - e.vx) * k; e.vz += (e.dz * speed - e.vz) * k;
+  turnTo(e, Math.atan2(e.vx, e.vz), 12 * dt);
 }

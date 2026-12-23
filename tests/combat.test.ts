@@ -82,7 +82,7 @@ describe('crimes', () => {
     expect(c.state).toBe('won');
     const w2 = quiet(), d = startCrime(w2, 'van'); place(w2, 0, -90); run(w2, T.crimes.van.limit + 1, undefined, () => d.state !== 'active'); expect(d.state).toBe('lost'); expect(w2.lost).toBe(1);
     const w3 = quiet(), v = startCrime(w3, 'van'); run(w3, 1);
-    w3.builds.push({ id: 5000, kind: 'wall', x: v.x + Math.sin(v.angle) * 8, y: 0, z: v.z + Math.cos(v.angle) * 8, angle: v.angle, scale: 1, over: false, t: 0, life: 9, cd: 0, hp: 60, by: -1 });
+    w3.builds.push({ id: 5000, kind: 'wall', x: v.x + Math.sin(v.angle) * 8, y: 0, z: v.z + Math.cos(v.angle) * 8, angle: v.angle, scale: 1, over: false, t: 0, life: 9, cd: 0, hp: 60, by: -1, hook: -1 });
     const hp = v.hp; run(w3, 1.2); expect(v.hp).toBeLessThan(hp - 60);
   });
   it('a shakedown is won by clearing the crew and lost by ignoring it', () => {
@@ -135,7 +135,7 @@ describe('fighting smarter than mashing', () => {
   });
   it('a charger that hits a wall is left dazed', () => {
     const w = quiet(), p = place(w, -51, 56), e = spawnEnemy(w, 'charger', -51, 48, -1); e.mad = true;
-    w.builds.push({ id: 5000, kind: 'wall', x: -51, y: 0, z: 53, angle: 0, scale: 1, over: false, t: 0, life: 99, cd: 0, hp: 60, by: p.id });
+    w.builds.push({ id: 5000, kind: 'wall', x: -51, y: 0, z: 53, angle: 0, scale: 1, over: false, t: 0, life: 99, cd: 0, hp: 60, by: p.id, hook: -1 });
     let dazed = false; run(w, 6, () => input(), () => (dazed ||= e.state === 'stun')); expect(dazed).toBe(true);
   });
   it('both heroes can reach a drone', () => {

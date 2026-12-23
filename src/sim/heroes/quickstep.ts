@@ -14,11 +14,13 @@ export function stepQuickstep(w: World, p: Player, i: InputFrame, pressed: numbe
     if (strike(w, p, p.x, p.y, p.z, 1.9, dmg, Q.dashKb + p.keepSpeed * 0.25, d, p.hits, 2.2, p.move)) {
       if (lv(w, 'parcel')) p.atkCd = Math.min(p.atkCd, 0.12 - lv(w, 'parcel') * 0.03);
       relay(w, p, dmg * 0.7);
+      if (lv(w, 'skip')) p.atkCd = 0;
     }
     if (p.atkT <= 0) {
       // Keep the speed you came in with: chaining strikes should feel like flowing, not stopping.
       const s = Math.max(9, p.keepSpeed);
       p.vx = d.x * s; p.vz = d.z * s; p.vy = Math.min(p.vy, 4);
+      if (lv(w, 'skip') && p.hits.length) { p.vy = 11; p.ground = false; } // bounce on to the next one
     }
   } else if (p.dodgeT > 0) p.vy -= T.gravity * dt;
   else if (p.wall) {
@@ -91,6 +93,10 @@ function slipstream(w: World, p: Player, dt: number) {
   const tx = p.x - ux * 2.6, tz = p.z - uz * 2.6, reach = Q.slipRadius + lv(w, 'tailwind') * 2;
   let caught = false;
   const end = p.spT <= 0;
+  if (lv(w, 'devil')) {
+    if (w.tick % 8 === 0) w.zones.push({ x: tx, y: p.y, z: tz, r: 3.4, t: 0, life: 0.6, dmg: 13 });
+    if (end) w.zones.push({ x: tx, y: p.y, z: tz, r: 4, t: 0, life: 6, dmg: 15, roam: true });
+  }
   for (const e of w.enemies) {
     if (e.state === 'down' || e.state === 'held' || e.kind === 'bruiser' || e.kind === 'lieutenant' || e.kind === 'charger') continue;
     const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);

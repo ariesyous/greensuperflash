@@ -45,6 +45,28 @@ const MODELS: Record<string, () => Record<string, Part>> = {
     legL: { geo: G(0.06).box(0, -0.32, 0, 0.44, 0.64, 0.5, 0x24555c).box(0, -0.74, 0.08, 0.5, 0.34, 0.74, CREAM).box(0, -0.9, 0.08, 0.54, 0.08, 0.78, ORANGE), at: [-0.32, 0.95, 0] },
     legR: { geo: G(0.06).box(0, -0.32, 0, 0.44, 0.64, 0.5, 0x24555c).box(0, -0.74, 0.08, 0.5, 0.34, 0.74, CREAM).box(0, -0.9, 0.08, 0.54, 0.08, 0.78, ORANGE), at: [0.32, 0.95, 0] },
   }),
+  // Surveyor with a head for heights: long violet coat, coral sash, flat eyeshade, drawings rolled on the back.
+  plumbline: () => {
+    const V = 0x6a48c8, CORAL = 0xff8067, DEEP = 0x3a2a6b;
+    const arm = () => G().box(0, -0.26, 0, 0.21, 0.56, 0.23, V).box(0, -0.5, 0, 0.27, 0.12, 0.29, CORAL).box(0, -0.64, 0, 0.2, 0.2, 0.22, CREAM);
+    const leg = () => G().box(0, -0.34, 0, 0.22, 0.68, 0.26, CREAM).box(0, -0.7, 0.05, 0.27, 0.18, 0.42, DEEP), armR = arm();
+    armR.cyl(0, -0.72, 0.42, 0.07, 0.11, 1.1, 6, CORAL, { rx: Math.PI / 2 }).cyl(0, -0.72, 1.08, 0, 0.09, 0.26, 6, 0xe4d2ff, { rx: Math.PI / 2, glow: true, ink: 0.02 });
+    return {
+      torso: { geo: G().box(0, 1.24, 0, 0.62, 0.74, 0.4, V, { taper: 1.14 }).box(0, 0.7, -0.05, 0.86, 0.5, 0.56, V, { taper: 0.72 }).box(0, 0.94, 0, 0.66, 0.16, 0.46, CORAL).box(0, 1.34, 0.19, 0.2, 0.52, 0.08, CREAM).box(0, 1.6, 0, 0.5, 0.14, 0.44, DEEP)
+        .cyl(-0.2, 1.4, -0.34, 0.12, 0.12, 1.15, 7, CREAM, { rz: 0.35 }).cyl(0.12, 1.36, -0.36, 0.12, 0.12, 1.05, 7, 0xcdb8ff, { rz: 0.35 }).cyl(0.36, 0.66, 0.2, 0.09, 0, 0.3, 6, 0xf6bf26) },
+      head: { geo: G().box(0, 0.26, 0, 0.42, 0.46, 0.42, 0x8d5a3b).box(0, 0.5, -0.06, 0.5, 0.2, 0.5, 0x2b2440).cyl(0, 0.68, -0.14, 0.17, 0.2, 0.26, 7, 0x2b2440).box(0, 0.44, 0.3, 0.56, 0.06, 0.4, 0xc9a4ff, { glow: true, ink: 0.03 }).box(0, 0.44, 0, 0.5, 0.1, 0.5, CORAL), at: [0, 1.66, 0] },
+      armL: { geo: arm(), at: [-0.44, 1.52, 0] }, armR: { geo: armR, at: [0.44, 1.52, 0] }, legL: { geo: leg(), at: [-0.16, 0.8, 0] }, legR: { geo: leg(), at: [0.16, 0.8, 0] },
+      sheet: { geo: G(0.03).box(0, 0, 0, 1.7, 0.05, 1.3, 0xb48bff, { glow: true }).box(0, 0.03, 0, 1.5, 0.03, 0.05, CREAM, { glow: true, ink: 0 }).box(0, 0.03, 0, 0.05, 0.03, 1.1, CREAM, { glow: true, ink: 0 }).box(0, 0.03, 0.4, 1.5, 0.03, 0.04, CREAM, { glow: true, ink: 0 }), at: [0, 0, 0] },
+    };
+  },
+  // The Tow Crew: a rival outfit in hazard orange and navy.
+  tow: () => levy(1, 0xe8752f, 0x24406b), towBig: () => levy(1.55, 0xe8752f, 0x24406b),
+  thief: () => { const p = levy(1, 0x4a4a58, 0x20202a); p.torso.geo.ball(0, 1.3, -0.5, 0.46, 0.5, 0.42, 0xe85d75, { n: 7 }).box(0, 1.62, -0.5, 0.3, 0.12, 0.3, YELLOW); return p; },
+  lt2: () => adjuster(),
+  truck: () => ({ torso: { geo: wheels(G(0.08).box(0, 1.5, 1.9, 2.4, 2, 1.9, 0xe8752f).box(0, 2, 2.6, 2.1, 0.8, 0.7, 0x2c3e55).box(0, 0.95, -0.9, 2.3, 0.7, 4, 0x24406b).box(0, 2.1, -1.5, 0.4, 2.8, 0.4, STEEL, { rx: -0.55 }).cyl(0, 2.6, -2.7, 0.3, 0.3, 0.3, 8, YELLOW).box(0, 0.8, 3, 2.7, 0.8, 0.4, STEEL).box(-0.6, 2.7, 1.9, 0.5, 0.3, 0.5, 0xffd34d, { glow: true }).box(0.6, 2.7, 1.9, 0.5, 0.3, 0.5, 0xff5b3a, { glow: true }).box(-0.8, 1.2, 2.9, 0.4, 0.3, 0.1, 0xfff0b8, { glow: true }).box(0.8, 1.2, 2.9, 0.4, 0.3, 0.1, 0xfff0b8, { glow: true }), 1.15, 1.7) } }),
+  parcel: () => ({ torso: { geo: G(0.07).box(0, 0.7, 0, 1.3, 1.2, 1.3, 0xc08a52).box(0, 0.7, 0, 0.3, 1.26, 1.36, 0xd3423a, { ink: 0 }).box(0, 0.7, 0, 1.36, 1.26, 0.3, 0xd3423a, { ink: 0 }).cyl(0, 1.5, 0, 0.44, 0.44, 0.3, 9, CREAM).box(0, 1.68, 0.12, 0.08, 0.06, 0.34, 0xff5b3a, { glow: true, ink: 0 }).ball(0, 1.9, 0, 0.16, 0.16, 0.16, 0xff5b3a, { n: 6, glow: true }) } }),
+  tomato: () => ({ torso: { geo: G(0.04).ball(0, 0, 0, 0.24, 0.22, 0.24, 0xe23c3c, { n: 6 }) } }),
+  meteor: () => ({ torso: { geo: G(0.08).ball(0, 0, 0, 0.9, 1, 0.9, 0xff8a3a, { n: 6, glow: true }).ball(0, 0.9, 0, 0.6, 1.2, 0.6, 0xffd34d, { n: 5, glow: true }) } }),
   attendant: () => levy(1),
   booter: () => { const p = levy(1); p.armR.geo.cyl(0, -0.72, 0.2, 0.36, 0.36, 0.16, 8, YELLOW, { rx: 1.57 }); return p; },
   bruiser: () => levy(1.55),
@@ -95,8 +117,8 @@ const MODELS: Record<string, () => Record<string, Part>> = {
   boss: () => boss(),
 };
 
-function levy(s: number): Record<string, Part> {
-  const khaki = 0xb9a36b, cap = 0xa23b3b, arm = () => G().box(0, -0.24 * s, 0, 0.2 * s, 0.5 * s, 0.22 * s, khaki).box(0, -0.55 * s, 0, 0.2 * s, 0.18 * s, 0.22 * s, 0xf1ead8);
+function levy(s: number, khaki = 0xb9a36b, cap = 0xa23b3b): Record<string, Part> {
+  const arm = () => G().box(0, -0.24 * s, 0, 0.2 * s, 0.5 * s, 0.22 * s, khaki).box(0, -0.55 * s, 0, 0.2 * s, 0.18 * s, 0.22 * s, 0xf1ead8);
   const leg = () => G().box(0, -0.32 * s, 0, 0.24 * s, 0.64 * s, 0.28 * s, 0x4d4a55).box(0, -0.68 * s, 0.06 * s, 0.27 * s, 0.16 * s, 0.42 * s, 0x2a2a33);
   const armR = arm();
   if (s === 1) armR.cyl(0, -0.66, 0.36, 0.06, 0.07, 0.85, 6, 0xf1ead8, { rx: Math.PI / 2 });
@@ -134,6 +156,19 @@ function lateFee(): Record<string, Part> {
     torso: { geo: G(0.07).box(0, 2.1, 0, 0.9, 1.2, 0.6, 0x4a3a6a, { taper: 1.25 }).box(0, 1.25, -0.06, 1.3, 0.8, 0.9, 0x4a3a6a, { taper: 0.62 }).box(0, 1.6, 0.02, 0.96, 0.18, 0.66, YELLOW).box(0, 2.75, -0.1, 1, 0.4, 0.6, 0xa23b3b, { taper: 1.3 }) },
     head: { geo: G(0.06).box(0, 0.26, 0, 0.5, 0.56, 0.5, 0xa9744f).box(0, 0.32, 0.25, 0.52, 0.14, 0.08, 0x20202a).cyl(0, 0.62, 0, 0.75, 0.75, 0.12, 10, 0x20202a).cyl(0, 0.92, 0, 0.42, 0.5, 0.55, 10, 0x4a3a6a).cyl(0, 0.92, 0.46, 0.3, 0.3, 0.08, 8, CREAM, { rx: Math.PI / 2, glow: true }), at: [0, 2.85, 0] },
     armL: { geo: arm(), at: [-0.68, 2.6, 0] }, armR: { geo: arm(), at: [0.68, 2.6, 0] }, legL: { geo: leg(), at: [-0.24, 1.28, 0] }, legR: { geo: leg(), at: [0.24, 1.28, 0] },
+  };
+}
+
+/** The Adjuster: grey pinstripes, a magnifier for an eye, and a claim form for every occasion. */
+function adjuster(): Record<string, Part> {
+  const suit = 0x59616f, dark = 0x23232e, arm = () => G(0.06).box(0, -0.5, 0, 0.34, 1.1, 0.38, suit).box(0, -1.06, 0, 0.4, 0.2, 0.42, CREAM).box(0, -1.26, 0, 0.32, 0.26, 0.34, dark);
+  const leg = () => G(0.05).box(0, -0.6, 0, 0.32, 1.2, 0.36, suit).box(0, -1.2, 0.1, 0.36, 0.18, 0.64, dark), armL = arm(), armR = arm();
+  armL.box(-0.1, -1.3, 0.35, 0.16, 1.5, 1.15, CREAM, { ink: 0.05 }).box(-0.2, -1.1, 0.35, 0.05, 0.12, 0.8, 0xd3423a, { ink: 0 }).box(-0.2, -1.4, 0.35, 0.05, 0.12, 0.8, dark, { ink: 0 });
+  armR.cyl(0, -1.4, 0.5, 0.12, 0.12, 1, 6, 0x7a4b2a, { rx: Math.PI / 2 }).box(0, -1.4, 1.2, 0.8, 0.8, 0.5, 0xd3423a);
+  return {
+    torso: { geo: G(0.07).box(0, 2.1, 0, 1.05, 1.3, 0.66, suit, { taper: 1.3 }).box(0, 1.36, 0, 1.08, 0.24, 0.7, dark).box(0, 2.2, 0.36, 0.42, 1, 0.1, CREAM).box(0, 2.1, 0.42, 0.16, 0.9, 0.06, 0xd3423a).box(-0.38, 2.2, 0.38, 0.06, 1, 0.06, 0x9aa3b0, { ink: 0 }).box(0.38, 2.2, 0.38, 0.06, 1, 0.06, 0x9aa3b0, { ink: 0 }) },
+    head: { geo: G(0.06).box(0, 0.28, 0, 0.54, 0.6, 0.54, 0xe0b08c).cyl(0, 0.7, 0, 0.62, 0.62, 0.1, 10, dark).cyl(0, 0.9, 0, 0.36, 0.4, 0.4, 10, dark).cyl(0.13, 0.32, 0.36, 0.22, 0.22, 0.16, 9, YELLOW, { rx: Math.PI / 2 }).cyl(0.13, 0.32, 0.45, 0.15, 0.15, 0.06, 9, 0xbfeaff, { rx: Math.PI / 2, glow: true, ink: 0 }), at: [0, 2.86, 0] },
+    armL: { geo: armL, at: [-0.78, 2.6, 0] }, armR: { geo: armR, at: [0.78, 2.6, 0] }, legL: { geo: leg(), at: [-0.28, 1.28, 0] }, legR: { geo: leg(), at: [0.28, 1.28, 0] },
   };
 }
 

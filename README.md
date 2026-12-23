@@ -1,20 +1,25 @@
 # Merge Lane
 
-A free 3D superhero game that runs in the browser, on computers and phones. Pick one of two original heroes, clean up the bay city of Port Meridian, and build a different hero every run.
+A free 3D superhero game that runs in the browser, on computers and phones. Pick one of three original heroes, clean up the bay city of Port Meridian, and build a different hero every run.
 
 - **Quickstep**, a courier who builds momentum, runs up walls and skims across water
 - **Tonnage**, a dockworker who flies, throws cars and drops like an anvil
-- **Freight Train**, when a full Merge meter brings your partner in for 20 seconds
+- **Plumbline**, a surveyor who hovers on a sheet of light, fires a ruled beam and drafts giant tools as attacks
+- **Freight Train**, when a full Merge meter fuses the crew for 20 seconds
 - **The Drafting Glove**, hidden nearby in every run, which drafts planes, hammers, cannons, walls, ramps and springs out of light
 
 ## How a run goes
 
 1. Calls come in, usually two at once. Pick one by what it is and what it pays.
-2. Each finished job offers three upgrades. Take one.
-3. After four jobs a lieutenant of the Levy, a gang that charges for everything, calls you out.
-4. After twelve jobs and two lieutenants, the Toll Collector comes to settle up.
+2. Something usually goes wrong halfway: a blackout, a rival gang, a runaway truck or falling cargo.
+3. Each finished job offers three upgrades. Take one. Certain pairs fuse into a new power.
+4. After three jobs, and again after six, a lieutenant of the Levy, a gang that charges for everything, calls you out.
+5. The Adjuster crashes up to three jobs, ready for the move you use most. Beat them on the last visit to win a unique power.
+6. After eight jobs and two lieutenants, the Toll Collector comes to settle up.
 
-Between jobs there are toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks harder Surcharge levels. Progress is saved in your browser.
+The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode.
+
+Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks harder Surcharge levels. Progress is saved in your browser.
 
 Repeating one move makes it weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
 
@@ -24,8 +29,8 @@ Repeating one move makes it weaker, and mixing moves raises your style. Dodging 
 |---|---|---|---|
 | Move | WASD | Left stick | Left thumb |
 | Look | Mouse or arrow keys | Right stick | Drag on the right |
-| Attack, grab, throw | Left click or J | X | Hit |
-| Special | Right click or K | Y | Slip / Drop / Stop |
+| Attack, grab, throw, hold for beam | Left click or J | X | Hit / Beam |
+| Special | Right click or K | Y | Slip / Drop / Tool / Stop |
 | Jump, fly up / down | Space / C | A / Left bumper | Jump / Down |
 | Dodge | Shift | B | Dodge |
 | Merge | E | Right bumper | Merge |

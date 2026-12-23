@@ -1,5 +1,5 @@
 import { T } from '../../config/tuning';
-import { emit } from '../combat';
+import { blast, emit } from '../combat';
 import type { InputFrame, Player, World } from '../types';
 import { lv } from '../upgrades';
 
@@ -37,6 +37,7 @@ export function dodge(w: World, p: Player, i: InputFrame) {
   if (perfect) {
     w.slow = D.slow + lv(w, 'timing') * 0.6; p.focus = 2.5 + lv(w, 'timing'); p.invuln = 0.6;
     w.style = Math.min(100, w.style + 14);
+    if (lv(w, 'encore')) { blast(w, p, p.x, p.y, p.z, 8, 46, 20, 'counter'); p.focus = 2.5 + lv(w, 'timing'); p.spCd = 0; p.pen = 1; p.dry = false; if (p.glove) p.ink = Math.min(100, p.ink + 35); emit(w, 'shock', p.x, p.y + 0.3, p.z, 8); }
     emit(w, 'perfect', p.x, p.y + 1, p.z);
   }
 }

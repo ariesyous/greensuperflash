@@ -1,7 +1,12 @@
-export type HeroKind = 'quickstep' | 'tonnage' | 'freight';
-export type BaseHero = 'quickstep' | 'tonnage';
+export type BaseHero = 'quickstep' | 'tonnage' | 'plumbline';
+export type HeroKind = BaseHero | 'freight';
+export const HEROES: BaseHero[] = ['quickstep', 'tonnage', 'plumbline'];
 export type Blueprint = 'ramp' | 'wall' | 'cannon' | 'hammer' | 'spring' | 'planes';
 export const BLUEPRINTS: Blueprint[] = ['planes', 'hammer', 'cannon', 'wall', 'ramp', 'spring'];
+
+/** Plumbline's own drafts: attacks that appear in this order, one per press of Special. */
+export type Tool = 'square' | 'compass' | 'crane';
+export const TOOLS: Tool[] = ['square', 'compass', 'crane'];
 
 export const Btn = {
   Attack: 1, Special: 2, Jump: 4, Down: 8, Swap: 16, Merge: 32, Glove: 64, NextBlueprint: 128, Dodge: 256,
@@ -46,10 +51,12 @@ export interface Player extends Body {
   /** In a co-op merge: the driver's id, for the player riding along as the gunner. */
   rider: number;
   glove: boolean; ink: number; bp: number; gloveCd: number; autoT: number; wind: boolean;
+  /** Plumbline: whether the ruled line is on, where it ends, how hot the pen is, and which tool comes next. */
+  beam: boolean; bx: number; by: number; bz: number; pen: number; dry: boolean; tool: number;
 }
 
 /** What kind of move landed a hit. Repeating one makes it weaker, mixing them makes them stronger. */
-export type Tag = 'dash' | 'air' | 'slip' | 'throw' | 'punch' | 'slam' | 'charge' | 'counter' | 'draft' | 'ram' | 'burn' | 'env';
+export type Tag = 'dash' | 'air' | 'slip' | 'throw' | 'punch' | 'slam' | 'charge' | 'counter' | 'draft' | 'ram' | 'burn' | 'env' | 'beam' | 'tool';
 
 export type EnemyKind = 'attendant' | 'booter' | 'bruiser' | 'barrier' | 'drone' | 'charger' | 'clerk' | 'lieutenant';
 export interface Enemy extends Body {
@@ -57,6 +64,10 @@ export interface Enemy extends Body {
   state: 'chase' | 'windup' | 'recover' | 'stun' | 'held' | 'flung' | 'down' | 'charge';
   t: number; crime: number; hurt: number; mad: boolean; ground: boolean;
   elite: boolean; ward: boolean; variant: number; next: number; dx: number; dz: number;
+  /** 0 for the Levy, 1 for the Tow Crew, who fight everyone. */
+  team: number;
+  /** A pickpocket with a full bag, who runs instead of fighting. */
+  bag: boolean;
 }
 
 export type PropKind = 'car' | 'crate' | 'barrel' | 'cone';
@@ -66,19 +77,42 @@ export interface Prop extends Body {
   homeX: number; homeZ: number; homeA: number;
   /** Traffic: 0 parked, 1 drives along x, 2 drives along z. */
   route: number; dir: number;
+  /** The street this car belongs to, and whether somebody is still at the wheel. */
+  lane: number; driver: boolean;
+  /** Seconds left of panicked speeding, of honking, and of a car alarm. */
+  panic: number; stuck: number; alarm: number;
+  /** Wrecking Ball: how many more times it bounces on to someone new. */
+  bounce?: number;
 }
+
+/** A passer-by. They react to whatever happens around them and are never hurt. */
+export interface Folk {
+  id: number; x: number; y: number; z: number; px: number; py: number; pz: number; vy: number; facing: number; look: number;
+  mood: 'stroll' | 'flee' | 'cheer' | 'film' | 'gawp' | 'angry' | 'throw'; t: number;
+  /** The pavement they were walking along. */
+  road: number; dir: number; vertical: boolean; dx: number; dz: number; cd: number;
+}
+
+/** Something that turns up in the middle of a job. */
+export type Surprise = '' | 'blackout' | 'rivals' | 'truck' | 'spill';
+export interface Truck { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; t: number; end: number; hits: number[] }
 
 export interface Build {
-  id: number; kind: Blueprint; x: number; y: number; z: number; angle: number;
+  id: number; kind: Blueprint | Tool; x: number; y: number; z: number; angle: number;
   scale: number; over: boolean; t: number; life: number; cd: number; hp: number; by: number;
+  /** Whoever a crane has hooked. */
+  hook: number;
 }
 
-export interface Shot extends Body { kind: 'clamp' | 'bolt' | 'plane' | 'wave'; dmg: number; t: number; by: number }
+export interface Shot extends Body { kind: 'clamp' | 'bolt' | 'plane' | 'wave' | 'tomato' | 'meteor'; dmg: number; t: number; by: number }
 export interface Civ { id: number; x: number; y: number; z: number; crime: number; t: number; safe: boolean }
-export interface Zone { x: number; y: number; z: number; r: number; t: number; life: number; dmg: number }
+export interface Zone { x: number; y: number; z: number; r: number; t: number; life: number; dmg: number;
+  /** Set on fire devils, which wander after crooks and lift them. */
+  roam?: boolean;
+}
 export interface Pickup { id: number; x: number; y: number; z: number; kind: 'token' | 'snack'; t: number }
 
-export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'duel';
+export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel';
 export type Twist = '' | 'rush' | 'drones' | 'volatile';
 export type Reward = 'hero' | 'glove' | 'tokens' | 'merge';
 export interface Crime {
@@ -91,6 +125,10 @@ export interface Crime {
   /** Reinforcement waves still to come in a shakedown. */
   waves: number;
   twist: Twist; reward: Reward;
+  /** Seconds until something unplanned happens, or -1 when it already has. */
+  surprise: number;
+  /** The hero carrying the ticking parcel, or -1. */
+  carrier: number;
   spots: { x: number; y: number; z: number; done: boolean }[];
 }
 
@@ -107,14 +145,17 @@ export type EventKind =
   | 'merge' | 'unmerge' | 'build' | 'burst' | 'fizzle' | 'glove' | 'splash' | 'ko' | 'down' | 'crash'
   | 'crimeStart' | 'crimeWon' | 'crimeLost' | 'bossStart' | 'bossBreak' | 'bossDead' | 'coin' | 'stomp'
   | 'backup' | 'shoot' | 'slip' | 'denied' | 'boost' | 'dodge' | 'perfect' | 'block' | 'ward' | 'token' | 'snack'
-  | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call';
+  | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call'
+  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
   seed: number; rng: number; tick: number; time: number; nextId: number;
   phase: 'city' | 'boss' | 'won';
   players: Player[]; enemies: Enemy[]; props: Prop[]; builds: Build[]; shots: Shot[]; civs: Civ[];
-  zones: Zone[]; pickups: Pickup[];
+  zones: Zone[]; pickups: Pickup[]; folk: Folk[];
+  /** How many passers-by are filming or cheering nearby. A crowd fills the Merge meter faster. */
+  fans: number;
   crimes: Crime[]; boss: Boss | null;
   gloveSpot: number; gloveFound: boolean;
   score: number; combo: number; comboT: number; bestCombo: number;
@@ -127,5 +168,11 @@ export interface World {
   outposts: { spawned: boolean; done: boolean }[];
   trial: { i: number; gate: number; t: number } | null; trialsDone: boolean[];
   heat: number;
+  /** Seconds of blackout left, and runaway tow trucks. */
+  dark: number; trucks: Truck[]; lastSurprise: Surprise; bagT: number;
+  /** The Adjuster, who keeps coming back: how often they have shown up, and the move they are ready for. */
+  rival: { seen: number; beaten: boolean; guard: Tag; t: number };
+  /** How often each move has landed this run. */
+  used: Partial<Record<Tag, number>>;
   events: GameEvent[];
 }

@@ -3,19 +3,23 @@ import { stepBoss, startBoss } from './boss';
 import { GLOVE_SPOTS, isWater, OUTPOSTS, SEA, TRIALS } from './city';
 import { collide, floorAt, TRAM } from './collision';
 import { blast, emit, hurtEnemy, strike } from './combat';
-import { stepCrimes } from './crimes/crimes';
-import { stepEnemies } from './enemies/levy';
+import { shuffled, stepCrimes } from './crimes/crimes';
+import { spawnEnemy, stepEnemies } from './enemies/levy';
+import { addFolk, bail, stepBag, stepFolk } from './folk';
 import { draft, findGlove, launchPlanes, stepBuilds, stepShots } from './glove';
 import { dodge } from './heroes/dodge';
 import { stepFreight } from './heroes/freightTrain';
 import { endMerge, tryMerge } from './heroes/merge';
+import { stepPlumbline } from './heroes/plumbline';
 import { stepQuickstep } from './heroes/quickstep';
 import { speedOf } from './heroes/shared';
 import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
+import { rivalWaiting, stepRival } from './rival';
 import { nextRandom } from './rng';
 import { layPickups, roomFor, stepStreet, TRAFFIC } from './street';
+import { stepSurprise } from './surprise';
 import { lv, openOffer, START_POOL, takeOffer } from './upgrades';
-import { type BaseHero, BLUEPRINTS, Btn, NO_INPUT, type InputFrame, type Player, type Prop, type PropKind, type World } from './types';
+import { type BaseHero, BLUEPRINTS, Btn, HEROES, NO_INPUT, type InputFrame, type Player, type Prop, type PropKind, type World } from './types';
 
 export const PROP = {
   car: { r: 1.7, dmg: 62, area: 4.4 }, crate: { r: 0.9, dmg: 30, area: 1.6 },
@@ -30,13 +34,14 @@ function makePlayer(w: World, slot: number, hero: BaseHero): Player {
     facing: 0, aimX: 0, aimZ: 0, hp: T.playerHp, hurtT: 99, invuln: 0, ko: 0, ground: true, flying: false, wall: false, wallSpeed: 0,
     safeX: x, safeZ: z, prev: 0, atkT: 0, atkCd: 0, chain: 0, chainT: 0, keepSpeed: 0, move: 'dash', dodgeT: 0, dodgeCd: 0, focus: 0, echoT: 0, echoR: 0, spT: 0, spCd: 0, slam: 0, slamY: 0,
     hits: [], ramT: 0, held: -1, swapCd: 0, mergeT: 0, fuseT: 0, rider: -1, glove: false, ink: 0, bp: 0, gloveCd: 0, autoT: 4, wind: false,
+    beam: false, bx: x, by: 1, bz: z, pen: 1, dry: false, tool: 0,
   };
 }
 
 function addProps(w: World) {
   const add = (kind: PropKind, x: number, z: number, angle = 0) => w.props.push({
     id: w.nextId++, kind, x, y: 0, z, px: x, py: 0, pz: z, vx: 0, vy: 0, vz: 0, angle, color: Math.floor(nextRandom(w) * 5),
-    state: 'rest', hp: 2, by: -1, homeX: x, homeZ: z, homeA: angle, route: 0, dir: 1,
+    state: 'rest', hp: 2, by: -1, homeX: x, homeZ: z, homeA: angle, route: 0, dir: 1, lane: 0, driver: false, panic: 0, stuck: 0, alarm: 0,
   });
   // Parked along the kerbs, clear of junctions, plus loose cargo wherever it fits.
   for (const rx of [-165, -125, -85, -51, -17, 17, 51, 85, 122]) for (let z = -56; z < 146; z += 11) {
@@ -58,7 +63,7 @@ function addProps(w: World) {
   for (const t of TRAFFIC) for (let n = 0; n < 4; n++) {
     const along = -60 + n * 48 + nextRandom(w) * 14, dir = n % 2 ? 1 : -1;
     add('car', t.route === 1 ? along : t.at + dir * 1.7, t.route === 1 ? t.at - dir * 1.7 : along, 0);
-    const c = w.props[w.props.length - 1]; c.route = t.route; c.dir = dir; c.state = 'drive';
+    const c = w.props[w.props.length - 1]; c.route = c.lane = t.route; c.dir = dir; c.state = 'drive'; c.driver = true;
   }
 }
 
@@ -68,13 +73,15 @@ export function createWorld(seed: number, players = 1, o: RunOptions = {}): Worl
   const w: World = {
     seed, rng: seed | 0, tick: 0, time: 0, nextId: 1, phase: 'city', players: [], enemies: [], props: [], builds: [], shots: [], civs: [], zones: [], pickups: [],
     crimes: [], boss: null, gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
-    meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: ['shakedown', 'locks', 'van', 'roofs', 'tram', 'blimp'], bossT: 0,
+    meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: [], bossT: 0,
     slow: 0, tokens: 0, bought: 0, atShop: -1, up: {}, pool: o.pool ?? [...START_POOL], picks: 0, offerT: 0, bias: 'tokens', offer: null,
     outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, events: [],
+    folk: [], fans: 0, dark: 0, trucks: [], lastSurprise: '', bagT: 24, rival: { seen: 0, beaten: false, guard: 'dash', t: 0 }, used: {},
   };
   w.gloveSpot = Math.floor(nextRandom(w) * GLOVE_SPOTS.length);
   for (let i = 0; i < players; i++) w.players.push(makePlayer(w, i, i === 0 ? o.hero ?? 'quickstep' : o.hero === 'tonnage' ? 'quickstep' : 'tonnage'));
-  addProps(w); layPickups(w);
+  addProps(w); layPickups(w); addFolk(w);
+  w.bag = ['shakedown', ...shuffled(w).filter((k) => k !== 'shakedown')]; // everyone starts with a plain fight
   return w;
 }
 
@@ -103,13 +110,17 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepShots(w, edt);
   stepCrimes(w, edt);
   stepZones(w, dt);
+  stepSurprise(w, edt);
+  stepRival(w, edt);
   stepStreet(w, dt);
+  stepBag(w, edt, (x, z) => { spawnEnemy(w, 'attendant', x, z, -80).bag = true; });
   findGlove(w);
-  if (w.phase === 'city' && w.solved >= T.crimes.toBoss && w.act >= 2 && !w.picks) {
+  if (w.phase === 'city' && w.solved >= T.crimes.toBoss && w.act >= 2 && !w.picks && !rivalWaiting(w)) {
     w.bossT += dt;
     if (w.bossT > 5) startBoss(w);
   }
   stepBoss(w, edt);
+  stepFolk(w, edt);
 
   w.comboT -= dt;
   if (w.comboT <= 0) w.combo = 0;
@@ -147,7 +158,8 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
   if (pressed & Btn.Merge) tryMerge(w, p);
   if (pressed & Btn.Swap && p.hero !== 'freight' && p.swapCd <= 0) {
     dropHeld(w, p);
-    p.hero = p.base = p.base === 'quickstep' ? 'tonnage' : 'quickstep';
+    p.hero = p.base = HEROES[(HEROES.indexOf(p.base) + 1) % HEROES.length];
+    p.beam = false;
     p.swapCd = 0.35; p.flying = false; p.wall = false; p.slam = 0; p.atkT = 0; p.spT = 0; p.spCd = Math.min(p.spCd, 1);
     emit(w, 'swap', p.x, p.y + 1, p.z, 0, p.hero);
   }
@@ -162,6 +174,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
 
   if (p.hero === 'quickstep') stepQuickstep(w, p, steer, pressed, dt);
   else if (p.hero === 'tonnage') stepTonnage(w, p, steer, pressed, dt);
+  else if (p.hero === 'plumbline') stepPlumbline(w, p, steer, pressed, dt);
   else {
     p.fuseT -= dt;
     const mate = w.players.find((q) => q.rider === p.id);
@@ -174,7 +187,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
 }
 
 function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
-  const r = p.hero === 'quickstep' ? 0.6 : p.hero === 'tonnage' ? 0.9 : 1.1;
+  const r = p.hero === 'quickstep' || p.hero === 'plumbline' ? 0.6 : p.hero === 'tonnage' ? 0.9 : 1.1;
   const speed = speedOf(p);
   if (p.wall) { p.vx = Math.sin(p.facing) * 6; p.vz = Math.cos(p.facing) * 6; }
 
@@ -231,7 +244,7 @@ function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
   if (ox || oz) { p.vx += ox * 26 * dt; p.vz += oz * 26 * dt; }
 
   if (p.y <= 0.02 && isWater(p.x, p.z)) {
-    const skim = (p.hero === 'quickstep' || p.hero === 'freight') && speedOf(p) > T.quickstep.waterMin;
+    const skim = (p.hero === 'quickstep' || p.hero === 'freight') && speedOf(p) > T.quickstep.waterMin || p.hero === 'plumbline';
     if (skim || p.flying) { if (w.tick % 5 === 0) emit(w, 'splash', p.x, 0, p.z, 0.4); }
     else {
       emit(w, 'splash', p.x, 0, p.z, 1);
@@ -248,14 +261,26 @@ function smash(w: World, o: Prop, x: number, y: number, z: number) {
   emit(w, 'crash', x, y + 0.5, z, o.kind === 'car' || o.kind === 'barrel' ? 1 : 0, o.kind);
   o.hp--;
   if (o.kind !== 'car') o.hp = 0;
+  else if (o.hp <= 0) { // a wreck goes up, and can set off the next one
+    blast(w, by, x, Math.max(0, y - 0.5), z, T.street.boomR, T.street.boomDmg, 15); emit(w, 'boom', x, y + 0.5, z, T.street.boomR);
+  }
 }
 
 function stepZones(w: World, dt: number) {
-  for (const z of w.zones) z.t += dt;
+  for (const z of w.zones) {
+    z.t += dt;
+    if (!z.roam) continue; // fire devils drift to the nearest crook and spin them round
+    let to = null, d = 30;
+    for (const e of w.enemies) { const q = Math.hypot(e.x - z.x, e.z - z.z); if (e.state !== 'down' && q > 1 && q < d) { d = q; to = e; } }
+    if (to) { z.x += ((to.x - z.x) / d) * 9 * dt; z.z += ((to.z - z.z) / d) * 9 * dt; }
+    for (const e of w.enemies) if (e.state !== 'down' && e.state !== 'held' && e.kind !== 'lieutenant' && e.kind !== 'bruiser' && Math.hypot(e.x - z.x, e.z - z.z) < z.r) {
+      e.state = 'stun'; e.t = 0; e.vx = (z.z - e.z) * 4 + (z.x - e.x) * 3; e.vz = (e.x - z.x) * 4 + (z.z - e.z) * 3; e.vy = Math.max(e.vy, (z.y + 3 - e.y) * 5);
+    }
+  }
   w.zones = w.zones.filter((z) => z.t < z.life);
   if (w.tick % 18 || !w.zones.length) return;
   for (const e of w.enemies) {
-    const z = w.zones.find((q) => Math.hypot(q.x - e.x, q.z - e.z) < q.r + 0.6 && Math.abs(q.y - e.y) < 2);
+    const z = w.zones.find((q) => Math.hypot(q.x - e.x, q.z - e.z) < q.r + 0.6 && Math.abs(q.y - e.y) < (q.roam ? 5 : 2));
     if (z && e.state !== 'down' && e.state !== 'held') hurtEnemy(w, e, z.dmg, 0, 0, 0, 'burn');
   }
 }
@@ -264,8 +289,16 @@ function stepZones(w: World, dt: number) {
 function drive(w: World, o: Prop, dt: number) {
   const alongX = o.route === 1, ax = alongX ? o.dir : 0, az = alongX ? 0 : o.dir;
   const busy = (q: { x: number; y: number; z: number }) => { const dx = q.x - o.x, dz = q.z - o.z, f = dx * ax + dz * az; return f > 0.5 && f < 7 && Math.abs(dx * az - dz * ax) < 1.9 && q.y < 2; };
-  const stop = w.players.some(busy) || w.enemies.some(busy) || w.props.some((q) => q !== o && q.state !== 'gone' && busy(q)) || w.builds.some(busy) || w.crimes.some((c) => c.kind === 'van' && c.after <= 0 && busy({ x: c.x, y: 0, z: c.z }));
-  const v = Math.hypot(o.vx, o.vz), s = v + Math.max(-30 * dt, Math.min(6 * dt, (stop ? 0 : 9) - v));
+  const rush = (o.panic = Math.max(0, (o.panic || 0) - dt)) > 0, me = w.players.some(busy);
+  if (rush) for (const e of w.enemies) if (e.state !== 'down' && e.state !== 'held' && e.y < 2 && Math.hypot(e.x - o.x, e.z - o.z) < 2.6 && Math.hypot(o.vx, o.vz) > 9) { hurtEnemy(w, e, 34, ax, az, 20); emit(w, 'heavy', e.x, e.y + 1, e.z, 34); }
+  const stop = me || (!rush && w.enemies.some(busy)) || w.props.some((q) => q !== o && q.state !== 'gone' && busy(q)) || w.builds.some(busy) || w.crimes.some((c) => c.kind === 'van' && c.after <= 0 && busy({ x: c.x, y: 0, z: c.z }));
+  const v = Math.hypot(o.vx, o.vz), s = v + Math.max(-30 * dt, Math.min(6 * dt, (stop ? 0 : rush ? 19 : 9) - v));
+  // Stuck behind a hero: lean on the horn, then give up and turn round.
+  if (me && v < 1) {
+    const was = o.stuck; o.stuck += dt;
+    if (Math.floor(o.stuck / T.street.honk) !== Math.floor(was / T.street.honk)) emit(w, 'honk', o.x, 2.4, o.z);
+    if (o.stuck > 3.4) { o.stuck = 0; o.dir *= -1; if (alongX) o.z += o.dir * -3.4; else o.x += o.dir * 3.4; o.px = o.x; o.pz = o.z; }
+  } else o.stuck = 0;
   o.vx = ax * s; o.vz = az * s; o.x += o.vx * dt; o.z += o.vz * dt; o.y = 0;
   o.angle = Math.atan2(ax, az);
   const u = alongX ? o.x : o.z, lo = alongX ? -165 : -66, hi = alongX ? 122 : 148;
@@ -274,6 +307,8 @@ function drive(w: World, o: Prop, dt: number) {
 
 function stepProps(w: World, dt: number) {
   for (const o of w.props) {
+    if (o.driver && o.state !== 'drive') { o.driver = false; bail(w, o.x, o.z); }
+    if (o.alarm > 0 && o.state === 'rest') { const was = o.alarm; o.alarm -= dt; if (Math.floor(was * 2) !== Math.floor(o.alarm * 2)) emit(w, 'honk', o.x, 2.4, o.z, 2); }
     if (o.state === 'drive') { drive(w, o, dt); continue; }
     if (o.state !== 'flying') continue;
     o.route = 0;
@@ -285,6 +320,13 @@ function stepProps(w: World, dt: number) {
     const fast = Math.hypot(o.vx, o.vz) > 9;
     let hit = c.hit && fast;
     if (!hit && fast && !towed && o.by >= 0) hit = strike(w, null, o.x, o.y - 0.4, o.z, spec.r, 1, 4, null, null, 1.4) > 0;
+    if (hit && !towed && (o.bounce ?? 0) > 0) { // Wrecking Ball: on to the next crook
+      o.bounce!--;
+      const s = PROP[o.kind], next = w.enemies.filter((e) => e.state !== 'down' && Math.hypot(e.x - o.x, e.z - o.z) > 2.4 && Math.hypot(e.x - o.x, e.z - o.z) < 26).sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z))[0];
+      strike(w, w.players.find((p) => p.id === o.by) ?? null, o.x, o.y - 0.5, o.z, s.area, s.dmg * 0.8, 14, null, null, 3, 'throw');
+      emit(w, 'burst', o.x, o.y + 1, o.z, 3);
+      if (next) { const d = Math.hypot(next.x - o.x, next.z - o.z); o.vx = ((next.x - o.x) / d) * 40; o.vz = ((next.z - o.z) / d) * 40; o.vy = (next.y + 1 - o.y) * (40 / d) + (18 * d) / 40; hit = false; } else o.bounce = 0;
+    }
     if (hit && !towed) {
       smash(w, o, o.x, o.y, o.z);
       if (lv(w, 'fuse') && o.by >= 0) { blast(w, null, o.x, o.y, o.z, 4 + lv(w, 'fuse'), 22 * lv(w, 'fuse'), 18); emit(w, 'burst', o.x, o.y + 1, o.z, 5); }
@@ -304,7 +346,7 @@ function stepProps(w: World, dt: number) {
     if (o.hp > 0) continue;
     // Wrecked objects come back once nobody is around to see it.
     if (w.players.every((p) => Math.hypot(p.x - o.homeX, p.z - o.homeZ) > 50)) {
-      o.hp = 2; o.state = 'rest'; o.x = o.px = o.homeX; o.z = o.pz = o.homeZ; o.y = o.py = 0; o.vx = o.vy = o.vz = 0; o.angle = o.homeA;
+      o.hp = 2; o.state = o.lane ? 'drive' : 'rest'; o.route = o.lane; o.driver = !!o.lane; o.alarm = 0; o.x = o.px = o.homeX; o.z = o.pz = o.homeZ; o.y = o.py = 0; o.vx = o.vy = o.vz = 0; o.angle = o.homeA;
     } else { o.state = 'gone'; o.y = -50; }
   }
 }

@@ -4,6 +4,7 @@ import { blocked, floorAt, toLocal, WALL } from './collision';
 import { aimAt, blast, emit, hurtPlayer, score, strike, targets } from './combat';
 import { BLUEPRINTS, type Build, type Player, type World } from './types';
 import { lv } from './upgrades';
+import { stepTool } from './heroes/plumbline';
 import { speedOf } from './heroes/shared';
 
 const G = T.glove;
@@ -45,7 +46,7 @@ export function draft(w: World, p: Player) {
     const u = x + dz * c * 2.4 * scale, v = z - dx * c * 2.4 * scale;
     w.builds.push({
       id: w.nextId++, kind, x: u, z: v, y: floorAt(w, u, v, p.y + 0.5), angle: Math.atan2(dx, dz),
-      scale, over, t: 0, life: G.life[kind] * (over ? 0.75 : 1) * (kind === 'hammer' ? 1 : 1 + lv(w, 'nib') * 0.15), cd: 0, hp: 60 * scale, by: p.id,
+      scale, over, t: 0, life: G.life[kind] * (over ? 0.75 : 1) * (kind === 'hammer' ? 1 : 1 + lv(w, 'nib') * 0.15), cd: 0, hp: 60 * scale, by: p.id, hook: -1,
     });
   }
   p.facing = Math.atan2(dx, dz);
@@ -88,6 +89,7 @@ function burst(w: World, b: Build) {
 export function stepBuilds(w: World, dt: number) {
   for (const b of w.builds) {
     b.t += dt;
+    if (stepTool(w, b, dt)) { if (b.t >= b.life) b.t = Infinity; continue; }
     const owner = w.players.find((p) => p.id === b.by) ?? null;
     if (b.over && b.kind !== 'hammer') { // overcharged drafts slide around as they come apart
       const k = b.t / b.life;
@@ -151,12 +153,19 @@ export function stepShots(w: World, dt: number) {
         const l = toLocal(b, s.x, s.z);
         if (Math.abs(l.u) < WALL.len * b.scale && Math.abs(l.v) < (WALL.wid * b.scale) / 2 && s.y < b.y + WALL.top * b.scale) { b.hp -= 6; s.t = 99; }
       }
+    } else if (s.kind === 'meteor') {
+      if (s.y <= floorAt(w, s.x, s.z, s.y + 1)) {
+        blast(w, null, s.x, Math.max(0, s.y), s.z, 3.8, s.dmg, 16); emit(w, 'boom', s.x, Math.max(0.5, s.y), s.z, 3.8); s.t = 99;
+      }
+    } else if (s.kind === 'tomato') {
+      s.vy -= 18 * dt;
+      if (strike(w, null, s.x, s.y - 1, s.z, 0.8, s.dmg, 6, null, null, 1.2)) s.t = 99;
     } else {
       if (s.kind === 'plane' && s.t > 0.22) steer(w, s, dt);
       const owner = w.players.find((p) => p.id === s.by) ?? null, v = Math.hypot(s.vx, s.vz) || 1, wave = s.kind === 'wave';
       if (strike(w, owner, s.x, s.y - 1, s.z, wave ? 2 : 0.7, s.dmg, wave ? 16 : 7, { x: s.vx / v, z: s.vz / v }, null, wave ? 2 : 1, 'draft') && (!wave || s.t > 0.5)) s.t = 99;
     }
-    if (s.y < 0 || (s.kind === 'clamp' || s.kind === 'bolt' ? blocked(w, s.x, s.y, s.z) : false)) s.t = 99;
+    if (s.y < 0 || (s.kind === 'clamp' || s.kind === 'bolt' || s.kind === 'tomato' ? blocked(w, s.x, s.y, s.z) : false)) s.t = 99;
   }
   w.shots = w.shots.filter((s) => s.t < 2.5);
 }

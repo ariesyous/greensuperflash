@@ -76,7 +76,12 @@ export function thinkSpecial(w: World, e: Enemy, dt: number) {
     e.t = 0; e.state = 'recover';
     const m = e.next;
     e.next = (e.next + 1) % 4;
-    if (e.variant === 0) {
+    if (e.variant === 2) { // the Adjuster: closes in, stamps, throws paperwork, calls for a shield
+      if (m === 0) { e.state = 'charge'; emit(w, 'boost', e.x, e.y + 1, e.z, e.facing); }
+      else if (m === 1) { for (const s of [-0.36, -0.12, 0.12, 0.36]) lob(w, e, hero, 11, s, 25); emit(w, 'throw', e.x, e.y + 1.6, e.z); }
+      else if (m === 2) shockAround(w, e, 6.5, 18);
+      else summon(w, e, w.solved > 4 ? 'barrier' : 'attendant', 1);
+    } else if (e.variant === 0) {
       if (m % 2 === 0) { e.state = 'charge'; emit(w, 'boost', e.x, e.y + 1, e.z, e.facing); }
       else if (m === 1) shockAround(w, e, 7.5, spec.dmg);
       else { summon(w, e, angry ? 'barrier' : 'attendant', 2); shockAround(w, e, 5, 10); }
@@ -86,10 +91,10 @@ export function thinkSpecial(w: World, e: Enemy, dt: number) {
       emit(w, 'throw', e.x, e.y + 1.6, e.z);
       if (m === 1) { e.state = 'charge'; const s = nextRandom(w) < 0.5 ? 1 : -1; e.dx = uz * s; e.dz = -ux * s; }
     }
-  } else if (e.state === 'charge') rush(w, e, e.variant ? 24 : 30, e.variant ? 0.4 : 0.85);
+  } else if (e.state === 'charge') rush(w, e, e.variant === 1 ? 24 : 30, e.variant ? 0.45 : 0.85);
   else if (e.state === 'recover') { glide(e, 0, 0, 5 * dt); if (e.t > (angry ? 0.55 : 0.95)) { e.state = 'chase'; e.t = 0; } }
   else {
-    const near = e.variant ? 10 : 5, go = d > near ? 1 : e.variant && d < 7 ? -1 : 0, side = e.variant ? Math.sin(w.time * 0.8) * 0.8 : 0;
+    const near = e.variant === 1 ? 10 : 5, go = d > near ? 1 : e.variant === 1 && d < 7 ? -1 : 0, side = e.variant ? Math.sin(w.time * 0.8) * 0.8 : 0;
     glide(e, (ux * go + uz * side) * spec.speed, (uz * go - ux * side) * spec.speed, 6 * dt);
     if (e.t > (angry ? 0.5 : 0.9) && d < spec.range + 6) { e.state = 'windup'; e.t = 0; }
   }

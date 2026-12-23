@@ -5,9 +5,10 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
-import { GLOVE_SPOTS, hasRoad, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
+import { GLOVE_SPOTS, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
 import { floorAt, RAMP, WALL } from '../sim/collision';
 import type { Build, Enemy, GameEvent, Player, World } from '../sim/types';
+import { lv } from '../sim/upgrades';
 import { ChaseCam } from './camera';
 import { buildCityView, type CityView } from './city';
 import { Effects } from './effects';
@@ -15,6 +16,8 @@ import { Geo } from './geo';
 import { flat, HAZE, makeMaterials, type Materials, type Mood, MOODS, setMood, setResolution } from './materials';
 import { Models, type Rig } from './models';
 
+/** The lights go out: only lamps, windows and drawn light still glow. */
+const NIGHT: Mood = { fog: [0.09, 0.09, 0.2], top: [0.03, 0.03, 0.1], tint: [0.4, 0.42, 0.7] };
 interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
@@ -25,9 +28,10 @@ export class View {
   private actors = new Map<number, Actor>(); private frame = 0; private time = 0;
   private builds = new Map<number, Mesh>(); private buildSrc: Record<string, Mesh>;
   private shadowSrc: Mesh; private marker: Mesh[] = []; private altitude: Mesh; private halo: Mesh;
+  private lit = 0;
   readonly cam = new ChaseCam(); private sky: Mesh; private aspect = 1; private mood: Mood = structuredClone(MOODS[0]); private tokens: Mesh; private tokenData = new Float32Array(16 * 160);
   private boss: Rig | null = null; private bossFor = 0; private bossSquash = 0;
-  private glove: Rig; private walkers: { rig: Rig; road: number; along: number; dir: number; vertical: boolean; on: boolean }[] = [];
+  private glove: Rig; private crowd: number; private rays: Mesh[] = []; private bends: { x: number; y: number; z: number; tx: number; ty: number; tz: number; t: number }[] = []; private lane: Mesh; private floor: Mesh;
 
   constructor(canvas: HTMLCanvasElement, quality: number) {
     this.engine = new Engine(canvas, false, { stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' }, false);
@@ -67,14 +71,18 @@ export class View {
       cannon: src('d.cannon', new Geo(0).cyl(0, 0.35, 0, 1, 0.8, 0.7, 8, 0).box(0, 1.1, 0, 0.9, 0.9, 0.9, 0).cyl(0, 1.5, 0.9, 0.45, 0.34, 2, 8, 0, { rx: Math.PI / 2 })),
       hammer: src('d.hammer', new Geo(0).cyl(0, 0.2, -4, 0.3, 0.3, 8, 7, 0, { rx: Math.PI / 2 }).box(0, 0.2, 0, 2.6, 4.4, 2.6, 0)),
       spring: src('d.spring', new Geo(0).cyl(0, 0.14, 0, 1.6, 1.6, 0.28, 10, 0).cyl(0, 0.6, 0, 0.8, 1.1, 0.7, 8, 0).cyl(0, 1.05, 0, 1.7, 1.7, 0.22, 10, 0)),
+      square: src('d.square', new Geo(0).box(0, 0, 3.4, 0.5, 0.35, 6.6, 0).box(2.1, 0, 0.4, 4.4, 0.35, 0.5, 0).box(2, 0, 3.4, 0.5, 0.35, 7.4, 0, { ry: -0.62 })),
+      compass: src('d.compass', new Geo(0).cyl(0, 3.6, 0, 0.45, 0.45, 0.9, 8, 0).box(0, 1.9, 2.4, 0.4, 0.4, 5.6, 0, { rx: 0.62 }).box(0, 1.9, -2.4, 0.4, 0.4, 5.6, 0, { rx: -0.62 }).box(0, 0.4, 4.9, 0.7, 0.8, 0.7, 0).box(0, 0.4, -4.9, 0.7, 0.8, 0.7, 0)),
+      crane: src('d.crane', new Geo(0).box(0, 12, 0.8, 0.7, 0.7, 8, 0).box(0, 6.2, 4.4, 0.8, 12.4, 0.8, 0).box(0, 10.8, 0, 0.2, 2.2, 0.2, 0).cyl(0, 9.5, 0, 1.2, 0.9, 0.9, 8, 0)),
       planes: src('d.planes', new Geo(0).box(0, 0.5, 0, 0.5, 0.5, 0.5, 0)),
     };
     this.glove = this.models.make('glove');
-    const n = quality > 0 ? 24 : 10;
-    for (let i = 0; i < n; i++) {
-      const vertical = i % 2 === 0;
-      this.walkers.push({ rig: this.models.make('civ' + (i % 3)), vertical, road: 0, along: 0, dir: i % 4 < 2 ? 1 : -1, on: false });
-    }
+    this.crowd = quality > 0 ? 22 : 11;
+    const beam = new Geo(0).box(0, 0, 0.5, 1, 1, 1, 0xffffff, { ink: 0 }).build('ray', s), outer = flat(s, 0.56, 0.32, 1, 0.55), core = flat(s, 0.95, 0.88, 1, 0.95);
+    beam.setEnabled(false);
+    for (let k = 0; k < 18; k++) { const m = beam.clone('ray' + k); m.material = k % 2 ? core : outer; m.alphaIndex = k % 2 ? 60 : 59; m.setEnabled(false); this.rays.push(m); }
+    this.lane = new Geo(0).poly([[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]], 0).build('lane', s); this.lane.material = flat(s, 0.95, 0.2, 0.15, 0.42); this.lane.setEnabled(false);
+    this.floor = this.shadowSrc.clone('floor'); this.floor.isVisible = true; this.floor.material = flat(s, 1, 0.75, 0.3, 0.34); this.floor.setEnabled(false);
     const fit = () => {
       this.engine.setHardwareScalingLevel(Math.max(1, canvas.clientHeight / lines));
       this.engine.resize();
@@ -99,7 +107,7 @@ export class View {
     for (const b of this.builds.values()) b.dispose();
     this.builds.clear();
     this.boss?.dispose(); this.boss = null; this.bossFor = 0;
-    this.mood = structuredClone(MOODS[0]);
+    this.mood = structuredClone(MOODS[0]); this.bends = [];
   }
 
   events(list: GameEvent[]) {
@@ -138,6 +146,15 @@ export class View {
       case 'trialWon': case 'outpost': f.burst('coin', e.x, e.y, e.z, 44, 17, 0.36, 20, 1.3); f.ring(e.x, 0, e.z, 9, [1, 0.85, 0.4], 0.7); this.kick(0.4); break;
       case 'lock': f.burst('grit', e.x, e.y + 1, e.z, 14, 12, 0.34); f.burst('spark', e.x, e.y + 1, e.z, 12, 12, 0.3); break;
       case 'rescue': f.burst('green', e.x, e.y, e.z, 22, 11, 0.3, 10, 0.9); break;
+      case 'beam': if (e.n) { const [tx, ty, tz] = e.s.split(',').map(Number); this.bends.push({ x: e.x, y: e.y, z: e.z, tx, ty, tz, t: 0.12 }); } else f.burst('violet', e.x, e.y, e.z, 8, 8, 0.24, 6); break;
+      case 'tool': f.burst('violet', e.x, e.y, e.z, 16, 11, 0.28, 8); break;
+      case 'boom': f.burst('spark', e.x, e.y, e.z, 34, 20, 0.6); f.burst('grit', e.x, e.y, e.z, 26, 15, 0.7, 10, 1); f.ring(e.x, Math.max(0, e.y - 1), e.z, e.n * 1.3, [1, 0.6, 0.25], 0.5); this.kick(0.7); break;
+      case 'bail': f.burst('dust', e.x, 1, e.z, 8, 7, 0.3, 8); break;
+      case 'rival': case 'surprise': this.kick(0.4); break;
+      case 'rivalFled': f.burst('grit', e.x, e.y, e.z, 40, 12, 0.7, 2, 1.1); break;
+      case 'rivalDown': case 'fused': f.burst('violet', e.x, e.y, e.z, 50, 18, 0.4, 8, 1.3); f.burst('coin', e.x, e.y, e.z, 40, 16, 0.36, 12, 1.2); f.ring(e.x, 0, e.z, 12, [0.8, 0.6, 1], 0.8); this.kick(0.5); break;
+      case 'resist': f.burst('grit', e.x, e.y, e.z, 7, 8, 0.24); break;
+      case 'bag': case 'carry': f.burst('coin', e.x, e.y, e.z, 24, 13, 0.32, 16, 1); break;
       case 'spring': f.burst('violet', e.x, e.y, e.z, 16, 13, 0.26, 6); f.ring(e.x, e.y, e.z, 4, [0.7, 0.45, 1], 0.35); break;
     }
   }
@@ -145,7 +162,8 @@ export class View {
   render(w: World, k: number, dt: number, title: boolean) {
     this.frame++; this.time += dt;
     this.mats.water.setFloat('time', this.time); this.mats.draft.setFloat('time', this.time); this.mats.hot.setFloat('time', this.time * 2); this.mats.sky.setFloat('time', this.time);
-    const now = MOODS[w.boss ? 2 : Math.min(2, w.act)], ease = 1 - Math.exp(-dt * 0.35);
+    const dark = w.dark > 0 && !title, now = dark ? NIGHT : MOODS[w.boss ? 2 : Math.min(2, w.act)], ease = 1 - Math.exp(-dt * (dark ? 5 : this.lit > 0 ? 2.5 : 0.35));
+    this.lit = dark ? 3 : this.lit - dt;
     for (const key of ['fog', 'top', 'tint'] as const) this.mood[key] = this.mood[key].map((v, i) => lerp(v, now[key][i], ease));
     setMood(this.mood);
     this.city.wheel.rotation.x = this.time * 0.12;
@@ -155,7 +173,9 @@ export class View {
     this.drawBoss(w, k, dt);
     this.drafts(w);
     this.street(w, dt);
-    this.walk(w, dt);
+    if (!title) this.folk(w, k, dt);
+    this.beams(w, dt);
+    this.happenings(w, k, dt);
     for (const [id, a] of this.actors) if (a.seen !== this.frame) { a.rig.dispose(); a.shadow.dispose(); this.actors.delete(id); }
 
     const g = GLOVE_SPOTS[w.gloveSpot], hide = !w.gloveFound && !title;
@@ -194,7 +214,7 @@ export class View {
 
   private hero(w: World, p: Player, k: number, dt: number) {
     if (p.rider >= 0) return;
-    const a = this.actor(p.id, p.hero, p.hero === 'quickstep' ? 0.75 : 1.15), { root, body, parts: q } = a.rig;
+    const a = this.actor(p.id, p.hero, p.hero === 'quickstep' || p.hero === 'plumbline' ? 0.75 : 1.15), { root, body, parts: q } = a.rig;
     const x = lerp(p.px, p.x, k), y = lerp(p.py, p.y, k), z = lerp(p.pz, p.z, k), v = Math.hypot(p.vx, p.vz);
     root.position.set(x, y, z);
     root.rotation.y = p.facing;
@@ -208,7 +228,7 @@ export class View {
     if (p.ko > 0) { body.rotation.x = -1.45; body.position.y = 0.4; return; }
     body.position.y = 0;
 
-    const top = p.hero === 'quickstep' ? 34 : p.hero === 'tonnage' ? 11 : 31, run = Math.min(1, v / top);
+    const top = p.hero === 'quickstep' ? 34 : p.hero === 'tonnage' ? 11 : p.hero === 'plumbline' ? 20 : 31, run = Math.min(1, v / top);
     a.phase += dt * (3 + v * (p.hero === 'quickstep' ? 0.95 : 1.15));
     const s = Math.sin(a.phase), moving = v > 0.8;
     let lean = run * (p.hero === 'quickstep' ? 0.62 : p.hero === 'freight' ? 0.5 : 0.14), legs = moving ? 0.5 + run * 0.7 : 0, arms = legs;
@@ -226,6 +246,12 @@ export class View {
       if (p.held >= 0) { armL = armR = -2.95; roll = 0.05; }
       if (p.slam === 1) { armL = armR = -0.4; roll = 0.1; lean = 0.5; legL = legR = -0.9; }
       if (p.atkT > 0) { const j = 1.5 * Math.sin((p.atkT / 0.2) * 3.14) + 0.2; if (p.chain % 2) armL = -j; else armR = -j; if (p.chain === 2) armL = armR = -j * 1.3; lean += 0.2; }
+    } else if (p.hero === 'plumbline') { // stands on the sheet and leans into the wind; never walks
+      lean = run * 0.42; roll = 0.16; legL = 0.12 + run * 0.35; legR = -0.18 + run * 0.35; armL = 0.25 + run * 0.7; armR = -0.35;
+      body.position.y = 0.34 + Math.sin(this.time * 2.4) * 0.07;
+      if (p.beam) { armR = -1.5; armL = 0.5; lean = 0.08; roll = 0.1; } else if (p.atkT > 0) { armL = armR = -2.4; roll = 0.5; lean = -0.1; }
+      q.sheet.position.y = -0.1; q.sheet.rotation.x = run * 0.1; q.sheet.scaling.setAll(1 + (p.flying ? 0.12 : 0) + Math.sin(this.time * 6) * 0.02);
+      if (Math.random() < dt * (6 + v * 0.8)) this.fx.puff('violet', x + (Math.random() - 0.5) * 1.4, y + 0.1, z + (Math.random() - 0.5) * 1.2, 0.16, -2);
     } else if (p.atkT > 0) { lean = 0.9; armL = armR = p.hero === 'freight' ? -0.7 : 0.9; roll = 0.25; }
     if (p.dodgeT > 0 && p.hero === 'quickstep') { lean = 0.3; legL = legR = -1.5; armL = armR = -1.2; } else if (p.dodgeT > 0) { lean = -0.35; roll = 0.9; }
     body.rotation.y = p.dodgeT > 0 && p.hero === 'quickstep' ? (1 - p.dodgeT / T.dodge.time) * 6.28 : 0;
@@ -254,12 +280,12 @@ export class View {
   }
 
   private enemy(w: World, e: Enemy, k: number, dt: number) {
-    const a = this.actor(e.id, e.kind === 'lieutenant' ? 'lt' + e.variant : e.kind, e.kind === 'lieutenant' ? 1.6 : e.kind === 'bruiser' ? 1.1 : 0.7), { root, body, parts: q } = a.rig;
+    const a = this.actor(e.id, e.kind === 'lieutenant' ? 'lt' + e.variant : e.team ? (e.kind === 'bruiser' ? 'towBig' : 'tow') : e.bag ? 'thief' : e.kind, e.kind === 'lieutenant' ? 1.6 : e.kind === 'bruiser' ? 1.1 : 0.7), { root, body, parts: q } = a.rig;
     const x = lerp(e.px, e.x, k), y = lerp(e.py, e.y, k), z = lerp(e.pz, e.z, k), v = Math.hypot(e.vx, e.vz);
     root.position.set(x, y, z); root.rotation.y = e.facing;
     const tall = e.kind === 'lieutenant' ? 5 : e.kind === 'bruiser' ? 3.9 : e.kind === 'drone' ? 1.7 : e.kind === 'charger' ? 3.5 : 2.8, up = e.state !== 'down' && e.state !== 'held';
     if (up && e.state === 'windup') { const m = this.actor(e.id + 0.5, 'bang', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.cam.yaw; m.scaling.setAll(1 + Math.sin(this.time * 25) * 0.15); }
-    else if (up && e.elite) { const m = this.actor(e.id + 0.5, 'star', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.time * 3; }
+    else if (up && (e.elite || e.bag)) { const m = this.actor(e.id + 0.5, 'star', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.time * 3; }
     if (up && e.ward) { const m = this.actor(e.id + 0.25, 'ward', 0.01).rig.root; m.position.set(x, y + 0.1, z); m.rotation.y = this.time * 2; }
     a.shadow.position.set(x, floorAt(w, x, z, y + 0.1) + 0.11, z);
     a.phase += dt * (2 + v * 1.4);
@@ -287,6 +313,8 @@ export class View {
       const x = lerp(o.px, o.x, k), y = lerp(o.py, o.y, k), z = lerp(o.pz, o.z, k);
       a.rig.root.position.set(x, y, z); a.rig.root.rotation.y = o.angle;
       a.rig.root.rotation.x = o.state === 'flying' ? o.angle * 0.7 : o.state === 'held' ? 0.1 : 0;
+      if (o.kind === 'car') { const wail = o.alarm > 0 && o.state === 'rest' && Math.floor(this.time * 8) % 2 === 0; a.rig.root.position.y = y + (wail ? 0.08 : 0); if (wail && Math.random() < dt * 16) this.fx.puff('spark', x, y + 1.9, z, 0.3, 4); if (o.panic > 0 && Math.random() < dt * 24) this.fx.puff('dust', x, 0.3, z, 0.34, 3); if (o.hp === 1 && Math.random() < dt * 9) this.fx.puff('grit', x, y + 1.6, z, 0.36, 4); }
+      if (o.bounce && Math.random() < dt * 60) this.fx.puff('violet', x, y + 0.8, z, 0.5, 1);
       a.shadow.setEnabled(o.state !== 'held');
       if (o.state === 'flying') a.shadow.position.set(x, floorAt(w, x, z, y + 0.1) + 0.11, z); else a.shadow.position.set(x + 0.3, o.y + 0.11, z + 0.4);
     }
@@ -294,13 +322,14 @@ export class View {
       const a = this.actor(s.id, s.kind, 0.3), x = lerp(s.px, s.x, k), y = lerp(s.py, s.y, k), z = lerp(s.pz, s.z, k);
       a.rig.root.position.set(x, y, z);
       a.rig.root.rotation.y = s.kind === 'clamp' ? this.time * 12 : Math.atan2(s.vx, s.vz);
+      if (s.kind === 'meteor') { this.fx.puff('spark', x, y + 1, z, 0.6, 3); a.shadow.scaling.set(2.6, 1, 2.6); }
       if (s.kind === 'plane') { a.rig.root.rotation.x = -Math.atan2(s.vy, Math.hypot(s.vx, s.vz)); if (Math.random() < dt * 30) this.fx.puff('violet', x, y, z, 0.12, 0); }
       a.shadow.position.set(x, 0.11, z);
     }
     for (const c of w.civs) {
-      const a = this.actor(c.id, 'civ' + (c.id % 3), 0.6), q = a.rig.parts;
-      const hop = c.safe ? Math.abs(Math.sin(c.t * 8)) * 0.6 : 0;
-      a.rig.root.position.set(c.x, c.y + hop, c.z); a.rig.root.rotation.y = Math.PI + (c.id % 3) * 0.5 + (c.safe ? 0 : Math.sin(c.t * 3) * 0.3);
+      const a = this.actor(c.id, 'civ' + (c.id % 3), 0.6), q = a.rig.parts, dance = !c.safe && w.crimes.some((o) => o.id === c.crime && o.kind === 'party');
+      const hop = dance ? Math.abs(Math.sin(this.time * 6 + c.id)) * 0.45 : c.safe ? Math.abs(Math.sin(c.t * 8)) * 0.6 : 0;
+      a.rig.root.position.set(c.x, c.y + hop, c.z); a.rig.root.rotation.y = Math.PI + (c.id % 3) * 0.5 + (c.safe ? 0 : dance ? this.time * 2.2 + c.id : Math.sin(c.t * 3) * 0.3);
       a.shadow.position.set(c.x, c.y + 0.11, c.z);
       q.armL.rotation.x = q.armR.rotation.x = c.safe ? -2.9 : -2.3 + Math.sin(c.t * 13) * 0.12;
     }
@@ -357,7 +386,10 @@ export class View {
         const g = t.gates[n2], from = t.gates[n2 - 1] ?? t; if (g) this.place(-1300 - n2, kind, g.x, g.y + 1.8, g.z, Math.atan2(g.x - from.x, g.z - from.z), 0.01);
       }
     });
-    for (const z of w.zones) if (Math.random() < dt * 14) this.fx.puff('spark', z.x + (Math.random() - 0.5) * z.r * 1.6, z.y + 0.3, z.z + (Math.random() - 0.5) * z.r * 1.6, 0.5 * (1 - z.t / z.life) + 0.1, 4);
+    for (const z of w.zones) if (z.roam) for (let i = 0; i < 4; i++) { // a whirling column of fire
+      const h = Math.random() * 6, a = this.time * 9 + h * 1.4 + i * 1.57, r = 0.7 + h * 0.5;
+      this.fx.streak(i % 2 ? 'spark' : 'coin', z.x + Math.sin(a) * r, z.y + h, z.z + Math.cos(a) * r, a + 1.57, 1.8, 0.34);
+    } else if (Math.random() < dt * 14) this.fx.puff('spark', z.x + (Math.random() - 0.5) * z.r * 1.6, z.y + 0.3, z.z + (Math.random() - 0.5) * z.r * 1.6, 0.5 * (1 - z.t / z.life) + 0.1, 4);
   }
 
   private drawBoss(w: World, k: number, dt: number) {
@@ -417,7 +449,10 @@ export class View {
     const wob = b.over ? Math.sin(this.time * 30) * 0.05 * (b.t / b.life) : 0;
     m.position.set(b.x, b.y + 0.02, b.z); m.rotation.set(0, b.angle, wob);
     m.scaling.set(s * (1 + wob), s * Math.max(0.02, grow), s);
-    m.setEnabled(left > 1.2 || b.kind === 'hammer' || Math.floor(this.time * 14) % 2 === 0);
+    m.setEnabled(left > 1.2 || b.kind === 'hammer' || b.kind === 'square' || b.kind === 'crane' || (b.kind === 'compass' && left > 0.4) || Math.floor(this.time * 14) % 2 === 0);
+    if (b.kind === 'square') { m.position.y = b.y + 1.3; m.rotation.y = b.angle - 1.7 + Math.min(1, b.t / 0.3) * 3; m.scaling.setAll(s); }
+    if (b.kind === 'compass') m.rotation.y = this.time * 9;
+    if (b.kind === 'crane') { const down = b.t > 0.62; m.scaling.set(s, s * (down ? 0.34 : Math.max(0.05, grow)), s); }
     if (b.kind === 'hammer') {
       const k = Math.min(1, b.t / T.glove.hammerDelay);
       m.scaling.setAll(b.scale);
@@ -427,31 +462,63 @@ export class View {
     }
   }
 
-  /** Passers-by, kept near the camera and recycled as you move through the city. */
-  private walk(w: World, dt: number) {
-    const p = w.players[0], calm = w.phase !== 'boss';
-    for (const c of this.walkers) {
-      c.along += c.dir * 1.5 * dt;
-      const spot = () => { const side = c.dir > 0 ? 5.35 : -5.35, base = c.vertical ? ROADS_X[c.road] : ROADS_Z[c.road]; return c.vertical ? { x: base + side, z: c.along } : { x: c.along, z: base + side }; };
-      let { x, z } = spot();
-      if (!c.on || Math.hypot(x - this.cam.x, z - this.cam.z) > 90 || isWater(x, z)) {
-        const list = c.vertical ? ROADS_X : ROADS_Z, cross = c.vertical ? ROADS_Z : ROADS_X, u = c.vertical ? p.x : p.z, v = c.vertical ? p.z : p.x;
-        const close = list.map((r, i) => ({ i, d: Math.abs(r - u) })).filter((q) => q.d < 60);
-        c.on = false;
-        if (close.length) {
-          c.road = close[Math.floor(Math.random() * close.length)].i; c.along = v + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 50); c.dir = Math.random() < 0.5 ? 1 : -1;
-          const seg = cross.findIndex((r, i) => c.along > r && c.along < (cross[i + 1] ?? -1e9));
-          ({ x, z } = spot());
-          c.on = seg >= 0 && (c.vertical ? hasRoad(c.road, seg, c.road, seg + 1) : hasRoad(seg, c.road, seg + 1, c.road)) && !isWater(x, z);
-        }
-      }
-      c.rig.root.setEnabled(c.on && calm);
-      if (!c.on) continue;
-      const rush = Math.hypot(x - p.x, z - p.z) < 5 && Math.hypot(p.vx, p.vz) > 16, s = Math.sin(c.along * 3.4) * 0.5, q = c.rig.parts;
-      c.rig.root.position.set(x, 0.05, z);
-      c.rig.root.rotation.y = (c.vertical ? 0 : Math.PI / 2) + (c.dir > 0 ? 0 : Math.PI);
-      c.rig.body.rotation.x = rush ? -0.35 : 0;
-      q.legL.rotation.x = s; q.legR.rotation.x = -s; q.armL.rotation.x = rush ? -2.8 : -s; q.armR.rotation.x = rush ? -2.8 : s;
+  /** The crowd: the simulation decides how they feel, this only acts it out. */
+  private folk(w: World, k: number, dt: number) {
+    let n = 0;
+    for (const f of w.folk) {
+      if (f.y < -20 || ++n > this.crowd || this.far(f.x, f.z)) continue;
+      const a = this.actor(f.id, 'civ' + f.look, 0.6), { root, body, parts: q } = a.rig, x = lerp(f.px, f.x, k), y = lerp(f.py, f.y, k), z = lerp(f.pz, f.z, k), t = this.time * 1 + f.id;
+      root.position.set(x, y + 0.05, z); root.rotation.y = f.facing; a.shadow.position.set(x, floorAt(w, x, z, y + 0.1) + 0.11, z);
+      const run = f.mood === 'flee', s = Math.sin(t * (run ? 19 : 5.2)) * (run ? 1 : f.mood === 'stroll' ? 0.5 : 0);
+      q.legL.rotation.x = s; q.legR.rotation.x = -s; body.rotation.x = run ? 0.25 : f.mood === 'gawp' ? -0.25 : 0; body.rotation.y = 0;
+      let l = -s, r = s;
+      if (run) { l = -2.8 + Math.sin(t * 23) * 0.3; r = -2.8 - Math.sin(t * 23) * 0.3; }
+      if (f.mood === 'cheer') { l = -2.9; r = -2.9 + Math.sin(t * 16) * 0.4; }
+      if (f.mood === 'film') { l = 0; r = -1.55; if (Math.random() < dt * 0.5) this.fx.puff('water', x + Math.sin(f.facing) * 0.8, y + 1.5, z + Math.cos(f.facing) * 0.8, 0.34, 0); }
+      if (f.mood === 'angry') { l = 0; r = -2.7 + Math.sin(t * 20) * 0.5; }
+      if (f.mood === 'gawp') { l = r = -0.7; q.armL.rotation.z = -0.9; q.armR.rotation.z = 0.9; } else { q.armL.rotation.z = -0.08; q.armR.rotation.z = 0.08; }
+      q.armL.rotation.x = l; q.armR.rotation.x = r;
+    }
+  }
+
+  /** Point one of the pooled light beams from one place to another. */
+  private ray(m: Mesh, x: number, y: number, z: number, tx: number, ty: number, tz: number, wide: number) {
+    const dx = tx - x, dy = ty - y, dz = tz - z, flat = Math.hypot(dx, dz);
+    m.setEnabled(true); m.position.set(x, y, z); m.rotation.set(-Math.atan2(dy, flat), Math.atan2(dx, dz), 0); m.scaling.set(wide, wide, Math.max(0.1, Math.hypot(flat, dy)));
+  }
+  private beams(w: World, dt: number) {
+    let n = 0;
+    for (const p of w.players) if (p.beam && p.hero === 'plumbline' && p.rider < 0) {
+      const rig = this.actors.get(p.id)?.rig.root.position; if (!rig) continue;
+      const s = Math.sin(p.facing), c = Math.cos(p.facing), x = rig.x + s * 1.2 + c * 0.45, y = rig.y + 1.85, z = rig.z + c * 1.2 - s * 0.45, wide = (0.2 + lv(w, 'bold') * 0.07) * (0.85 + Math.sin(this.time * 60) * 0.15);
+      this.ray(this.rays[n * 2], x, y, z, p.bx, p.by, p.bz, wide * 2.1); this.ray(this.rays[n * 2 + 1], x, y, z, p.bx, p.by, p.bz, wide * 0.8); n++;
+      if (Math.random() < dt * 50) this.fx.burst('violet', p.bx, p.by, p.bz, 2, 8, 0.24, 10, 0.4);
+    }
+    for (const b of this.bends) if ((b.t -= dt) > 0 && n * 2 + 1 < this.rays.length) { this.ray(this.rays[n * 2], b.x, b.y, b.z, b.tx, b.ty, b.tz, 0.3); this.ray(this.rays[n * 2 + 1], b.x, b.y, b.z, b.tx, b.ty, b.tz, 0.12); n++; }
+    this.bends = this.bends.filter((b) => b.t > 0);
+    for (let i = n * 2; i < this.rays.length; i++) this.rays[i].setEnabled(false);
+  }
+
+  /** Runaway trucks with the lane they are about to take, the party circle and the ticking parcel. */
+  private happenings(w: World, k: number, dt: number) {
+    const t = w.trucks[0];
+    this.lane.setEnabled(!!t);
+    for (const q of w.trucks) {
+      const r = this.place(q.id, 'truck', lerp(q.px, q.x, k), 0, lerp(q.pz, q.z, k), Math.atan2(q.dx, q.dz), 2);
+      if (r) r.root.position.y = Math.abs(Math.sin(this.time * 24)) * 0.07;
+      if (Math.random() < dt * 30) this.fx.puff('dust', q.x - q.dx * 3, 0.4, q.z - q.dz * 3, 0.5, 3);
+    }
+    if (t) { const left = Math.max(0.1, (t.end - Math.max(t.t, T.surprise.truckWarn)) * T.surprise.truckSpeed); this.lane.position.set(t.x + (t.dx * left) / 2, 0.14, t.z + (t.dz * left) / 2); this.lane.rotation.y = Math.atan2(t.dx, t.dz); this.lane.scaling.set(4.4, 1, left); }
+    const party = w.crimes.find((c) => c.kind === 'party' && c.after <= 0);
+    this.floor.setEnabled(!!party);
+    if (party) {
+      this.floor.position.set(party.x, 0.12, party.z); this.floor.scaling.set(5.5, 1, 5.5);
+      for (const tint of ['coin', 'teal', 'hot', 'green'] as const) if (Math.random() < dt * 5) this.fx.puff(tint, party.x + Math.random() * 9 - 4.5, 0.5, party.z + Math.random() * 9 - 4.5, 0.2, 6);
+    }
+    for (const c of w.crimes) if (c.kind === 'parcel' && c.after <= 0) {
+      const r = this.place(c.id, 'parcel', c.x, c.y + (c.carrier >= 0 ? 2.75 : 0), c.z, this.time * 0.6, 0.8), late = 1 - c.t / Math.max(1, c.limit);
+      if (r) r.root.scaling.setAll((c.carrier >= 0 ? 0.5 : 1) + Math.max(0, Math.sin(this.time * (6 + (1 - late) * 22))) * 0.12);
+      if (!c.wait) this.place(c.id + 0.5, 'hoop', c.spots[0].x, 2.4, c.spots[0].z, this.time, 0.01);
     }
   }
 }
