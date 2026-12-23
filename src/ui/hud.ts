@@ -495,13 +495,13 @@ export class Hud {
   settingsScreen(back: () => void) {
     const s = settings, touch = this.input.device === 'touch';
     const slide = (k: 'mouse' | 'music' | 'sfx' | 'shake', label: string, lo: number, hi: number) => `<label><span>${label}</span><input type="range" data-s="${k}" min="${lo}" max="${hi}" step="5" value="${Math.round(s[k] * 100)}"><output>${Math.round(s[k] * 100)}%</output></label>`;
-    const tick = (k: 'invert' | 'rumble', label: string) => `<label><span>${label}</span><input type="checkbox" data-s="${k}"${s[k] ? ' checked' : ''}><output></output></label>`;
+    const tick = (k: 'invert' | 'rumble' | 'recorded', label: string) => `<label><span>${label}</span><input type="checkbox" data-s="${k}"${s[k] ? ' checked' : ''}><output></output></label>`;
     this.open(`<div class="screen"><div class="card panel" style="width:min(560px,100%)"><h2 class="disp">Settings</h2><div class="prefs">
-      ${slide('mouse', touch ? 'Look speed' : 'Mouse and look speed', 20, 300)}${tick('invert', 'Invert up and down')}${slide('music', 'Music', 0, 100)}${slide('sfx', 'Sound effects', 0, 100)}${slide('shake', 'Screen shake', 0, 150)}${tick('rumble', touch ? 'Vibration' : 'Gamepad vibration')}</div>
+      ${slide('mouse', touch ? 'Look speed' : 'Mouse and look speed', 20, 300)}${tick('invert', 'Invert up and down')}${slide('music', 'Music', 0, 100)}${slide('sfx', 'Sound effects', 0, 100)}${tick('recorded', touch ? 'New recorded sounds' : 'New recorded sounds (N)')}${slide('shake', 'Screen shake', 0, 150)}${tick('rumble', touch ? 'Vibration' : 'Gamepad vibration')}</div>
       <button class="btn" data-a="back">Done</button></div></div>`, { back });
     for (const n of this.screen!.querySelectorAll<HTMLInputElement>('[data-s]')) n.addEventListener('input', () => {
       const k = n.dataset.s as keyof typeof s;
-      if (k === 'invert' || k === 'rumble') s[k] = n.checked; else { s[k] = +n.value / 100; n.nextElementSibling!.textContent = `${n.value}%`; }
+      if (k === 'invert' || k === 'rumble' || k === 'recorded') s[k] = n.checked; else { s[k] = +n.value / 100; n.nextElementSibling!.textContent = `${n.value}%`; }
       storeSettings(); this.onSettings();
       if (k === 'rumble' && n.checked) this.input.rumble(0.7, 160);
     });

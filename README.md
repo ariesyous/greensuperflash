@@ -60,7 +60,7 @@ npm run build    # type check and build to dist/
 - `src/render` draws a small picture and scales it up with hard pixels. `camera.ts` is the behind-the-hero camera, `city.ts` the buildings and streets.
 - `src/net/coop.ts` keeps two copies of the game in step: the host decides which inputs count for each step, and the guest runs slightly ahead so their hero answers at once. `src/net/peer.ts` is the PeerJS connection.
 
-All in-game art is built in code and all sound is synthesised. The image in `public/merge-lane.jpg` is only used for link previews.
+All in-game art is built in code. Impacts, machines, crowds and the music are recordings made with ElevenLabs, and short tunes are synthesised in code. Press N while playing to switch between those and the synthesised versions. `npm run sounds` remakes them, and needs ffmpeg and an `ELEVENLABS_API_KEY` in `.env`. The image in `public/merge-lane.jpg` is only used for link previews.
 
 ## Deployment
 

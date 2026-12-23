@@ -19,6 +19,8 @@ export class Input {
   device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
   onDevice: (d: Device) => void = () => {};
   onPause: () => void = () => {};
+  /** Swap between recorded and synthesised sound. */
+  onCompare: () => void = () => {};
   private down = new Set<string>(); private held = 0; private latch = 0; private blueprint = -1;
   /** Camera turn since the last frame, in radians. */
   private turn = { x: 0, y: 0 };
@@ -33,6 +35,7 @@ export class Input {
       if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.onPause(); return; }
       if (e.code === 'Space' || e.code.startsWith('Arrow') || (e.code in KEYS && e.target === document.body)) e.preventDefault();
       if (e.repeat) return;
+      if (e.code === 'KeyN' && this.playing) { this.onCompare(); return; }
       this.use('keys'); this.down.add(e.code);
       if (KEYS[e.code]) this.press(KEYS[e.code]);
       if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; if (this.choosing) { if (n < 3) this.pick = n; } else if (n < BLUEPRINTS.length) this.blueprint = n; }

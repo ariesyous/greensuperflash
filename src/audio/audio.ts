@@ -1,6 +1,17 @@
 import type { GameEvent, World } from '../sim/types';
+import { CLIPS, LOOPS } from './clips';
+import clipsUrl from './clips.mp3';
+import cityUrl from './city.mp3';
+import bossUrl from './boss.mp3';
+import freightUrl from './freight.mp3';
 
-/** All sound is synthesised on the fly: no samples to download. */
+const SONGS = { city: cityUrl, boss: bossUrl, freight: freightUrl };
+type Song = keyof typeof SONGS;
+interface Track { data: AudioBuffer | null; level: GainNode; from: AudioBufferSourceNode | null }
+/** Recordings with a tune or a long shape, which sound wrong when their pitch wanders. */
+const STEADY = new Set(['merge', 'bossStart', 'bossDead', 'ko', 'perfect', 'finale']);
+
+/** Impacts, machines, crowds and the music are recordings. Short tunes are synthesised so they stay in key, and synthesised versions of the rest stand in until the recordings arrive. */
 export class Sound {
   private ctx: AudioContext | null = null; private out!: GainNode; private fx!: GainNode; private music!: GainNode; private noise!: AudioBuffer;
   private next = 0; private beat = 0; private last: Record<string, number> = {};
@@ -16,6 +27,67 @@ export class Sound {
     this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.next = c.currentTime + 0.1;
+    this.muffle = c.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 1400;
+    void this.load(clipsUrl).then((d) => { this.clips = d; }); if (this.recorded) this.ready('city');
+  }
+
+  /** Use the recordings. Turned off, everything is synthesised. */
+  recorded = true;
+  private clips: AudioBuffer | null = null; private lastTake: Record<string, number> = {};
+  private tracks: Partial<Record<Song, Track>> = {}; private muffle!: BiquadFilterNode; private song: Song | null = null; private heat = -1; private hushed = false;
+  private async load(url: string) { try { const r = await fetch(url); return r.ok ? await this.ctx!.decodeAudioData(await r.arrayBuffer()) : null; } catch { return null; } }
+
+  /** Play a recording if there is one. Returns false if the synthesised version should be used instead. */
+  private clip(e: GameEvent): boolean {
+    const k = e.k === 'stomp' ? 'shock' : e.k === 'honk' && e.n === 1 ? 'honkTruck' : e.k, takes = CLIPS[k];
+    if (!this.recorded || !this.clips || !takes) return false;
+    if (k === 'beam' && e.n) return true; // the beam hopping to its next target makes no sound of its own
+    // Never the same take twice running, and never at quite the same pitch.
+    const was = this.lastTake[k], n = was === undefined || takes.length < 2 ? Math.floor(Math.random() * takes.length) : (was + 1 + Math.floor(Math.random() * (takes.length - 1))) % takes.length;
+    this.lastTake[k] = n;
+    const c = this.ctx!, s = c.createBufferSource(), g = c.createGain(), pitch = STEADY.has(k) ? 1 : 0.91 + Math.random() * 0.18;
+    s.buffer = this.clips; s.playbackRate.value = pitch;
+    g.gain.value = k === 'splash' && e.n < 1 ? 0.2 : k === 'honk' && e.n === 2 ? 0.6 : 1; // skimming over water is a patter of tiny splashes
+    s.connect(g).connect(this.fx); s.start(0, takes[n][0], takes[n][1]);
+    return true;
+  }
+
+  /** Fetch a track the first time it looks like being needed. */
+  private ready(song: Song) {
+    if (this.tracks[song]) return;
+    const c = this.ctx!, t: Track = (this.tracks[song] = { data: null, level: c.createGain(), from: null });
+    t.level.gain.value = 0; t.level.connect(this.music);
+    void this.load(SONGS[song]).then((b) => { t.data = b; });
+  }
+
+  /** Play the recorded track for this moment. Returns false if there is none yet, so the generated groove should play instead. */
+  private roll(w: World | null, song: Song, hot: number, hush: boolean): boolean {
+    if (!this.recorded) { this.turnTo(null, 0, false); return false; }
+    this.ready('city');
+    if (w && (song === 'boss' || w.grip < 45)) this.ready('boss');
+    if (w && (song === 'freight' || w.meter > 40)) this.ready('freight');
+    const t = this.tracks[song]!;
+    if (!t.data) { this.turnTo(null, 0, false); return false; }
+    if (!t.from) {
+      const s = (t.from = this.ctx!.createBufferSource()), { from, length } = LOOPS[song];
+      s.buffer = t.data; s.loop = true; s.loopStart = from; s.loopEnd = from + length;
+      if (song === 'city') s.connect(this.muffle).connect(t.level); else s.connect(t.level);
+      s.start(0, from);
+    }
+    this.turnTo(song, hot, hush);
+    return true;
+  }
+
+  /** Fade over to a track, or to nothing. */
+  private turnTo(song: Song | null, hot: number, hush: boolean) {
+    if (song === this.song && hot === this.heat && hush === this.hushed) return;
+    const now = this.ctx!.currentTime;
+    for (const [k, t] of Object.entries(this.tracks) as [Song, Track][]) {
+      t.level.gain.setTargetAtTime((k !== song ? 0 : k === 'city' ? [0.7, 0.9, 1][hot] : 1) * (hush ? 0.4 : 1), now, k !== song ? 0.12 : k === 'city' ? 0.3 : 0.03);
+      if (song && k !== song && k !== 'city' && t.from) { t.from.stop(now + 0.7); t.from = null; } // the big moments start from the top each time
+    }
+    if (song === 'city') this.muffle.frequency.setTargetAtTime([1400, 6000, 16000][hot], now, 0.35);
+    this.song = song; this.heat = hot; this.hushed = hush;
   }
   toggle() { this.muted = !this.muted; localStorage.setItem('ml.mute', this.muted ? '1' : '0'); if (this.ctx) this.out.gain.value = this.muted ? 0 : 0.5; return this.muted; }
 
@@ -47,6 +119,7 @@ export class Sound {
     for (const e of list) {
       if (now - (this.last[e.k] ?? -1) < 0.045) continue; // avoid stacking identical sounds
       this.last[e.k] = now;
+      if (this.clip(e)) continue;
       const v = 0.94 + Math.random() * 0.12;
       switch (e.k) {
         case 'hit': this.tone('square', 240 * v, 90, 0.09, 0.2); this.hiss(1800, 500, 0.08, 0.3); break;
@@ -117,11 +190,13 @@ export class Sound {
     }
   }
 
-  /** A small walking-bass groove, generated bar by bar. It fills out as things heat up. */
-  groove(w: World | null) {
+  /** The music. Without the recordings it is a small walking-bass groove, generated bar by bar, that fills out as things heat up. Pausing turns the music down; with no city, as on the title screen, the calm city music plays. */
+  groove(w: World | null, paused = false) {
     if (!this.ctx || this.muted) return;
     const c = this.ctx, boss = w?.phase === 'boss', fused = w?.players.some((p) => p.hero === 'freight') ?? false;
     const hot = fused ? 3 : boss ? 2 : w?.crimes.some((q) => q.after <= 0 && !q.wait) ? (w.style > 40 ? 2 : 1) : 0, len = 60 / (boss || fused ? 138 : 112) / 2;
+    if (this.roll(w, fused ? 'freight' : boss ? 'boss' : 'city', Math.min(2, hot), paused)) return;
+    if (paused) { this.next = c.currentTime + 0.1; return; }
     if (this.next < c.currentTime - 0.5) this.next = c.currentTime + 0.05;
     while (this.next < c.currentTime + 0.12) {
       const b = this.beat++, s = b % 8, bar = Math.floor(b / 8) % 4, t = this.next, hz = (n: number) => 55 * 2 ** (n / 12);

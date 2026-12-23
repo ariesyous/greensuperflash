@@ -13,12 +13,12 @@ export const save = load();
 export const store = () => localStorage.setItem(KEY, JSON.stringify(save));
 
 /** How the game feels to play, as opposed to how far you have got. Everything runs from 0 to 2 except the volumes, which run from 0 to 1. */
-export interface Settings { mouse: number; invert: boolean; music: number; sfx: number; shake: number; rumble: boolean }
-const PREFS = 'ml.settings', USUAL: Settings = { mouse: 1, invert: false, music: 0.7, sfx: 1, shake: 1, rumble: true };
+export interface Settings { mouse: number; invert: boolean; music: number; sfx: number; shake: number; rumble: boolean; /** Recorded sounds, or everything synthesised. */ recorded: boolean }
+const PREFS = 'ml.settings', USUAL: Settings = { mouse: 1, invert: false, music: 0.7, sfx: 1, shake: 1, rumble: true, recorded: true };
 function loadSettings(): Settings {
   try {
     const s = { ...USUAL, ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') } as Settings, num = (v: number, or: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(0, v)) : or);
-    return { mouse: Math.max(0.2, num(s.mouse, 1, 3)), invert: !!s.invert, music: num(s.music, 0.7, 1), sfx: num(s.sfx, 1, 1), shake: num(s.shake, 1, 2), rumble: s.rumble !== false };
+    return { mouse: Math.max(0.2, num(s.mouse, 1, 3)), invert: !!s.invert, music: num(s.music, 0.7, 1), sfx: num(s.sfx, 1, 1), shake: num(s.shake, 1, 2), rumble: s.rumble !== false, recorded: s.recorded !== false };
   } catch { return { ...USUAL }; }
 }
 export const settings = loadSettings();

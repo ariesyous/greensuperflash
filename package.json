@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sounds": "node --env-file=.env scripts/sounds.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "^9.40.0",

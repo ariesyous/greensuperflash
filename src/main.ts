@@ -1,7 +1,7 @@
 import { Sound } from './audio/audio';
 import { T } from './config/tuning';
 import { Input } from './input/input';
-import { bank as bankRun, pool, save, settings, store } from './meta';
+import { bank as bankRun, pool, save, settings, store, storeSettings } from './meta';
 import { carryOn, Guest, Host } from './net/coop';
 import { cleanCode, Line, type Trouble } from './net/peer';
 import { View } from './render/view';
@@ -103,8 +103,9 @@ function finish() { setMode('end'); const best = save.best, news = bankRun(world
 function again() { if (link instanceof Host) { link.start(fresh(link.mate!)); begin(link.world!, 0); } else play(); }
 input.onPause = hud.onPause = pause;
 hud.onMute = () => sound.toggle();
-function prefer() { input.sensitivity = settings.mouse; input.invert = settings.invert; input.rumbling = settings.rumble; sound.volume(settings.music, settings.sfx); view.cam.shaky = settings.shake; }
+function prefer() { input.sensitivity = settings.mouse; input.invert = settings.invert; input.rumbling = settings.rumble; sound.volume(settings.music, settings.sfx); sound.recorded = settings.recorded; view.cam.shaky = settings.shake; }
 hud.onSettings = prefer; prefer();
+input.onCompare = () => { settings.recorded = !settings.recorded; storeSettings(); prefer(); hud.shout(settings.recorded ? 'New sounds' : 'Old sounds', 'N switches'); };
 hud.onPicked = () => input.capture(canvas);
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 
@@ -177,7 +178,7 @@ view.engine.runRenderLoop(() => {
   if (mode === 'play') { if (!world.offer) view.cam.look(turn.x, turn.y); advance(dt); }
   view.render(world, mode === 'play' ? bank / T.dt : 1, mode === 'pause' || held || world.offer ? 0 : dt, mode === 'title');
   if (mode === 'play') hud.update(world, dt);
-  sound.groove(mode === 'play' ? world : null);
+  sound.groove(mode === 'play' || mode === 'pause' ? world : null, mode === 'pause');
 });
 title();
 // A friend's link opens the lobby with their code filled in.
