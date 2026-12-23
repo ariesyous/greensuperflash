@@ -1,6 +1,8 @@
 import { T } from '../../config/tuning';
 import { floorAt } from '../collision';
 import { emit, hurtPlayer } from '../combat';
+import { raycast } from '../collision';
+import { layMine } from '../mines';
 import { turnTo } from '../heroes/shared';
 import { nextRandom } from '../rng';
 import type { Enemy, Player, World } from '../types';
@@ -23,6 +25,7 @@ function lob(w: World, e: Enemy, hero: Player, dmg: number, spread = 0, v = 21) 
 }
 
 function shockAround(w: World, e: Enemy, r: number, dmg: number) {
+  dmg *= e.rate;
   emit(w, 'shock', e.x, e.y + 0.3, e.z, r);
   for (const p of w.players) { const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < r && p.y < e.y + 2) hurtPlayer(w, p, dmg, (p.x - e.x) / (d + 0.1), (p.z - e.z) / (d + 0.1), 18); }
 }
@@ -31,7 +34,7 @@ function shockAround(w: World, e: Enemy, r: number, dmg: number) {
 function rush(w: World, e: Enemy, speed: number, time: number) {
   e.vx = e.dx * speed; e.vz = e.dz * speed;
   e.facing = Math.atan2(e.dx, e.dz);
-  for (const p of w.players) if (Math.hypot(p.x - e.x, p.z - e.z) < T.enemies[e.kind].r + 1.1 && Math.abs(p.y - e.y) < 2.4) hurtPlayer(w, p, T.enemies[e.kind].dmg, e.dx, e.dz, 26);
+  for (const p of w.players) if (Math.hypot(p.x - e.x, p.z - e.z) < T.enemies[e.kind].r + 1.1 && Math.abs(p.y - e.y) < 2.4) hurtPlayer(w, p, T.enemies[e.kind].dmg * e.rate, e.dx, e.dz, 26);
   for (const b of w.builds) if (b.kind === 'wall' && Math.hypot(b.x + e.dx - e.x, b.z + e.dz - e.z) < 2.6) { b.hp = 0; e.state = 'stun'; e.t = 0; e.vx = e.vz = 0; emit(w, 'crash', e.x, e.y + 1, e.z, 0); return; }
   if (e.t > time) { e.state = 'recover'; e.t = 0; }
 
@@ -59,6 +62,13 @@ export function thinkSpecial(w: World, e: Enemy, dt: number) {
     const m = Math.hypot(x, z); glide(e, m > 0.1 ? (x / m) * spec.speed : 0, m > 0.1 ? (z / m) * spec.speed : 0, 6 * dt);
     return;
   }
+  if (e.kind === 'repo') { winch(w, e, hero, d, ux, uz, dt); return; }
+  if (e.kind === 'coner') { // keeps circling, and keeps leaving presents
+    const want = d > 15 ? 1 : d < 8 ? -1 : 0, side = e.id % 2 ? 0.9 : -0.9, x = ux * want + uz * side, z = uz * want - ux * side, m = Math.hypot(x, z) || 1;
+    glide(e, (x / m) * spec.speed, (z / m) * spec.speed, 5 * dt);
+    if (e.t > 2.3 && d < 24 && e.ground) { e.t = nextRandom(w) * 0.6; layMine(w, e.x, e.z); emit(w, 'build', e.x, 0.6, e.z, 0, 'cone'); }
+    return;
+  }
   if (e.kind === 'charger') {
     if (e.state === 'windup') { glide(e, 0, 0, 9 * dt); e.dx = Math.sin(e.facing); e.dz = Math.cos(e.facing); if (e.t > 0.85) { e.state = 'charge'; e.t = 0; emit(w, 'boost', e.x, e.y + 1, e.z, e.facing); } }
     else if (e.state === 'charge') rush(w, e, 27, 0.95);
@@ -67,7 +77,8 @@ export function thinkSpecial(w: World, e: Enemy, dt: number) {
     return;
   }
 
-  // Lieutenants. 0: Big Fine, a wrecking ball. 1: Lady Late Fee, who never stands still.
+  // Lieutenants. 0: Big Fine, a wrecking ball. 1: Lady Late Fee, who never stands still. 3: Surge Price, who gets worse the longer you leave them alone.
+  if (e.variant === 3) e.rate = Math.min(2, e.rate + 0.055 * dt);
   const angry = e.hp < e.max * 0.5;
   if (e.state === 'windup') {
     glide(e, 0, 0, 9 * dt);
@@ -81,6 +92,11 @@ export function thinkSpecial(w: World, e: Enemy, dt: number) {
       else if (m === 1) { for (const s of [-0.36, -0.12, 0.12, 0.36]) lob(w, e, hero, 11, s, 25); emit(w, 'throw', e.x, e.y + 1.6, e.z); }
       else if (m === 2) shockAround(w, e, 6.5, 18);
       else summon(w, e, w.solved > 4 ? 'barrier' : 'attendant', 1);
+    } else if (e.variant === 3) { // cones, a rush through them, a shock, and somebody with a winch
+      if (m === 0) for (let k = 0; k < 5; k++) { const a = k * 1.257 + e.facing; layMine(w, hero.x + Math.sin(a) * 5, hero.z + Math.cos(a) * 5); }
+      else if (m === 1) { e.state = 'charge'; emit(w, 'boost', e.x, e.y + 1, e.z, e.facing); }
+      else if (m === 2) { shockAround(w, e, 6 + e.rate * 1.5, 15); emit(w, 'surge', e.x, e.y + 2, e.z); }
+      else summon(w, e, angry ? 'repo' : 'coner', 1);
     } else if (e.variant === 0) {
       if (m % 2 === 0) { e.state = 'charge'; emit(w, 'boost', e.x, e.y + 1, e.z, e.facing); }
       else if (m === 1) shockAround(w, e, 7.5, spec.dmg);
@@ -98,6 +114,29 @@ export function thinkSpecial(w: World, e: Enemy, dt: number) {
     glide(e, (ux * go + uz * side) * spec.speed, (uz * go - ux * side) * spec.speed, 6 * dt);
     if (e.t > (angry ? 0.5 : 0.9) && d < spec.range + 6) { e.state = 'windup'; e.t = 0; }
   }
+}
+
+/** Repo crooks point a winch, hold still for a beat, then reel in whoever is on the line. Flying does not help. */
+function winch(w: World, e: Enemy, hero: Player, d: number, ux: number, uz: number, dt: number) {
+  const spec = T.enemies.repo, oy = e.y + 1.4;
+  if (e.state === 'windup') {
+    glide(e, 0, 0, 9 * dt);
+    if (e.t < 0.6) { const y = hero.y + 1 - oy, l = Math.hypot(d, y) || 1; e.dx = (hero.x - e.x) / l; e.dy = y / l; e.dz = (hero.z - e.z) / l; } // after this the line is fixed: get off it
+    if (e.t < 0.95) return;
+    e.state = 'recover'; e.t = 0;
+    const far = raycast(w, e.x, oy, e.z, e.dx, e.dy, e.dz, spec.range + 4);
+    emit(w, 'hook', e.x, oy, e.z, far, `${(e.x + e.dx * far).toFixed(1)},${(oy + e.dy * far).toFixed(1)},${(e.z + e.dz * far).toFixed(1)}`);
+    for (const p of w.players) {
+      const s = (p.x - e.x) * e.dx + (p.y + 1 - oy) * e.dy + (p.z - e.z) * e.dz;
+      if (s < 0 || s > far + 0.5 || p.invuln > 0 || p.ko > 0 || p.rider >= 0 || Math.hypot(p.x - e.x - e.dx * s, p.y + 1 - oy - e.dy * s, p.z - e.z - e.dz * s) > 1.5) continue;
+      hurtPlayer(w, p, spec.dmg, 0, 0, 0);
+      const v = p.hero === 'freight' ? 8 : 34; p.vx = -e.dx * v; p.vz = -e.dz * v; p.vy = -e.dy * v + 4; p.ground = false; p.wall = false;
+    }
+    return;
+  }
+  if (e.state === 'recover') { glide(e, 0, 0, 5 * dt); if (e.t > 1.6) { e.state = 'chase'; e.t = 0; } return; }
+  const go = d > 17 ? 1 : d < 8 ? -0.8 : 0; glide(e, ux * go * spec.speed, uz * go * spec.speed, 6 * dt);
+  if (e.t > 1.2 && Math.hypot(d, hero.y - e.y) < spec.range) { e.state = 'windup'; e.t = 0; }
 }
 
 function hover(w: World, e: Enemy, dt: number, h: number) {

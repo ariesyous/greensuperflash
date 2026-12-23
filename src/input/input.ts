@@ -24,7 +24,7 @@ export class Input {
   private turn = { x: 0, y: 0 };
   private stick = { x: 0, y: 0 };
   /** While upgrade cards are up, buttons and number keys choose a card instead. */
-  choosing = false; playing = false; sensitivity = 1;
+  choosing = false; playing = false; sensitivity = 1; invert = false; rumbling = true;
   private pick = -1; private padWas = 0;
 
   constructor(canvas: HTMLElement) {
@@ -122,6 +122,13 @@ export class Input {
     }
   }
 
+  /** A knock you can feel: the controller's motors, or the phone's buzzer. `power` runs from 0 to 1. */
+  rumble(power: number, ms: number) {
+    if (!this.rumbling) return;
+    if (this.device === 'pad') void this.pad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, power), weakMagnitude: Math.min(1, power * 0.7 + 0.15) }).catch(() => {});
+    else if (this.device === 'touch' && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(Math.round(ms * (0.35 + power * 0.5)));
+  }
+
   private pad() { return [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.mapping === 'standard') ?? null; }
 
   /** Camera turn since last asked. Call once per drawn frame. */
@@ -132,7 +139,7 @@ export class Input {
     const k = (c: string) => (this.down.has(c) ? 1 : 0);
     x += (k('ArrowRight') - k('ArrowLeft')) * 2.4 * dt; y += (k('ArrowDown') - k('ArrowUp')) * 1.4 * dt;
     this.turn = { x: 0, y: 0 };
-    return { x, y };
+    return { x, y: this.invert ? -y : y };
   }
 
   /** Build this step's input. Movement is relative to where the camera is looking. Pass `look` for a hero who aims with a crosshair. */

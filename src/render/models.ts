@@ -82,6 +82,13 @@ export const MODELS: Record<string, () => Record<string, Part>> = {
     legL: { geo: G(0.03).box(0, 0, 0, 1, 0.05, 0.16, CREAM), at: [0, 0.82, 1] }, legR: { geo: G(0.03).box(0, 0, 0, 1, 0.05, 0.16, CREAM), at: [0, 0.82, -1] },
     head: { geo: G(0.03).cyl(0, 0.16, 0, 0.06, 0.06, 0.4, 4, COAL), at: [0, 0.8, 0] },
   }),
+  // Carries a winch drum on the hip and a hook on a pole.
+  repo: () => { const p = levy(1.12, 0x7d8f5a, 0x2c5a52); p.torso.geo.cyl(-0.5, 0.95, -0.1, 0.34, 0.34, 0.42, 9, STEEL, { rz: Math.PI / 2 }).cyl(-0.5, 0.95, -0.1, 0.24, 0.24, 0.5, 9, ORANGE, { rz: Math.PI / 2, ink: 0 }); p.armR.geo.cyl(0, -0.82, 0.6, 0.08, 0.08, 1.5, 6, COAL, { rx: Math.PI / 2 }).box(0, -0.82, 1.42, 0.5, 0.14, 0.16, YELLOW).box(0.2, -0.82, 1.6, 0.12, 0.14, 0.4, YELLOW).box(-0.2, -0.82, 1.6, 0.12, 0.14, 0.4, YELLOW); return p; },
+  // A stack of traffic cones on the back, and one for a hat.
+  coner: () => { const p = levy(0.95, 0xd9c27a, ORANGE); for (let k = 0; k < 3; k++) p.torso.geo.cyl(0, 0.95 + k * 0.34, -0.48, 0.36 - k * 0.02, 0.12, 0.62, 7, k % 2 ? CREAM : ORANGE); p.head.geo.cyl(0, 0.78, 0, 0.34, 0.06, 0.7, 8, ORANGE).cyl(0, 0.76, 0, 0.26, 0.2, 0.16, 8, CREAM, { ink: 0 }); return p; },
+  mine: () => ({ torso: { geo: G(0.05).box(0, 0.06, 0, 1.05, 0.12, 1.05, COAL).cyl(0, 0.62, 0, 0.42, 0.12, 1.05, 8, 0xe23c3c).cyl(0, 0.6, 0, 0.34, 0.24, 0.26, 8, CREAM, { ink: 0 }).ball(0, 1.24, 0, 0.17, 0.17, 0.17, 0xffe08a, { n: 6, glow: true }) } }),
+  lt3: () => surgePrice(),
+  impounder: () => impounder(),
   lt0: () => bigFine(), lt1: () => lateFee(),
   blimp: () => ({
     torso: { geo: G(0.12).ball(0, 1, 0, 2.6, 2.4, 6.6, 0xa23b3b, { n: 10 }).cyl(0, 1, 0.8, 2.72, 2.72, 1.1, 10, CREAM, { rx: Math.PI / 2 }).box(0, -2, 0.6, 1.8, 1.2, 3.4, COAL).box(0, -1.9, 1.2, 1.9, 0.5, 1.8, 0xffe39a, { glow: true, ink: 0 }).box(0, 1, -6, 0.3, 4.4, 2.2, YELLOW).box(0, 1, -6, 4.4, 0.3, 2.2, YELLOW) },
@@ -105,6 +112,10 @@ export const MODELS: Record<string, () => Record<string, Part>> = {
   wave: () => ({ torso: { geo: G(0.05).box(0, 0, 0, 3.2, 1.8, 0.2, 0xffe9a8, { glow: true }).box(0, 0, -0.5, 2.4, 1.3, 0.2, YELLOW, { glow: true }) } }),
   civ0: () => citizen(0x5b8bd0, 0x3b3f55), civ1: () => citizen(0xe59a86, 0x4a5a48), civ2: () => citizen(0x9cc6a5, 0x6b4a34),
   car: () => ({ torso: { geo: car(0xd95d39) } }), car1: () => ({ torso: { geo: car(0x4c8fb0) } }), car2: () => ({ torso: { geo: car(0xf0e3c0) } }), car3: () => ({ torso: { geo: car(0x6fa86a) } }), car4: () => ({ torso: { geo: car(0xe3a72f) } }),
+  // What is left of a car: a sagging black shell on bare rims.
+  wreck: () => ({ torso: { geo: G(0.06).box(0, 0.6, 0, 1.9, 0.6, 3.9, 0x3b3640, { rz: 0.05 }).box(0.1, 1.12, -0.25, 1.5, 0.55, 1.9, 0x26232b, { taper: 0.74, rz: 0.12 }).box(0, 0.95, 1.5, 1.6, 0.12, 1.1, 0x5a4a44, { rx: -0.45 }).box(-0.5, 0.92, 1.35, 0.5, 0.3, 0.5, 0xff7a3a, { glow: true, ink: 0 }).cyl(0.9, 0.3, -1.2, 0.3, 0.3, 0.2, 7, 0x6b7080, { rz: 1.2 }).cyl(-0.9, 0.32, 1.2, 0.32, 0.32, 0.22, 7, 0x6b7080, { rz: 1.57 }) } }),
+  // Home-made placards for a hero the neighbourhood likes.
+  signquickstep: () => placard(TEAL, ORANGE), signtonnage: () => placard(YELLOW, COAL), signplumbline: () => placard(0x6a48c8, 0xff8067), signfreight: () => placard(ORANGE, TEAL),
   crate: () => ({ torso: { geo: G().box(0, 0.7, 0, 1.4, 1.4, 1.4, 0xc08a52).box(0, 0.7, 0, 1.46, 0.2, 1.46, 0x8a5d36, { ink: 0 }).box(0, 1.32, 0, 1.46, 0.16, 1.46, 0x8a5d36, { ink: 0 }).box(0, 0.08, 0, 1.46, 0.16, 1.46, 0x8a5d36, { ink: 0 }) } }),
   barrel: () => ({ torso: { geo: G().cyl(0, 0.7, 0, 0.58, 0.58, 1.4, 9, 0xd95d39).cyl(0, 0.7, 0, 0.62, 0.62, 0.4, 9, CREAM, { ink: 0 }) } }),
   cone: () => ({ torso: { geo: G(0.04).box(0, 0.05, 0, 0.7, 0.1, 0.7, COAL).cyl(0, 0.5, 0, 0.27, 0.05, 0.85, 7, ORANGE).cyl(0, 0.5, 0, 0.2, 0.15, 0.2, 7, CREAM, { ink: 0 }) } }),
@@ -135,6 +146,9 @@ function hoop(c: number): Record<string, Part> {
   const g = G(0.07);
   for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.2832; g.box(Math.sin(a) * 3.2, Math.cos(a) * 3.2, 0, 1.75, 0.34, 0.34, c, { rz: -a, glow: true }); }
   return { torso: { geo: g } };
+}
+function placard(a: number, b: number): Record<string, Part> {
+  return { torso: { geo: G(0.04).box(0, 0.5, 0, 0.09, 1.1, 0.09, 0xa9824f).box(0, 1.3, 0, 1.25, 0.8, 0.08, CREAM).box(0, 1.3, 0.05, 1.05, 0.6, 0.04, a, { ink: 0 }).cyl(0, 1.3, 0.08, 0.2, 0.2, 0.04, 5, b, { rx: Math.PI / 2, ink: 0 }) } };
 }
 function pole(): Geo { const g = G(0.05); for (let k = 0; k < 5; k++) g.box(0.6 + k * 1.1, 0, 0, 1.1, 0.26, 0.2, k % 2 ? 0xf6f1e4 : 0xd3423a); return g; }
 
@@ -170,6 +184,33 @@ function adjuster(): Record<string, Part> {
     head: { geo: G(0.06).box(0, 0.28, 0, 0.54, 0.6, 0.54, 0xe0b08c).cyl(0, 0.7, 0, 0.62, 0.62, 0.1, 10, dark).cyl(0, 0.9, 0, 0.36, 0.4, 0.4, 10, dark).cyl(0.13, 0.32, 0.36, 0.22, 0.22, 0.16, 9, YELLOW, { rx: Math.PI / 2 }).cyl(0.13, 0.32, 0.45, 0.15, 0.15, 0.06, 9, 0xbfeaff, { rx: Math.PI / 2, glow: true, ink: 0 }), at: [0, 2.86, 0] },
     armL: { geo: armL, at: [-0.78, 2.6, 0] }, armR: { geo: armR, at: [0.78, 2.6, 0] }, legL: { geo: leg(), at: [-0.28, 1.28, 0] }, legR: { geo: leg(), at: [0.28, 1.28, 0] },
   };
+}
+
+/** Surge Price: a raincoat the colour of a warning light, with a ticker board on the back and a pointed collar. */
+function surgePrice(): Record<string, Part> {
+  const coat = 0xe5486d, dark = 0x26304a, lime = 0xc8f04a;
+  const arm = () => G(0.06).box(0, -0.5, 0, 0.36, 1.1, 0.4, coat).box(0, -1.02, 0, 0.46, 0.18, 0.5, lime).box(0, -1.26, 0, 0.32, 0.3, 0.34, dark);
+  const leg = () => G(0.05).box(0, -0.6, 0, 0.3, 1.2, 0.34, dark).box(0, -1.16, 0.08, 0.42, 0.3, 0.66, lime);
+  return {
+    torso: { geo: G(0.07).box(0, 2.15, 0, 1, 1.2, 0.64, coat, { taper: 1.2 }).box(0, 1.15, 0, 1.5, 1.0, 1.0, coat, { taper: 0.64 }).box(0, 1.66, 0, 1.04, 0.16, 0.7, dark).box(-0.42, 2.92, 0, 0.16, 0.6, 0.7, lime, { rz: 0.35 }).box(0.42, 2.92, 0, 0.16, 0.6, 0.7, lime, { rz: -0.35 })
+      .box(0, 3.1, -0.62, 2.1, 1.0, 0.24, dark).box(0, 3.1, -0.48, 1.8, 0.7, 0.06, 0x101626, { ink: 0 }).box(-0.45, 3.0, -0.44, 0.2, 0.3, 0.05, lime, { glow: true, ink: 0 }).box(-0.1, 3.08, -0.44, 0.2, 0.46, 0.05, lime, { glow: true, ink: 0 }).box(0.25, 3.14, -0.44, 0.2, 0.58, 0.05, 0xffb63d, { glow: true, ink: 0 }).box(0.6, 3.2, -0.44, 0.2, 0.7, 0.05, 0xff5b3a, { glow: true, ink: 0 }) },
+    head: { geo: G(0.06).box(0, 0.28, 0, 0.5, 0.56, 0.5, 0x8d5a3b).box(0, 0.34, 0.24, 0.62, 0.18, 0.12, lime, { glow: true, ink: 0.03 }).cyl(0, 0.62, -0.05, 0.36, 0.3, 0.3, 7, 0xf2f2f2).cyl(0, 0.94, -0.12, 0.2, 0.02, 0.5, 6, 0xf2f2f2, { rx: -0.4 }), at: [0, 2.8, 0] },
+    armL: { geo: arm(), at: [-0.76, 2.6, 0] }, armR: { geo: arm(), at: [0.76, 2.6, 0] }, legL: { geo: leg(), at: [-0.26, 1.28, 0] }, legR: { geo: leg(), at: [0.26, 1.28, 0] },
+  };
+}
+
+/** The Impounder: a scrapyard crusher walking on four hydraulic legs, squashed cars stacked on its back. Faces +z. */
+function impounder(): Record<string, Part> {
+  const green = 0x3f7f6a, rust = 0x9a4f34, dark = 0x2d3340, p: Record<string, Part> = {
+    torso: { geo: G(0.1).box(0, 4.1, 0, 5, 1.5, 5.2, green, { taper: 0.9 }).box(0, 3.25, 0, 5.2, 0.4, 5.4, dark).box(0, 5.4, -0.8, 3.6, 1.0, 3, 0xd95d39, { ry: 0.14 }).box(0.1, 6.3, -0.9, 3.4, 0.9, 2.8, 0x4c8fb0, { ry: -0.2 }).box(-0.1, 7.1, -0.8, 3.1, 0.8, 2.6, 0xe3a72f, { ry: 0.25 })
+      .box(-1.5, 5.2, 2, 0.9, 0.9, 0.9, dark).box(1.5, 5.2, 2, 0.9, 0.9, 0.9, dark).cyl(-1.5, 5.25, 2.5, 0.34, 0.34, 0.16, 9, 0xffe08a, { rx: Math.PI / 2, glow: true }).cyl(1.5, 5.25, 2.5, 0.34, 0.34, 0.16, 9, 0xffe08a, { rx: Math.PI / 2, glow: true }) },
+    jaw: { geo: G(0.09).box(0, 0, 0.9, 3.8, 0.7, 1.9, rust), at: [0, 3.5, 2.5] },
+    core: { geo: G(0.07).cyl(0, 0, 0, 1.35, 1.35, 1.1, 9, 0xff8a3a, { rx: Math.PI / 2, glow: true }).cyl(0, 0, 0.1, 0.8, 0.8, 1.2, 9, 0xfff0b8, { rx: Math.PI / 2, ink: 0, glow: true }), at: [0, 4.3, 2.4] },
+    mast: { geo: G(0.08).cyl(0, 1.6, 0, 0.34, 0.3, 3.4, 7, dark).cyl(0, 3.4, 0, 1.5, 1.2, 0.7, 10, 0xc9425a).cyl(0, 3.0, 0, 1.5, 1.5, 0.2, 10, STEEL), at: [0, 7.3, -0.8] },
+  };
+  for (let k = 0; k < 6; k++) { p.jaw.geo.box(-1.5 + k * 0.6, 0.5, 1.6, 0.3, 0.5, 0.3, CREAM, { taper: 0.3 }); p.torso.geo.box(-2.2 + k * 0.88, 3.25, 2.72, 0.44, 0.42, 0.06, YELLOW, { ink: 0 }); }
+  for (let i = 0; i < 4; i++) p['leg' + i] = { geo: G(0.09).box(0, 1.2, -0.7, 0.9, 0.9, 1.8, green, { rx: 0.5 }).cyl(0, 0.3, 0.2, 0.42, 0.34, 2.6, 8, YELLOW).cyl(0, 0.3, 0.2, 0.46, 0.46, 0.3, 8, dark).box(0, -1.4, 0.3, 1.5, 0.5, 1.8, dark), at: [0, 1.7, 0] };
+  return p;
 }
 
 function citizen(top: number, legs: number): Record<string, Part> {

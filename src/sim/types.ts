@@ -60,17 +60,21 @@ export interface Player extends Body {
   beam: boolean; bx: number; by: number; bz: number; pen: number; dry: boolean; tool: number;
   /** Plumbline: id of whatever the crosshair is on, or -1. */
   lock: number;
+  /** Running tallies for stunts: time in the air and where it began, distance on water, and cars slipped past. */
+  run: { t: number; x: number; z: number; downs: number; wet: number; cars: number; carT: number; seen: number[]; flew: boolean };
 }
 
 /** What kind of move landed a hit. Repeating one makes it weaker, mixing them makes them stronger. */
 export type Tag = 'dash' | 'air' | 'slip' | 'throw' | 'punch' | 'slam' | 'charge' | 'counter' | 'draft' | 'ram' | 'burn' | 'env' | 'beam' | 'tool';
 
-export type EnemyKind = 'attendant' | 'booter' | 'bruiser' | 'barrier' | 'drone' | 'charger' | 'clerk' | 'lieutenant';
+export type EnemyKind = 'attendant' | 'booter' | 'bruiser' | 'barrier' | 'drone' | 'charger' | 'clerk' | 'repo' | 'coner' | 'lieutenant';
 export interface Enemy extends Body {
   kind: EnemyKind; hp: number; max: number; facing: number;
   state: 'chase' | 'windup' | 'recover' | 'stun' | 'held' | 'flung' | 'down' | 'charge';
   t: number; crime: number; hurt: number; mad: boolean; ground: boolean;
   elite: boolean; ward: boolean; variant: number; next: number; dx: number; dz: number;
+  /** Where a winch is pointing, and Surge Price's going rate: how much harder everything of theirs hits. */
+  dy: number; rate: number;
   /** 0 for the Levy, 1 for the Tow Crew, who fight everyone. */
   team: number;
   /** A pickpocket with a full bag, who runs instead of fighting. */
@@ -90,6 +94,8 @@ export interface Prop extends Body {
   panic: number; stuck: number; alarm: number;
   /** Wrecking Ball: how many more times it bounces on to someone new. */
   bounce?: number;
+  /** Already flown through a gap this throw. A burnt-out hull stays where it landed for the rest of the run. */
+  threaded?: boolean; burnt?: boolean;
 }
 
 /** A passer-by. They react to whatever happens around them and are never hurt. */
@@ -139,10 +145,13 @@ export interface Crime {
   spots: { x: number; y: number; z: number; done: boolean }[];
 }
 
+export type BossKind = 'toll' | 'impound';
 export interface Boss {
+  /** `dx`, `dz` and `again` steer the Impounder's charge. `rise` counts how often it has got back up. */
+  kind: BossKind; dx: number; dz: number; again: number; rise: number;
   id: number; x: number; z: number; px: number; pz: number; angle: number;
   tanks: number[]; core: number; tankMax: number; coreMax: number; hurt: number;
-  state: 'intro' | 'walk' | 'sweepWarn' | 'sweep' | 'coins' | 'stompWarn' | 'stomp' | 'stagger' | 'dead';
+  state: 'intro' | 'walk' | 'sweepWarn' | 'sweep' | 'coins' | 'stompWarn' | 'stomp' | 'stagger' | 'dead' | 'rushWarn' | 'rush' | 'pull' | 'down';
   t: number; next: number; arm: number; ring: number; ringHit: number[];
   coins: { x: number; z: number; t: number }[];
 }
@@ -153,7 +162,7 @@ export type EventKind =
   | 'crimeStart' | 'crimeWon' | 'crimeLost' | 'bossStart' | 'bossBreak' | 'bossDead' | 'coin' | 'stomp'
   | 'backup' | 'shoot' | 'slip' | 'denied' | 'boost' | 'dodge' | 'perfect' | 'block' | 'ward' | 'token' | 'snack'
   | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call'
-  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck';
+  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'wreck' | 'mine' | 'hook' | 'surge' | 'join' | 'leave';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
@@ -172,14 +181,20 @@ export interface World {
   slow: number;
   tokens: number; bought: number; atShop: number;
   up: Record<string, number>; pool: string[]; picks: number; offerT: number; bias: Reward; offer: string[] | null;
+  /** Which player gets the next upgrade. In co-op they take turns. */
+  chooser: number;
   outposts: { spawned: boolean; done: boolean }[];
   trial: { i: number; gate: number; t: number } | null; trialsDone: boolean[];
   heat: number;
+  /** Which boss ends this run, which two lieutenants turn up on the way, and live traffic cones. */
+  finale: BossKind; cast: number[]; mines: { id: number; x: number; z: number; t: number; fuse: number }[];
   /** Seconds of blackout left, and runaway tow trucks. */
   dark: number; trucks: Truck[]; lastSurprise: Surprise; bagT: number;
   /** The Adjuster, who keeps coming back: how often they have shown up, and the move they are ready for. */
   rival: { seen: number; beaten: boolean; guard: Tag; t: number };
   /** How often each move has landed this run. */
   used: Partial<Record<Tag, number>>;
+  /** What each district remembers, the stunts pulled off so far, and two short timers for them. */
+  places: Record<string, { love: number; dread: number; last: CrimeKind | '' }>; stunts: Record<string, number>; stuntT: number; boomT: number;
   events: GameEvent[];
 }

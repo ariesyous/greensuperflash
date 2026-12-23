@@ -34,7 +34,7 @@ export const T = {
     ramDmg: 24, ramSpeedDmg: 1.1, ramKb: 26, boost: 50, boostTime: 0.5, boostCd: 1.1,
     stopCd: 3, stopRadius: 7, stopDmg: 42,
   },
-  merge: { range: 7, window: 1.2 },
+  merge: { range: 9, window: 3 },
 
   glove: {
     ink: 100, regen: 11, debtFloor: -70, debtRegen: 7,
@@ -53,6 +53,8 @@ export const T = {
     drone: { hp: 34, speed: 9, dmg: 8, r: 0.8, range: 16 },
     charger: { hp: 120, speed: 6.4, dmg: 24, r: 0.9, range: 15 },
     clerk: { hp: 46, speed: 8.6, dmg: 0, r: 0.7, range: 0 },
+    repo: { hp: 84, speed: 6, dmg: 9, r: 0.8, range: 24 },
+    coner: { hp: 58, speed: 8.4, dmg: 0, r: 0.7, range: 14 },
     lieutenant: { hp: 1050, speed: 7.4, dmg: 22, r: 1.5, range: 15 },
   },
   wardRange: 11,
@@ -76,11 +78,24 @@ export const T = {
     stompWarn: 0.9, stompSpeed: 15, stompR: 18, stompDmg: 20,
   },
 
+  /** The other way a run can end. Its engine is only open while it lies on the ground. */
+  impounder: {
+    legHp: 250, coreHp: 1050, r: 3.4, legR: 3.9, walk: 3.6, leash: 8,
+    rushWarn: 0.85, rushSpeed: 24, rushTime: 0.75, rushDmg: 26, spitWarn: 1.2, spitR: 3, spitDmg: 18,
+    pull: 11, pullR: 26, pullTime: 2.3, clampDmg: 24, downTime: 8,
+  },
+  mine: { most: 12, life: 14, trip: 2.6, fuse: 0.55, r: 3.7, dmg: 34, hurt: 13 },
+  /** Extra toughness when two heroes play. */
+  duo: { hp: 1.35, boss: 1.55 },
+
   /** People and cars. */
   street: { hear: 17, run: 7.5, walk: 1.5, fanRange: 26, fanMeter: 0.35, honk: 0.9, boomR: 5.2, boomDmg: 26 },
   surprise: { min: 7, max: 15, dark: 15, darkDmg: 1.4, truckWarn: 1.7, truckSpeed: 36, truckDmg: 26 },
   /** The Adjuster. `resist` is what is left of a hit from the move they have studied. */
   rival: { hp: 620, resist: 0.2, flee: 0.45, first: 2, again: 5, last: 7, stay: 50 },
+  /** Showing off, and what the city remembers. */
+  stunt: { first: 14, again: 4, gap: 5, jump: 58, skim: 75, snipe: 34 },
+  memory: { loved: 2, feared: 3, wrecks: 16 },
   shop: { price: 35, step: 20 },
   trial: { tokens: 30, reach: 4 },
   outpost: { wake: 44, tokens: 10 },

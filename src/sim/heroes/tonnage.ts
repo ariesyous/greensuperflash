@@ -1,6 +1,7 @@
 import { T } from '../../config/tuning';
 import { aimAt, blast, emit, score, strike } from '../combat';
 import { Btn, type InputFrame, type Player, type World } from '../types';
+import { stunt } from '../stunts';
 import { lv } from '../upgrades';
 import { drive, speedOf } from './shared';
 
@@ -122,7 +123,9 @@ function attack(w: World, p: Player) {
 export function slamLand(w: World, p: Player) {
   const h = Math.max(0, p.slamY - p.y);
   const r = N.slamRadius + Math.min(6, h * 0.28);
+  const was = w.combo;
   blast(w, p, p.x, p.y, p.z, r, N.slamDmg + Math.min(50, h * 1.9), 20, 'slam');
+  if (h > 20 && w.combo > was) stunt(w, 'dive', p);
   if (lv(w, 'seismic')) { p.echoT = 0.4; p.echoR = r * 1.35; }
   if (lv(w, 'meteor') && h > 6) for (let n = 0; n < 6; n++) { // the sky comes down with you
     const e = w.enemies.filter((q) => q.state !== 'down' && Math.hypot(q.x - p.x, q.z - p.z) < 24)[n], a = n * 1.047 + p.facing, x = e ? e.x : p.x + Math.sin(a) * 8, z = e ? e.z : p.z + Math.cos(a) * 8, y = p.y + 22 + n * 5;

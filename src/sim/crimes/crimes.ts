@@ -5,7 +5,9 @@ import { dropTokens, emit, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { surpriseIn } from '../surprise';
 import { speedOf } from '../heroes/shared';
+import { remember } from '../memory';
 import { nextRandom, pick, range } from '../rng';
+import { anyHero, nearestHero } from '../who';
 import type { Crime, CrimeKind, EnemyKind, Reward, Twist, World } from '../types';
 
 const C = T.crimes;
@@ -14,7 +16,7 @@ const REWARDS: Reward[] = ['hero', 'glove', 'tokens', 'merge'];
 
 /** `wait` makes it a call on the map that only begins once a hero turns up. */
 export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
-  const lead = w.players[0];
+  const lead = anyHero(w);
   const c: Crime = {
     id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
     hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
@@ -37,7 +39,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     const s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.hp = C.shakedown.safety; c.limit = C.shakedown.limit;
     c.waves = w.solved >= 6 ? 2 : w.solved >= 2 ? 1 : 0;
-    crew(w, c, 4 + Math.min(3, Math.floor(w.solved / 2)), w.solved >= 1 ? 1 : 0);
+    crew(w, c, 3 + w.players.length + Math.min(3, Math.floor(w.solved / 2)), w.solved >= 1 ? 1 : 0);
     for (let n = 0; n < 3; n++) w.civs.push({ id: w.nextId++, y: 0, x: s.x + (n - 1) * 1.7, z: s.z + (n % 2) * 1.4, crime: c.id, t: n, safe: false });
   } else if (kind === 'locks' || kind === 'roofs') {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 30 && d < 130; }), s = pick(w, far.length ? far : FIGHT_SPOTS);
@@ -82,7 +84,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.limit = 1e9;
     const e = spawnEnemy(w, 'lieutenant', s.x, s.z, c.id);
-    e.variant = w.act % 2; e.hp = e.max = e.hp * (w.act ? 1.25 : 0.85); c.hp = c.max = e.max;
+    e.variant = w.cast[w.act % 2]; e.hp = e.max = e.hp * (w.act ? 1.25 : 0.85); c.hp = c.max = e.max;
   } else {
     c.x = TRAM_START; c.z = 0; c.angle = Math.PI / 2; c.hp = C.tram.momentum;
     c.limit = C.tram.warn;
@@ -114,7 +116,7 @@ function crew(w: World, c: Crime, size: number, bruisers: number) {
   for (let n = 0; n < size; n++) {
     const a = n * 1.4 + nextRandom(w), r = range(w, 3, 5);
     // Newer crooks join as the run goes on, so no two crews need the same approach.
-    const extra: EnemyKind[] = w.solved < 1 ? [] : w.solved < 3 ? ['barrier', 'drone'] : ['barrier', 'drone', 'charger', 'clerk'];
+    const extra: EnemyKind[] = w.solved < 1 ? [] : w.solved < 3 ? ['barrier', 'drone', 'coner'] : ['barrier', 'drone', 'charger', 'clerk', 'repo', 'coner'];
     const kind = n >= 2 && extra.length && nextRandom(w) < 0.6 ? pick(w, extra) : n % 3 === 2 ? 'booter' : 'attendant';
     spawnEnemy(w, kind, c.x + Math.sin(a) * r, c.z + Math.cos(a) * r, c.id, kind === 'drone' ? 5 : 0);
   }
@@ -125,11 +127,12 @@ function finish(w: World, c: Crime, won: boolean) {
   if (c.state !== 'active') return;
   c.state = won ? 'won' : 'lost';
   c.after = 0.001; c.speed = 0;
+  if (won) remember(w, c.x, c.z, 1, -1, c.kind);
   for (const v of w.civs) if (v.crime === c.id) { v.safe = true; v.t = 0; }
   if (won) {
     if (c.kind === 'duel') w.act++; else w.solved++;
     w.picks += c.kind === 'duel' ? 2 : 1; w.offerT = 1.6; w.bias = c.reward;
-    const p = w.players[0];
+    const p = nearestHero(w, c);
     dropTokens(w, p.x, p.y, p.z, (c.reward === 'tokens' ? 28 : 8) * (c.twist ? 1.5 : 1));
     if (c.reward === 'merge') w.meter = 100;
     w.meter = Math.min(100, w.meter + 18);
@@ -331,7 +334,7 @@ function van(w: World, c: Crime, dt: number) {
   const tx = ROADS_X[c.toI], tz = ROADS_Z[c.toJ], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz), go = c.speed * dt;
   if (d <= go + 0.05) {
     c.x = tx; c.z = tz;
-    const back = [c.fromI, c.fromJ], lead = w.players[0];
+    const back = [c.fromI, c.fromJ], lead = nearestHero(w, c);
     let best = -Infinity, bi = c.fromI, bj = c.fromJ;
     for (const [i, j] of exits(c.toI, c.toJ)) {
       if (i === back[0] && j === back[1]) continue;

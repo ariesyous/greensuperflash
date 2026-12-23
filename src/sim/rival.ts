@@ -3,6 +3,7 @@ import { isOpen } from './city';
 import { dropTokens, emit } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom } from './rng';
+import { anyHero, nearestHero } from './who';
 import type { Tag, World } from './types';
 
 const R = T.rival;
@@ -17,7 +18,7 @@ const STUDY: Tag[] = ['dash', 'air', 'slip', 'throw', 'punch', 'slam', 'charge',
 export const favourite = (w: World): Tag => STUDY.reduce((a, b) => ((w.used[b] ?? 0) > (w.used[a] ?? 0) ? b : a), STUDY[0]);
 
 export function arrive(w: World) {
-  const p = w.players[0], r = w.rival;
+  const p = anyHero(w), r = w.rival;
   let x = p.x, z = p.z;
   for (let n = 0; n < 60; n++) { const a = nextRandom(w) * 6.28; x = p.x + Math.sin(a) * 13; z = p.z + Math.cos(a) * 13; if (isOpen(x, z, 1.6)) break; }
   if (!isOpen(x, z, 1.6)) return;
@@ -36,7 +37,7 @@ export function stepRival(w: World, dt: number) {
     return;
   }
   r.t += dt;
-  const p = w.players[0], last = r.seen === 3;
+  const p = nearestHero(w, e), last = r.seen === 3;
   if ((!last && (e.hp <= e.max * R.flee + 0.01 || r.t > R.stay)) || w.phase !== 'city') {
     const hurt = e.hp <= e.max * R.flee + 0.01;
     if (hurt) { dropTokens(w, e.x, e.y, e.z, 12); w.meter = Math.min(100, w.meter + 25); }

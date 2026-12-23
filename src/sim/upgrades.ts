@@ -52,12 +52,15 @@ export const byId = (id: string) => UPGRADES.find((u) => u.id === id)!;
 export const LOCKED = ['route', 'fuse', 'auto', 'redink', 'overtime', 'coal', 'longarm', 'wind'];
 export const START_POOL = UPGRADES.filter((u) => !u.from && !LOCKED.includes(u.id)).map((u) => u.id);
 /** The other half of any fusion this upgrade belongs to, that this hero could still make. */
-export const partners = (w: World, id: string) => UPGRADES.filter((u) => u.from?.includes(id) && !lv(w, u.id) && (u.for === 'any' || u.for === w.players[0].base)).map((u) => ({ into: u, other: u.from!.find((q) => q !== id)! })).filter((q) => q.other);
+export const partners = (w: World, id: string) => UPGRADES.filter((u) => u.from?.includes(id) && !lv(w, u.id) && (u.for === 'any' || u.for === chooser(w).base)).map((u) => ({ into: u, other: u.from!.find((q) => q !== id)! })).filter((q) => q.other);
 
 export const lv = (w: World, id: string) => w.up[id] ?? 0;
+/** Whose turn it is to pick an upgrade. */
+export const chooser = (w: World) => w.players[w.chooser] ?? w.players[0];
 
 export function openOffer(w: World) {
-  const hero = w.players[0].base;
+  w.chooser = (w.chooser + 1) % w.players.length;
+  const hero = chooser(w).base;
   const open = UPGRADES.filter((u) => w.pool.includes(u.id) && lv(w, u.id) < u.max && (u.for === 'any' || u.for === 'merge' || u.for === hero || (u.for === 'glove' && w.gloveFound)));
   const out = UPGRADES.filter((u) => u.from && !lv(w, u.id) && u.from.every((q) => lv(w, q)) && (u.for === 'any' || u.for === hero)).slice(0, 1).map((u) => u.id);
   while (out.length < 3 && open.length) {
@@ -69,7 +72,7 @@ export function openOffer(w: World) {
   w.picks--;
   if (!out.length) { w.tokens += 25; return; }
   w.offer = out;
-  const p = w.players[0];
+  const p = chooser(w);
   emit(w, 'offer', p.x, p.y, p.z);
 }
 
@@ -79,8 +82,8 @@ export function takeOffer(w: World, n: number) {
   w.up[id] = lv(w, id) + 1;
   w.offer = null; w.offerT = 0.35; w.bias = 'tokens';
   if (id === 'hat') for (const p of w.players) p.hp = 100;
-  const p = w.players[0];
-  p.invuln = Math.max(p.invuln, 1);
+  const p = chooser(w);
+  for (const q of w.players) q.invuln = Math.max(q.invuln, 1);
   emit(w, 'upgrade', p.x, p.y + 1, p.z, w.up[id], id);
   if (byId(id).from) emit(w, 'fused', p.x, p.y + 1, p.z, 0, id);
 }

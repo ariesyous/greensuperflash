@@ -129,3 +129,16 @@ button { font: inherit; color: inherit; }
 @media (max-width: 900px) { body:not(.is-touch) .job { top: 128px; left: 14px; transform: none; min-width: 0; width: 276px; max-width: none; } body:not(.is-touch) .tip { max-width: 88vw; } body:not(.is-touch) .kit { left: 14px; transform: none; gap: 3px; } body:not(.is-touch) .kit button { width: 54px; font-size: 10px; } .cards { gap: 8px; } }
 @media (max-width: 640px) and (min-height: 521px) { .picks { grid-template-columns: 1fr; gap: 6px; } }
 @media (max-height: 460px) { .title .in { max-width: 520px; } .picks { gap: 8px; } }
+
+/* settings */
+.prefs { display: grid; gap: 4px; margin-bottom: 18px; } .prefs label { display: grid; grid-template-columns: 1fr 180px 48px; gap: 14px; align-items: center; min-height: 40px; font-size: 16px; }
+.prefs input[type=range] { width: 100%; height: 26px; accent-color: var(--teal); cursor: pointer; } .prefs input[type=checkbox] { width: 26px; height: 26px; margin: 0; accent-color: var(--teal); cursor: pointer; } .prefs output { font-weight: 700; text-align: right; font-size: 14px; }
+.prefs input:focus-visible { outline: 4px solid var(--teal); outline-offset: 2px; }
+@media (max-width: 480px) { .prefs label { grid-template-columns: 1fr 120px 44px; font-size: 14px; } }
+.stunts li::before { content: '○ '; } .stunts li.done::before { content: '★ '; color: #a87800; } .stunts li:not(.done) { opacity: .72; }
+.lobby { width: min(600px, 100%); } .lobby p { line-height: 1.45; } .lobby .code { font-size: 76px; line-height: 1; letter-spacing: .12em; margin: 6px 0 12px; user-select: all; } .lobby .wait { font-weight: 700; }
+.lobby .two { display: flex; flex-wrap: wrap; gap: 14px 34px; margin: 6px 0 14px; } .lobby h3 { margin: 0 0 8px; } .lobby .small { font-size: 14px; } .lobby .error { background: var(--hot); color: var(--paper); padding: 8px 12px; font-weight: 700; }
+.lobby input { width: 6.2em; font-size: 26px; padding: 5px 10px; text-transform: uppercase; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 0; user-select: text; } .lobby input:focus-visible { outline: 4px solid var(--teal); outline-offset: 2px; }
+.banner { position: absolute; left: 0; right: 0; top: 42%; z-index: 4; text-align: center; font-size: 34px; padding: 10px; background: var(--ink); color: var(--paper); pointer-events: none; }
+.up:disabled { cursor: default; opacity: .82; } .mark.mate { --c: #8dffb0; }
+@media (max-height: 460px) { .lobby .code { font-size: 48px; } .lobby p { margin: 6px 0; } }

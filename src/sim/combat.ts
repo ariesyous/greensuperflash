@@ -1,6 +1,7 @@
 import { T } from '../config/tuning';
 import { isWater } from './city';
 import { TRAM } from './collision';
+import { canHurtCore, isOpenCore, weakSpot } from './weak';
 import type { Enemy, EventKind, Player, Tag, World } from './types';
 import { lv } from './upgrades';
 import { nextRandom } from './rng';
@@ -70,6 +71,7 @@ export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: numbe
     if (tag === w.rival.guard) { dmg *= T.rival.resist; kb = 0; if (tag !== 'beam' || w.tick % 24 < 6) emit(w, 'resist', e.x, e.y + 3, e.z); }
     if (w.rival.seen < 3) dmg = Math.min(dmg, Math.max(0, e.hp - e.max * T.rival.flee)); // they always leave themselves a way out
   }
+  if (e.variant === 3 && e.kind === 'lieutenant' && dmg >= 24) e.rate = Math.max(1, e.rate - 0.12); // solid hits bring the price down
   if (warded(w, e)) { dmg *= 0.25; emit(w, 'ward', e.x, e.y + 1.4, e.z); }
   e.hp -= dmg;
   e.hurt = 0.15;
@@ -96,6 +98,8 @@ export function knockout(w: World, e: Enemy) {
   if (e.bag) emit(w, 'bag', e.x, e.y + 2, e.z);
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
+  // The last crook standing after a proper fight. Reinforcements still to come do not count as over.
+  if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && c?.kind !== 'party' && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
   if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
     emit(w, 'burst', e.x, e.y + 1, e.z, 4.5);
     for (const o of w.enemies) if (o !== e && o.state !== 'down' && Math.hypot(o.x - e.x, o.z - e.z) < 4.5) { o.hp -= 30; o.hurt = 0.2; if (o.hp <= 0) { o.state = 'down'; o.t = 0; o.vy = 9; knockout(w, o); } }
@@ -133,22 +137,21 @@ export function targets(w: World): Target[] {
   }
   const b = w.boss;
   if (b && b.state !== 'dead' && b.state !== 'intro') {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < b.tanks.length; i++) {
       if (b.tanks[i] <= 0) continue;
-      const a = b.angle + (i * Math.PI * 2) / 3;
       out.push({
-        id: b.id * 1000 + i, x: b.x + Math.sin(a) * T.boss.r, y: 3.2, z: b.z + Math.cos(a) * T.boss.r, r: 1.3, h: 2.6,
+        id: b.id * 1000 + i, ...weakSpot(b, i),
         apply: (d, _dx, _dz, _kb, _by, tag) => {
           landed(w, d * 0.6, tag); b.tanks[i] -= d; b.hurt = 0.12;
           if (b.tanks[i] <= 0) breakTank(w, i);
         },
       });
     }
-    if (b.tanks.every((t) => t <= 0)) out.push({
+    if (canHurtCore(b)) out.push({
       id: b.id * 1000 + 9, x: b.x, y: 3, z: b.z, r: 3, h: 4,
       apply: (d, _dx, _dz, _kb, by, tag) => {
-        const full = by?.hero === 'freight';
-        b.core -= full ? d : d * T.boss.resist;
+        const full = by?.hero === 'freight' || b.kind === 'impound';
+        b.core -= full ? d * (b.kind === 'impound' && by?.hero !== 'freight' ? 0.75 : 1) : d * T.boss.resist;
         b.hurt = 0.12; landed(w, d * 0.8, tag);
         if (!full) emit(w, 'denied', b.x, 5, b.z, 0, 'ARMORED');
       },
@@ -160,9 +163,9 @@ export function targets(w: World): Target[] {
 function breakTank(w: World, i: number) {
   const b = w.boss!;
   b.tanks[i] = 0;
-  b.state = 'stagger'; b.t = 0; b.coins = [];
-  w.meter = Math.min(100, w.meter + 40);
-  if (b.tanks.every((t) => t <= 0)) w.meter = 100;
+  if (b.state !== 'down') { b.state = 'stagger'; b.t = 0; b.coins = []; }
+  w.meter = Math.min(100, w.meter + (b.kind === 'toll' ? 40 : 14));
+  if (b.kind === 'toll' && isOpenCore(b)) w.meter = 100;
   score(w, 500);
   emit(w, 'bossBreak', b.x, 4, b.z, i);
 }

@@ -19,7 +19,7 @@ describe('models', () => {
 
   it('has a model for everything the game can put on the street', () => {
     const kinds = ['quickstep', 'tonnage', 'plumbline', 'freight', 'attendant', 'barrier', 'booter', 'bruiser', 'thief', 'tow', 'towBig', 'lt0', 'lt1', 'lt2',
-      'civ0', 'civ1', 'civ2', 'truck', 'parcel', 'tomato', 'meteor', 'glove', 'boss', 'bang', 'star', 'ward'];
+      'civ0', 'civ1', 'civ2', 'truck', 'parcel', 'tomato', 'meteor', 'glove', 'boss', 'bang', 'star', 'ward', 'lt3', 'impounder', 'repo', 'coner', 'mine', 'wreck', 'signquickstep', 'signtonnage', 'signplumbline', 'signfreight'];
     expect(kinds.filter((k) => !MODELS[k])).toEqual([]);
   });
 });

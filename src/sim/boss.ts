@@ -3,19 +3,21 @@ import { PLAZA } from './city';
 import { emit, hurtPlayer, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom, range } from './rng';
-import type { Boss, World } from './types';
+import { stepImpounder } from './impounder';
+import type { Boss, BossKind, World } from './types';
+import { isOpenCore, spec } from './weak';
 
 const B = T.boss;
 
-export function startBoss(w: World) {
-  w.phase = 'boss'; w.crimes = []; w.civs = []; w.trial = null;
+export function startBoss(w: World, kind: BossKind = w.finale) {
+  w.phase = 'boss'; w.crimes = []; w.civs = []; w.trial = null; w.mines = [];
   w.enemies = w.enemies.filter((e) => e.state === 'down');
-  const ups = Object.values(w.up).reduce((a, b) => a + b, 0), k = (1 + ups * 0.05) * (1 + w.heat * 0.3), tank = B.tankHp * k;
+  const ups = Object.values(w.up).reduce((a, b) => a + b, 0), k = (1 + ups * 0.05) * (1 + w.heat * 0.3) * (w.players.length > 1 ? T.duo.boss : 1), toll = kind === 'toll', tank = (toll ? B.tankHp : T.impounder.legHp) * k, core = (toll ? B.coreHp : T.impounder.coreHp) * k;
   w.boss = {
-    id: w.nextId++, x: PLAZA.x, z: PLAZA.z, px: PLAZA.x, pz: PLAZA.z, angle: Math.PI, tanks: [tank, tank, tank], tankMax: tank, coreMax: B.coreHp * k,
-    core: B.coreHp * k, hurt: 0, state: 'intro', t: 0, next: 0, arm: 0, ring: -1, ringHit: [], coins: [],
+    kind, dx: 0, dz: 1, again: 0, rise: 0, id: w.nextId++, x: PLAZA.x, z: PLAZA.z, px: PLAZA.x, pz: PLAZA.z, angle: Math.PI, tanks: toll ? [tank, tank, tank] : [tank, tank, tank, tank], tankMax: tank, coreMax: core,
+    core, hurt: 0, state: 'intro', t: 0, next: 0, arm: 0, ring: -1, ringHit: [], coins: [],
   };
-  emit(w, 'bossStart', PLAZA.x, 6, PLAZA.z);
+  emit(w, 'bossStart', PLAZA.x, 6, PLAZA.z, 0, kind);
 }
 
 const go = (b: Boss, s: Boss['state']) => { b.state = s; b.t = 0; };
@@ -24,16 +26,17 @@ export function stepBoss(w: World, dt: number) {
   const b = w.boss;
   if (!b) return;
   b.t += dt; b.hurt -= dt;
-  const open = b.tanks.every((t) => t <= 0);
+  const open = isOpenCore(b), toll = b.kind === 'toll', coinR = toll ? B.coinR : T.impounder.spitR, body = spec(b).r;
 
   // Falling coins and the stomp ring keep going whatever the machine does next.
   for (const c of b.coins) {
     c.t -= dt;
     if (c.t > 0) continue;
-    emit(w, 'coin', c.x, 0.5, c.z);
+    emit(w, toll ? 'coin' : 'crash', c.x, 0.5, c.z, toll ? 0 : 1);
+    if (!toll && w.props.filter((o) => o.burnt && o.hp > 0 && Math.hypot(o.x - b.x, o.z - b.z) < 30).length < 7) w.props.push({ id: w.nextId++, kind: 'car', x: c.x, y: 0, z: c.z, px: c.x, py: 0, pz: c.z, vx: 0, vy: 0, vz: 0, angle: c.x, color: 0, state: 'rest', hp: 1, by: -1, homeX: c.x, homeZ: c.z, homeA: 0, route: 0, dir: 1, lane: 0, driver: false, panic: 0, stuck: 0, alarm: 0, burnt: true }); // yours to throw back
     for (const p of w.players) {
       const d = Math.hypot(p.x - c.x, p.z - c.z);
-      if (d < B.coinR + 0.4 && p.y < 3) hurtPlayer(w, p, B.coinDmg, (p.x - c.x) / (d + 0.1), (p.z - c.z) / (d + 0.1), 10);
+      if (d < coinR + 0.4 && p.y < 3) hurtPlayer(w, p, toll ? B.coinDmg : T.impounder.spitDmg, (p.x - c.x) / (d + 0.1), (p.z - c.z) / (d + 0.1), 10);
     }
   }
   b.coins = b.coins.filter((c) => c.t > 0);
@@ -57,7 +60,7 @@ export function stepBoss(w: World, dt: number) {
     go(b, 'dead'); b.core = 0; b.coins = []; b.ring = -1;
     score(w, 5000);
     for (const e of w.enemies) if (e.state !== 'down') { e.state = 'down'; e.t = 0; e.vy = 10; }
-    emit(w, 'bossDead', b.x, 4, b.z);
+    emit(w, 'bossDead', b.x, 4, b.z, 0, b.kind);
     return;
   }
 
@@ -67,13 +70,14 @@ export function stepBoss(w: World, dt: number) {
     const d = Math.hypot(p.x - b.x, p.z - b.z);
     if (d < nd) { nd = d; near = p; }
   }
-  if (near && nd < B.r + 0.7 && near.y < 9 && near.hero !== 'freight') { // solid body
+  if (near && nd < body + 0.7 && near.y < 9 && near.hero !== 'freight') { // solid body
     const ux = (near.x - b.x) / (nd + 0.01), uz = (near.z - b.z) / (nd + 0.01);
-    near.x = b.x + ux * (B.r + 0.7); near.z = b.z + uz * (B.r + 0.7);
+    near.x = b.x + ux * (body + 0.7); near.z = b.z + uz * (body + 0.7);
   }
 
   // Drafted light does not survive being stepped on.
-  if (b.state !== 'intro') for (const q of w.builds) if (q.kind !== 'hammer' && Math.hypot(q.x - b.x, q.z - b.z) < B.r + 1.5) q.hp = 0;
+  if (b.state !== 'intro') for (const q of w.builds) if (q.kind !== 'hammer' && Math.hypot(q.x - b.x, q.z - b.z) < body + 1.5) q.hp = 0;
+  if (!toll) { stepImpounder(w, b, near, nd, dt); return; }
 
   switch (b.state) {
     case 'intro': if (b.t > 2.6) go(b, 'walk'); break;

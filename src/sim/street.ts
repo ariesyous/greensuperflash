@@ -3,6 +3,7 @@ import { CITY, DECK, isOpen, isWater, OUTPOSTS, SHOPS, TRIALS } from './city';
 import { dropTokens, emit, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom } from './rng';
+import { nearestHero } from './who';
 import type { World } from './types';
 import { lv } from './upgrades';
 
@@ -63,14 +64,18 @@ function stepOutposts(w: World) {
 }
 
 function stepTrials(w: World, dt: number) {
-  const p = w.players[0];
   if (!w.trial) {
-    if (w.phase !== 'city' || !p.ground || p.ko > 0 || w.crimes.some((c) => !c.wait && c.after <= 0)) return;
-    const i = TRIALS.findIndex((t, n) => !w.trialsDone[n] && Math.hypot(t.x - p.x, t.z - p.z) < 2.2 && p.y < 2);
-    if (i >= 0) { w.trial = { i, gate: 0, t: TRIALS[i].time + 2 }; emit(w, 'trialStart', p.x, p.y + 1, p.z, 0, TRIALS[i].name); }
+    if (w.phase !== 'city' || w.crimes.some((c) => !c.wait && c.after <= 0)) return;
+    for (const p of w.players) {
+      if (!p.ground || p.ko > 0) continue;
+      const i = TRIALS.findIndex((t, n) => !w.trialsDone[n] && Math.hypot(t.x - p.x, t.z - p.z) < 2.2 && p.y < 2);
+      if (i < 0) continue;
+      w.trial = { i, gate: 0, t: TRIALS[i].time + 2 }; emit(w, 'trialStart', p.x, p.y + 1, p.z, 0, TRIALS[i].name);
+      return;
+    }
     return;
   }
-  const t = w.trial, g = TRIALS[t.i].gates[t.gate];
+  const t = w.trial, g = TRIALS[t.i].gates[t.gate], p = nearestHero(w, g); // in co-op either hero can take the next hoop
   t.t -= dt;
   if (Math.hypot(p.x - g.x, (p.y + 1 - (g.y + 1.6)) * 0.8, p.z - g.z) < T.trial.reach) {
     t.gate++; t.t = TRIALS[t.i].time;
@@ -85,7 +90,8 @@ function stepTrials(w: World, dt: number) {
 export const shopPrice = (w: World) => T.shop.price + w.bought * T.shop.step;
 
 function stepShops(w: World) {
-  const p = w.players[0], i = SHOPS.findIndex((s) => Math.hypot(s.x - p.x, s.z - p.z) < 3 && p.y < 1.5);
+  let i = -1, p = w.players[0];
+  for (const q of w.players) if (i < 0) { i = SHOPS.findIndex((s) => Math.hypot(s.x - q.x, s.z - q.z) < 3 && q.y < 1.5); p = q; }
   if (i < 0) { w.atShop = -1; return; }
   if (w.atShop === i || w.phase !== 'city') return;
   w.atShop = i;

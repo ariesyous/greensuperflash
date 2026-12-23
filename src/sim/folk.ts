@@ -1,8 +1,10 @@
+import { nearestHero } from './who';
 import { T } from '../config/tuning';
 import { hasRoad, isWater, ROADS_X, ROADS_Z } from './city';
 import { collide, floorAt } from './collision';
 import { dropTokens, emit } from './combat';
 import { turnTo } from './heroes/shared';
+import { remark, standing } from './memory';
 import { nextRandom, range } from './rng';
 import type { EventKind, Folk, World } from './types';
 import { lv } from './upgrades';
@@ -16,12 +18,14 @@ export function addFolk(w: World, n = 22) {
   for (let i = 0; i < n; i++) w.folk.push({ id: w.nextId++, x: 0, y: -50, z: 0, px: 0, py: -50, pz: 0, vy: 0, facing: 0, look: i % 3, mood: 'stroll', t: 0, road: 0, dir: i % 4 < 2 ? 1 : -1, vertical: i % 2 === 0, dx: 0, dz: 0, cd: nextRandom(w) * 3 });
 }
 
+/** Whichever hero is closest. Everyone on the street plays to them. */
+
 const line = (f: Folk) => (f.vertical ? ROADS_X : ROADS_Z)[f.road] + (f.dir > 0 ? 5.35 : -5.35);
 const away = (f: Folk, x: number, z: number) => { const dx = f.x - x, dz = f.z - z, d = Math.hypot(dx, dz) || 1; f.dx = dx / d; f.dz = dz / d; };
 
 /** Put somebody back on a pavement near the hero, out of sight if possible. */
 function recycle(w: World, f: Folk) {
-  const p = w.players[0], list = f.vertical ? ROADS_X : ROADS_Z, cross = f.vertical ? ROADS_Z : ROADS_X, u = f.vertical ? p.x : p.z, v = f.vertical ? p.z : p.x;
+  const p = w.players[f.id % w.players.length], list = f.vertical ? ROADS_X : ROADS_Z, cross = f.vertical ? ROADS_Z : ROADS_X, u = f.vertical ? p.x : p.z, v = f.vertical ? p.z : p.x;
   f.y = f.py = -50;
   const close = list.map((r, i) => ({ i, d: Math.abs(r - u) })).filter((q) => q.d < 60);
   if (!close.length || w.phase !== 'city') return;
@@ -36,7 +40,7 @@ const set = (f: Folk, mood: Folk['mood'], t: number) => { f.mood = mood; f.t = t
 
 /** Everyone on the street, reacting to what just happened. Runs last, so it hears this step's events. */
 export function stepFolk(w: World, dt: number) {
-  const p = w.players[0], v = Math.hypot(p.vx, p.vz), loud = w.events.filter((e) => LOUD[e.k]), good = w.events.filter((e) => GOOD[e.k]);
+  const loud = w.events.filter((e) => LOUD[e.k]), good = w.events.filter((e) => GOOD[e.k]);
   for (const o of w.props) if (o.kind === 'car') for (const e of loud) {
     const d = Math.hypot(o.x - e.x, o.z - e.z), r = LOUD[e.k]!;
     if (o.state === 'drive' && d < r) o.panic = 3.2; // foot down
@@ -45,7 +49,7 @@ export function stepFolk(w: World, dt: number) {
   let fans = 0, tips = 3;
   for (const f of w.folk) {
     f.px = f.x; f.py = f.y; f.pz = f.z;
-    const d = Math.hypot(f.x - p.x, f.z - p.z);
+    const p = nearestHero(w, f), v = Math.hypot(p.vx, p.vz), d = Math.hypot(f.x - p.x, f.z - p.z);
     if (f.y < -20 || d > 90) { if ((w.tick + f.id) % 20 === 0) recycle(w, f); continue; }
     f.t -= dt; f.cd -= dt;
 
@@ -69,7 +73,12 @@ export function stepFolk(w: World, dt: number) {
       else if (foe < 6) { const e = w.enemies.find((q) => q.state !== 'down' && Math.hypot(q.x - f.x, q.z - f.z) < 7) ?? p; away(f, e.x, e.z); set(f, 'flee', 1.6); }
       else if (f.mood === 'stroll' && foe < 24 && d < 30 && nextRandom(w) < 0.25) set(f, 'film', 4 + nextRandom(w) * 4); // phones out
       else if (f.mood === 'stroll' && d < 5 && v > 16 && p.y < 4) { f.vy = 4; set(f, 'gawp', 1.4); if (nextRandom(w) < 0.4) emit(w, 'hey', f.x, f.y + 1.8, f.z, 0, 'Whoa!'); }
-      else if (f.mood === 'stroll' && d < 9 && v < 5 && nextRandom(w) < 0.06) { set(f, 'cheer', 1.6); emit(w, 'hey', f.x, f.y + 1.8, f.z, 0, 'Hi!'); }
+      else if (f.mood === 'stroll' && d < 16 && f.cd <= 0 && (d < 9 || standing(w, f.x, f.z)) && nextRandom(w) < 0.16) { // they know you round here
+        const m = standing(w, f.x, f.z), wary = m === 'feared' && (p.held >= 0 || v > 12 || d < 7);
+        f.cd = 9 + nextRandom(w) * 9;
+        emit(w, 'hey', f.x, f.y + 1.8, f.z, 0, remark(w, f.x, f.z, p.hero, nextRandom(w)));
+        if (wary) { away(f, p.x, p.z); set(f, 'flee', 1.6); } else if (m !== 'feared') { set(f, 'cheer', m === 'loved' ? 3.2 : 1.6); if (m === 'loved' && nextRandom(w) < 0.3) dropTokens(w, f.x, 0, f.z, 1); }
+      }
       if ((f.mood === 'film' || f.mood === 'cheer') && lv(w, 'watch') && f.cd <= 0) lob(w, f);
     }
 
@@ -94,7 +103,7 @@ export function stepFolk(w: World, dt: number) {
     if ((f.mood === 'film' || f.mood === 'cheer') && d < S.fanRange) fans++;
   }
   w.fans = fans;
-  if (fans && w.comboT > 0 && p.hero !== 'freight') w.meter = Math.min(100, w.meter + Math.min(6, fans) * S.fanMeter * dt);
+  if (fans && w.comboT > 0 && !w.players.some((q) => q.hero === 'freight')) w.meter = Math.min(100, w.meter + Math.min(6, fans) * S.fanMeter * dt);
 }
 
 /** Neighborhood Watch: the crowd throws its lunch. */
@@ -108,7 +117,7 @@ function lob(w: World, f: Folk) {
 
 /** A driver scrambles out of a car that has just been picked up or knocked flying. */
 export function bail(w: World, x: number, z: number) {
-  const p = w.players[0], f = w.folk.filter((q) => q.y < -20 || Math.hypot(q.x - p.x, q.z - p.z) > 26)[0];
+  const f = w.folk.filter((q) => q.y < -20 || w.players.every((p) => Math.hypot(q.x - p.x, q.z - p.z) > 26))[0];
   if (!f) return;
   f.x = f.px = x + 2; f.z = f.pz = z + 1; f.y = f.py = 0.4; f.vy = 7; away(f, x, z); set(f, 'flee', 1);
   emit(w, 'bail', f.x, 2, f.z);
@@ -116,8 +125,8 @@ export function bail(w: World, x: number, z: number) {
 
 /** Between jobs a pickpocket sometimes makes a run for it. */
 export function stepBag(w: World, dt: number, spawn: (x: number, z: number) => void) {
-  const p = w.players[0];
-  for (const e of w.enemies) if (e.bag && e.state !== 'down' && Math.hypot(e.x - p.x, e.z - p.z) > 95) { e.state = 'down'; e.t = 9; }
+  const p = w.players[Math.floor(w.time / 40) % w.players.length];
+  for (const e of w.enemies) if (e.bag && e.state !== 'down' && w.players.every((q) => Math.hypot(e.x - q.x, e.z - q.z) > 95)) { e.state = 'down'; e.t = 9; }
   if (w.phase !== 'city' || w.enemies.some((e) => e.bag) || w.crimes.some((c) => !c.wait && c.after <= 0) || (w.bagT -= dt) > 0) return;
   const f = w.folk.find((q) => q.y >= 0 && q.y < 1 && Math.hypot(q.x - p.x, q.z - p.z) > 16 && Math.hypot(q.x - p.x, q.z - p.z) < 45);
   if (!f) return;

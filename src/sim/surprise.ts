@@ -4,6 +4,7 @@ import { emit, hurtEnemy, hurtPlayer } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom, pick, range } from './rng';
 import { arrive, rivalDue } from './rival';
+import { anyHero, nearestHero } from './who';
 import type { Crime, Surprise, World } from './types';
 
 const S = T.surprise;
@@ -15,8 +16,7 @@ export function stepSurprise(w: World, dt: number) {
   w.dark = Math.max(0, w.dark - dt);
   for (const c of w.crimes) if (!c.wait && c.after <= 0 && c.surprise > 0 && (c.surprise -= dt) <= 0) { c.surprise = -1; if (rivalDue(w)) arrive(w); else happen(w, c); }
   // The Tow Crew packs up once you leave them behind.
-  const p = w.players[0];
-  if (w.tick % 30 === 0) w.enemies = w.enemies.filter((e) => !e.team || Math.hypot(e.x - p.x, e.z - p.z) < 75);
+  if (w.tick % 30 === 0) w.enemies = w.enemies.filter((e) => { if (!e.team) return true; const p = nearestHero(w, e); return Math.hypot(e.x - p.x, e.z - p.z) < 75; });
   stepTrucks(w, dt);
 }
 
@@ -30,7 +30,7 @@ function happen(w: World, c: Crime) {
 
 /** Make one happen around the lead hero. */
 export function surprise(w: World, s: Surprise) {
-  const p = w.players[0];
+  const p = anyHero(w);
   w.lastSurprise = s;
   if (s === 'blackout') w.dark = S.dark;
   if (s === 'rivals') for (let n = 0, k = 0; n < 5 && k < 60; k++) {
@@ -48,7 +48,7 @@ export function surprise(w: World, s: Surprise) {
 
 /** A runaway tow truck needs a clear straight run through where the hero is standing. */
 export function truck(w: World): boolean {
-  const p = w.players[0];
+  const p = anyHero(w);
   let best = 0, bx = 0, bz = 0, bd = [0, 0], span = 0;
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     let back = 0, front = 0;

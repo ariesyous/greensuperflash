@@ -1,5 +1,6 @@
 import { GLOVE_SPOTS, isWater } from '../src/sim/city';
 import { collide } from '../src/sim/collision';
+import { weakSpot } from '../src/sim/weak';
 import { BLUEPRINTS, Btn, NO_INPUT, type BaseHero, type InputFrame, type World } from '../src/sim/types';
 import { UPGRADES } from '../src/sim/upgrades';
 import { createWorld, step } from '../src/sim/world';
@@ -16,8 +17,9 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   const rival = w.enemies.find((q) => q.kind === 'lieutenant' && q.variant === 2 && q.state !== 'down');
   const foe = w.enemies.filter((q) => q.state !== 'down' && !q.bag && near(q, p) < 60 && (!c || q.crime === c.id || near(q, p) < 14)).sort((a, b) => near(a, p) - near(b, p))[0];
   if (w.boss) {
-    const b = w.boss, i = b.tanks.findIndex((t) => t > 0), a = b.angle + (i * Math.PI * 2) / 3;
-    x = b.x + (i >= 0 ? Math.sin(a) * 4 : 0); z = b.z + (i >= 0 ? Math.cos(a) * 4 : 0); fight = true;
+    const b = w.boss, up = b.tanks.map((t, k) => ({ t, k, s: weakSpot(b, k) })).filter((q) => q.t > 0).sort((q, r) => near(q.s, p) - near(r.s, p))[0], i = up ? up.k : -1;
+    x = up ? up.s.x : b.x; z = up ? up.s.z : b.z; fight = true;
+    if (b.state === 'rushWarn' && b.t > 0.5 && mixed) buttons |= pulse(Btn.Dodge, 6);
     if (i < 0) buttons |= pulse(Btn.Merge, 40);
     if ((b.state === 'sweep' || b.ring > 0) && p.ground && n % 30 < 3) buttons |= Btn.Jump;
   } else if (!w.gloveFound && w.solved > 0 && mixed) { const g = GLOVE_SPOTS[w.gloveSpot]; x = g.x; z = g.z; stop = 1; }
@@ -49,12 +51,13 @@ export function bot(w: World, n: number, style: Style): InputFrame {
     const probe = { x: p.x + dx * 4, y: p.y, z: p.z + dz * 4 }, hit = collide(w, probe, 0.7, true);
     if (hit.hit && Math.hypot(p.vx, p.vz) < 13 && !(y > 2 && d < 12)) { const s = Math.floor(n / 90) % 2 ? 1 : -1; dx = -hit.nz * s; dz = hit.nx * s; }
     else if (y > 2 && d < 12 && p.y < y - 1 && Math.hypot(p.vx, p.vz) < 13 && n % 240 < 70) { dx = -dx; dz = -dz; } // back up for a run at the wall
+    if (p.ground && !fight && d > 14 && Math.hypot(p.vx, p.vz) < 1 && n % 300 < 110) { const t = dx; dx = -dz; dz = t; } // pushing at something: go round
     if (isWater(p.x + dx * 3, p.z + dz * 3) && p.y < 1 && Math.hypot(p.vx, p.vz) < 20 && n % 160 < 80) { dx = -dx; dz = -dz; }
   }
   // Plumbline aims with a crosshair: look past their shoulder at whatever is being fought.
   let look: InputFrame['look'];
   if (p.hero === 'plumbline') {
-    const foeUp = !w.boss && foe && x === foe.x && z === foe.z, ty = w.boss ? 3 : foeUp ? foe.y + 1 : Math.max(1.3, y + 1), l = Math.max(0.1, near(p, { x, z }));
+    const foeUp = !w.boss && foe && x === foe.x && z === foe.z, ty = w.boss ? (w.boss.kind === 'toll' ? 3 : 1.8) : foeUp ? foe.y + 1 : Math.max(1.3, y + 1), l = Math.max(0.1, near(p, { x, z }));
     const ex = p.x - ((x - p.x) / l) * 7, ey = p.y + 4, ez = p.z - ((z - p.z) / l) * 7, r = Math.hypot(x - ex, ty - ey, z - ez);
     look = { x: ex, y: ey, z: ez, dx: (x - ex) / r, dy: (ty - ey) / r, dz: (z - ez) / r, ease: 0.03 };
   }
@@ -70,5 +73,5 @@ export function playRun(seed: number, hero: BaseHero, style: Style, minutes = 30
     const p = w.players[0];
     if (!Number.isFinite(p.x + p.y + p.z)) throw new Error(`position broke at step ${n}`);
   }
-  return { w, kos, bossAt, log, line: `${hero} ${style} seed ${seed}: ${w.phase} ${Math.round(w.time)}s boss ${Math.round(bossAt)}s solved ${w.solved} lost ${w.lost} act ${w.act} kos ${kos} score ${w.score} style ${w.bestStyle} ups ${Object.keys(w.up).length} glove ${w.gloveFound} tokens ${w.tokens} rival ${w.rival.seen}${w.rival.beaten ? ' beaten' : ''} fused ${UPGRADES.filter((u) => u.from && w.up[u.id]).map((u) => u.id)}` };
+  return { w, kos, bossAt, log, line: `${hero} ${style} seed ${seed}: ${w.phase} ${Math.round(w.time)}s cast ${w.cast} ${w.finale} boss ${Math.round(bossAt)}s solved ${w.solved} lost ${w.lost} act ${w.act} kos ${kos} stunts ${Object.entries(w.stunts).map(([k, n]) => k + n)} score ${w.score} style ${w.bestStyle} ups ${Object.keys(w.up).length} glove ${w.gloveFound} tokens ${w.tokens} rival ${w.rival.seen}${w.rival.beaten ? ' beaten' : ''} fused ${UPGRADES.filter((u) => u.from && w.up[u.id]).map((u) => u.id)}` };
 }

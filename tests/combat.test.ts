@@ -102,7 +102,7 @@ describe('crimes', () => {
 
 describe('boss', () => {
   it('shrugs off normal hits on the core but falls to Freight Train', () => {
-    const w = quiet(), p = place(w, 0, 0); startBoss(w); const b = w.boss!; run(w, 3); b.tanks = [0, 0, 0];
+    const w = quiet(), p = place(w, 0, 0); startBoss(w, 'toll'); const b = w.boss!; run(w, 3); b.tanks = [0, 0, 0];
     p.hero = p.base = 'tonnage'; const chase = () => { const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz); return { mx: dx / d, mz: dz / d, ax: dx / d, az: dz / d }; };
     run(w, 2, (_, n) => input({ ...chase(), buttons: n % 24 < 3 ? Btn.Attack : 0 })); expect(b.core).toBeGreaterThan(T.boss.coreHp - 60);
     w.meter = 100;
@@ -162,9 +162,9 @@ describe('upgrades and street life', () => {
     }
   });
   it('waits for a hero before a call starts, and unanswered calls lapse without penalty', () => {
-    const w = quiet(), c = startCrime(w, 'van', true), p = place(w, c.x > 0 ? -165 : 122, 150);
+    const w = quiet(), c = startCrime(w, 'van', true); place(w, c.x > 0 ? -165 : 122, 150);
     run(w, 5); expect(c.wait).toBe(true); expect(c.t).toBe(0); run(w, 100); expect(w.crimes.includes(c)).toBe(false); expect(w.lost).toBe(0);
-    const d = startCrime(w, 'blimp', true); p.x = d.x; p.z = d.z; run(w, 0.1); expect(d.wait).toBe(false);
+    const d = startCrime(w, 'blimp', true); place(w, d.x, d.z); run(w, 0.1); expect(d.wait).toBe(false);
   });
   it('locks, rooftops and duels can each be won', () => {
     for (const kind of ['locks', 'roofs'] as const) for (let seed = 1; seed < 12; seed++) {

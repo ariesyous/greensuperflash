@@ -2,7 +2,7 @@ import type { GameEvent, World } from '../sim/types';
 
 /** All sound is synthesised on the fly: no samples to download. */
 export class Sound {
-  private ctx: AudioContext | null = null; private out!: GainNode; private music!: GainNode; private noise!: AudioBuffer;
+  private ctx: AudioContext | null = null; private out!: GainNode; private fx!: GainNode; private music!: GainNode; private noise!: AudioBuffer;
   private next = 0; private beat = 0; private last: Record<string, number> = {};
   muted = localStorage.getItem('ml.mute') === '1';
 
@@ -12,20 +12,25 @@ export class Sound {
     const c = (this.ctx = new AudioContext());
     const squash = c.createDynamicsCompressor(); squash.connect(c.destination);
     this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 0.5; this.out.connect(squash);
-    this.music = c.createGain(); this.music.gain.value = 0.34; this.music.connect(this.out);
+    this.music = c.createGain(); this.music.connect(this.out); this.fx = c.createGain(); this.fx.connect(this.out); this.levels();
     this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.next = c.currentTime + 0.1;
   }
   toggle() { this.muted = !this.muted; localStorage.setItem('ml.mute', this.muted ? '1' : '0'); if (this.ctx) this.out.gain.value = this.muted ? 0 : 0.5; return this.muted; }
 
-  private tone(type: OscillatorType, f0: number, f1: number, len: number, vol: number, at = 0, to: AudioNode = this.out) {
+  private want = { music: 0.7, sfx: 1 };
+  /** Set the two volumes, each from 0 to 1. */
+  volume(music: number, sfx: number) { this.want = { music, sfx }; if (this.ctx) this.levels(); }
+  private levels() { this.music.gain.value = this.want.music * 0.49; this.fx.gain.value = this.want.sfx; }
+
+  private tone(type: OscillatorType, f0: number, f1: number, len: number, vol: number, at = 0, to: AudioNode = this.fx) {
     const c = this.ctx!, t = Math.max(c.currentTime, at || c.currentTime), o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
     o.connect(g).connect(to); o.start(t); o.stop(t + len);
   }
-  private hiss(f0: number, f1: number, len: number, vol: number, at = 0, to: AudioNode = this.out, type: BiquadFilterType = 'bandpass') {
+  private hiss(f0: number, f1: number, len: number, vol: number, at = 0, to: AudioNode = this.fx, type: BiquadFilterType = 'bandpass') {
     const c = this.ctx!, t = Math.max(c.currentTime, at || c.currentTime), s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = 0.9;
     f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
@@ -55,7 +60,7 @@ export class Sound {
         case 'grab': this.tone('square', 130, 190, 0.1, 0.16); break;
         case 'throw': this.hiss(500, 1700, 0.22, 0.32); break;
         case 'slam': this.tone('sawtooth', 620, 140, 0.25, 0.14); break;
-        case 'shock': case 'stomp': this.tone('sine', 130, 32, 0.5, 0.75); this.hiss(500, 80, 0.45, 0.6, 0, this.out, 'lowpass'); break;
+        case 'shock': case 'stomp': this.tone('sine', 130, 32, 0.5, 0.75); this.hiss(500, 80, 0.45, 0.6, 0, this.fx, 'lowpass'); break;
         case 'crash': this.hiss(2600, 160, 0.42, 0.55); this.tone('square', 95, 38, 0.3, 0.25); break;
         case 'swap': this.tune([12, 19], 0.05, 'triangle', 0.18); break;
         case 'merge': this.tone('sawtooth', 70, 420, 0.7, 0.3); this.tune([0, 7, 12, 16, 19, 24], 0.08, 'square', 0.13); break;
@@ -101,6 +106,11 @@ export class Sound {
         case 'rivalDown': case 'fused': this.tune([0, 7, 12, 19, 24, 31], 0.07, 'square', 0.14); break;
         case 'resist': this.tone('square', 210, 180, 0.12, 0.16); break;
         case 'bag': case 'carry': this.tune([12, 19, 24], 0.06, 'triangle', 0.22); break;
+        case 'mine': this.tone('square', 1250, 1250, 0.07, 0.14); this.tone('square', 1250, 1250, 0.07, 0.14, now + 0.16); this.tone('square', 1500, 1500, 0.1, 0.14, now + 0.32); break;
+        case 'hook': this.hiss(2600, 700, 0.22, 0.4); this.tone('square', 480, 160, 0.16, 0.18); break;
+        case 'surge': this.tone('sawtooth', 90, 360, 0.6, 0.24); break;
+        case 'finale': this.tone('sine', 150, 28, 0.9, 0.85); this.hiss(3800, 120, 0.7, 0.55); this.tune([12, 19, 24], 0.09, 'square', 0.12); break;
+        case 'stunt': this.tune([19, 24, 31, 36], 0.05, 'triangle', 0.24); break;
         case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
       }
     }

@@ -14,6 +14,11 @@ export class ChaseCam {
   x = 0; y = 4; z = -40;
   /** How strongly it swings behind the hero by itself. Touch players rely on this most. */
   follow = 1;
+  /** Which player this screen belongs to, and how much of the shake to show. */
+  me = 0; shaky = 1;
+  private punch = 0;
+  /** Lean in for a moment, for the hit that ends a fight. */
+  lunge() { this.punch = 1; }
   private aim = 0.22; private lift = 0;
   /** How far up and down the player may look. Wider for a hero with a crosshair, who shoots from the sky. */
   private up = -0.75; private low = 1.15;
@@ -24,7 +29,9 @@ export class ChaseCam {
     this.yaw = wrap(this.yaw + dx); this.aim = Math.max(this.up, Math.min(this.low, this.aim + dy)); this.idle = 0;
   }
   kick(n: number) { this.shake = Math.min(1, Math.max(this.shake, n)); }
-  snap(w: World) { const p = w.players[0]; this.yaw = p.facing; this.pitch = this.aim = 0.22; this.lift = 0; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
+  /** How far the followed hero is being drawn from where they are, while a co-op correction settles. */
+  off = { x: 0, y: 0, z: 0 };
+  snap(w: World) { const p = w.players[this.me] ?? w.players[0]; this.yaw = p.facing; this.pitch = this.aim = 0.22; this.lift = 0; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
 
   /** The line through the middle of the screen. */
   sight(): Omit<Look, 'ease'> {
@@ -36,10 +43,11 @@ export class ChaseCam {
   get gap() { return Math.hypot(this.x - this.pivot.x, this.y - this.pivot.y, this.z - this.pivot.z); }
 
   update(w: World, k: number, dt: number, title: boolean) {
-    const p = w.players[0], v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep', aims = p.hero === 'plumbline' && !title;
+    const own = w.players[this.me] ?? w.players[0], p = w.players.find((q) => q.id === own.rider) ?? own; // riding along: watch the driver
+    const v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep', aims = p.hero === 'plumbline' && !title;
     this.up = aims ? -1.05 : -0.75; this.low = aims ? 1.4 : 1.15; this.aim = Math.max(this.up, Math.min(this.low, this.aim));
     this.t += dt; this.idle += dt;
-    const hx = lerp(p.px, p.x, k), hy = lerp(p.py, p.y, k), hz = lerp(p.pz, p.z, k);
+    const hx = lerp(p.px, p.x, k) + this.off.x, hy = lerp(p.py, p.y, k) + this.off.y, hz = lerp(p.pz, p.z, k) + this.off.z;
     let want = big ? 7.6 : 6.2, side = 0.55, lens = 0.98;
     if (title) { this.yaw = Math.sin(this.t * 0.25) * 0.4 + 0.25; this.aim = 0.06; want = 6.4; side = -2.1; lens = 0.85; }
     else {
@@ -60,7 +68,8 @@ export class ChaseCam {
     const m = title ? 1 : 1 - Math.exp(-dt * 15), q = this.pivot;
     if (Math.hypot(hx - q.x, hz - q.z) > 25) { q.x = hx; q.z = hz; }
     q.x = lerp(q.x, hx, m); q.z = lerp(q.z, hz, m); q.y = lerp(q.y, hy + (title ? 1.35 : aims ? 2.9 : big ? 2.5 : 2), title ? 1 : 1 - Math.exp(-dt * 12));
-    this.fov = lerp(this.fov, lens, 1 - Math.exp(-dt * 4));
+    this.punch = Math.max(0, this.punch - dt * 1.9);
+    this.fov = lerp(this.fov, lens - Math.sin(this.punch * Math.PI) * 0.2, 1 - Math.exp(-dt * (this.punch > 0 ? 14 : 4)));
 
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const ox = -sy * cp * want + cy * side, oy = sp * want, oz = -cy * cp * want - sy * side;
@@ -70,7 +79,7 @@ export class ChaseCam {
     else if ((this.hold -= dt) <= 0) this.dist = Math.min(free * len, this.dist + dt * 9);
     const f = this.dist / len;
     this.shake = Math.max(0, this.shake - dt * 2.6);
-    const s = this.shake * this.shake * 0.55;
+    const s = this.shake * this.shake * 0.55 * this.shaky;
     this.x = q.x + ox * f + Math.sin(this.t * 71) * s; this.y = Math.max(0.45, q.y + oy * f + Math.cos(this.t * 83) * s); this.z = q.z + oz * f;
   }
 

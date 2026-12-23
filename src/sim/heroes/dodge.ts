@@ -9,12 +9,14 @@ function closeCall(w: World, p: Player): boolean {
     const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
     if (Math.abs(p.y - e.y) > 4) continue;
     if (e.state === 'charge' && d < 8 && dx * e.dx + dz * e.dz > 0) return true;
-    if (e.state === 'windup' && d < T.enemies[e.kind].range + 1.6 && e.t > 0.14 && e.kind !== 'booter' && e.kind !== 'drone') return true;
+    if (e.state === 'windup' && d < T.enemies[e.kind].range + 1.6 && e.t > 0.14 && e.kind !== 'booter' && e.kind !== 'drone' && (e.kind !== 'repo' || e.t > 0.6)) return true;
   }
   for (const s of w.shots) if (s.kind === 'clamp' && Math.hypot(p.x - s.x, p.z - s.z) < 7 && (p.x - s.x) * s.vx + (p.z - s.z) * s.vz > 0) return true;
+  if (w.mines.some((m) => m.fuse >= 0 && Math.hypot(p.x - m.x, p.z - m.z) < T.mine.r + 0.5)) return true;
   const b = w.boss;
   if (b) {
     const d = Math.hypot(p.x - b.x, p.z - b.z);
+    if ((b.state === 'rush' || (b.state === 'rushWarn' && b.t > 0.55)) && d < 13 && (p.x - b.x) * b.dx + (p.z - b.z) * b.dz > d * 0.7) return true;
     if (b.ring > 0 && d > b.ring && d - b.ring < 5) return true;
     if (b.coins.some((c) => c.t < 0.35 && Math.hypot(c.x - p.x, c.z - p.z) < 4)) return true;
     if (b.state === 'sweep' && d < T.boss.armLen && [0, Math.PI].some((s) => Math.abs(dx2(p, b, b.arm + s)) < 3.6)) return true;

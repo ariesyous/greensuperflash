@@ -1,6 +1,6 @@
 # Merge Lane
 
-A free 3D superhero game that runs in the browser, on computers and phones. Pick one of three original heroes, clean up the bay city of Port Meridian, and build a different hero every run.
+A free 3D superhero game that runs in the browser, on computers and phones, alone or with a friend online. Pick one of three original heroes, clean up the bay city of Port Meridian, and build a different hero every run.
 
 - **Quickstep**, a courier who builds momentum, runs up walls and skims across water
 - **Tonnage**, a dockworker who flies, throws cars and drops like an anvil
@@ -13,15 +13,21 @@ A free 3D superhero game that runs in the browser, on computers and phones. Pick
 1. Calls come in, usually two at once. Pick one by what it is and what it pays.
 2. Something usually goes wrong halfway: a blackout, a rival gang, a runaway truck or falling cargo.
 3. Each finished job offers three upgrades. Take one. Certain pairs fuse into a new power.
-4. After three jobs, and again after six, a lieutenant of the Levy, a gang that charges for everything, calls you out.
+4. After three jobs, and again after six, a lieutenant of the Levy, a gang that charges for everything, calls you out. Two of three appear each run.
 5. The Adjuster crashes up to three jobs, ready for the move you use most. Beat them on the last visit to win a unique power.
-6. After eight jobs and two lieutenants, the Toll Collector comes to settle up.
+6. After eight jobs and two lieutenants, one of two bosses arrives: the Toll Collector, or the Impounder, a car crusher that walks.
 
-The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode.
+The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode. The city also remembers: burnt-out wrecks and scorch marks stay, and districts come to love or fear you. Nine stunts pay tokens, listed in the pause menu.
 
 Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks harder Surcharge levels. Progress is saved in your browser.
 
 Repeating one move makes it weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
+
+## Playing together
+
+Choose **Play together**, get a code, and send your friend the link. Each of you picks a hero. You share the Merge meter and take turns choosing upgrades. With a full meter, stand close and both press Merge: whoever pressed first steers, and the other aims and attacks. If one of you leaves, the other carries on alone.
+
+Two browsers are introduced by PeerJS's free public service and then connect to each other, so each player can see the other's internet address. Some school, office and mobile networks block this. Both players need the same version of the game.
 
 ## Controls
 
@@ -49,7 +55,7 @@ npm run build    # type check and build to dist/
 - `src/config/tuning.ts` holds the speeds, damage and timers. `src/sim/upgrades.ts` lists the upgrades.
 - `src/sim` is the whole game with no graphics. It runs in fixed steps from one `InputFrame` per player, and the same seed and inputs always give the same result.
 - `src/render` draws a small picture and scales it up with hard pixels. `camera.ts` is the behind-the-hero camera, `city.ts` the buildings and streets.
-- `src/net/transport.ts` is where co-op will plug in. The simulation already supports two players, including the shared merge.
+- `src/net/coop.ts` keeps two copies of the game in step: the host decides which inputs count for each step, and the guest runs slightly ahead so their hero answers at once. `src/net/peer.ts` is the PeerJS connection.
 
 All in-game art is built in code and all sound is synthesised. The image in `public/merge-lane.jpg` is only used for link previews.
 

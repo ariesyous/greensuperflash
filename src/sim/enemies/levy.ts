@@ -2,6 +2,7 @@ import { T } from '../../config/tuning';
 import { isOpen, isWater } from '../city';
 import { collide, floorAt } from '../collision';
 import { emit, hurtEnemy, hurtPlayer, knockout, strike, warded } from '../combat';
+import { nearestHero } from '../who';
 import { thinkSpecial } from './specials';
 import { turnTo } from '../heroes/shared';
 import { nextRandom } from '../rng';
@@ -9,10 +10,10 @@ import type { Enemy, EnemyKind, World } from '../types';
 
 export function spawnEnemy(w: World, kind: EnemyKind, x: number, z: number, crime: number, y = 0): Enemy {
   const elite = w.solved >= 3 && kind !== 'lieutenant' && nextRandom(w) < 0.08 + w.act * 0.08;
-  const hp = T.enemies[kind].hp * (1 + w.solved * 0.05 + w.heat * 0.3) * (elite ? 1.8 : 1);
+  const hp = T.enemies[kind].hp * (w.players.length > 1 ? T.duo.hp : 1) * (1 + w.solved * 0.05 + w.heat * 0.3) * (elite ? 1.8 : 1);
   const e: Enemy = {
     id: w.nextId++, kind, x, y, z, px: x, py: y, pz: z, vx: 0, vy: 0, vz: 0, hp, max: hp,
-    facing: nextRandom(w) * 6.28, state: 'chase', t: nextRandom(w), crime, hurt: 0, mad: false, ground: true, elite, ward: false, variant: 0, next: 0, dx: 0, dz: 1, team: 0, bag: false,
+    facing: nextRandom(w) * 6.28, state: 'chase', t: nextRandom(w), crime, hurt: 0, mad: false, ground: true, elite, ward: false, variant: 0, next: 0, dx: 0, dz: 1, dy: 0, rate: 1, team: 0, bag: false,
   };
   w.enemies.push(e);
   return e;
@@ -29,7 +30,7 @@ function stepEnemy(w: World, e: Enemy, dt: number) {
   e.t += dt; e.hurt -= dt;
   if (e.state === 'held') return;
 
-  const special = e.kind === 'drone' || e.kind === 'charger' || e.kind === 'clerk' || e.kind === 'lieutenant';
+  const special = e.kind === 'drone' || e.kind === 'charger' || e.kind === 'clerk' || e.kind === 'repo' || e.kind === 'coner' || e.kind === 'lieutenant';
   if (special && e.state !== 'down' && e.state !== 'stun' && e.state !== 'flung') thinkSpecial(w, e, dt);
   else if (e.state === 'chase' || e.state === 'windup' || e.state === 'recover') think(w, e, dt);
   else if (e.ground) { const k = Math.exp(-6 * dt); e.vx *= k; e.vz *= k; }
@@ -148,7 +149,7 @@ function think(w: World, e: Enemy, dt: number) {
 
 /** A pickpocket runs for the clearest way out, and only stops when somebody stops them. */
 function scarper(w: World, e: Enemy, dt: number) {
-  const p = w.players[0], speed = 12.5;
+  const p = nearestHero(w, e), speed = 12.5;
   if (e.next <= 0) {
     e.next = 0.35;
     const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz) || 1;
