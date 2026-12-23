@@ -4,15 +4,16 @@ import { emit, hurtPlayer, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom, range } from './rng';
 import { stepImpounder } from './impounder';
+import { MERCY, rule } from './surcharge';
 import type { Boss, BossKind, World } from './types';
 import { isOpenCore, spec } from './weak';
 
 const B = T.boss;
 
 export function startBoss(w: World, kind: BossKind = w.finale) {
-  w.phase = 'boss'; w.crimes = []; w.civs = []; w.trial = null; w.mines = [];
+  w.phase = 'boss'; w.chances = w.final || rule(w, MERCY) ? (w.players.length > 1 ? T.notice.duoChances : T.notice.chances) : -1; w.crimes = []; w.civs = []; w.trial = null; w.mines = [];
   w.enemies = w.enemies.filter((e) => e.state === 'down');
-  const ups = Object.values(w.up).reduce((a, b) => a + b, 0), k = (1 + ups * 0.05) * (1 + w.heat * 0.3) * (w.players.length > 1 ? T.duo.boss : 1), toll = kind === 'toll', tank = (toll ? B.tankHp : T.impounder.legHp) * k, core = (toll ? B.coreHp : T.impounder.coreHp) * k;
+  const ups = Object.values(w.up).reduce((a, b) => a + b, 0), k = (1 + ups * 0.05) * (1 + w.heat * T.surcharge.hp) * (w.final ? T.notice.hp : 1) * (1.1 - w.free.length * T.turf.help) * (w.players.length > 1 ? T.duo.boss : 1), toll = kind === 'toll', tank = (toll ? B.tankHp : T.impounder.legHp) * k, core = (toll ? B.coreHp : T.impounder.coreHp) * k;
   w.boss = {
     kind, dx: 0, dz: 1, again: 0, rise: 0, id: w.nextId++, x: PLAZA.x, z: PLAZA.z, px: PLAZA.x, pz: PLAZA.z, angle: Math.PI, tanks: toll ? [tank, tank, tank] : [tank, tank, tank, tank], tankMax: tank, coreMax: core,
     core, hurt: 0, state: 'intro', t: 0, next: 0, arm: 0, ring: -1, ringHit: [], coins: [],
@@ -54,6 +55,11 @@ export function stepBoss(w: World, dt: number) {
 
   if (b.state === 'dead') {
     if (b.t > 4 && w.phase !== 'won') w.phase = 'won';
+    return;
+  }
+  // Out of chances: let the last knockout land, then it is over.
+  if (w.chances === 0 && w.players.some((p) => p.ko > 0 && p.ko < 1)) {
+    w.phase = 'lost'; emit(w, 'beaten', b.x, 4, b.z, 0, b.kind);
     return;
   }
   if (open && b.core <= 0) {

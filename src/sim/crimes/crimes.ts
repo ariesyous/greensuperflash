@@ -1,13 +1,15 @@
 import { T } from '../../config/tuning';
-import { canDrive, CITY, FIGHT_SPOTS, isOpen, isWater, PLAZA, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, PLAZA, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
 import { TRAM, toLocal, WALL } from '../collision';
-import { dropTokens, emit, score } from '../combat';
+import { dropTokens, emit, forfeit, heal, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { surpriseIn } from '../surprise';
 import { loosen } from '../grip';
 import { speedOf } from '../heroes/shared';
 import { remember } from '../memory';
 import { nextRandom, pick, range } from '../rng';
+import { MERCY, REMATCH, rule, RUSH } from '../surcharge';
+import { liberate, retake } from '../turf';
 import { anyHero, nearestHero } from '../who';
 import type { Crime, CrimeKind, EnemyKind, Reward, Twist, World } from '../types';
 
@@ -22,7 +24,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
     hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
     twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, ['rush', 'drones', 'volatile'] as Twist[]) : '',
-    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, surprise: -1, carrier: -1,
+    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, surprise: -1, carrier: -1, home: 'downtown',
   };
   if (kind === 'van') {
     let best = -1;
@@ -88,18 +90,20 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     c.x = s.x; c.z = s.z; c.limit = 1e9;
     const e = spawnEnemy(w, 'lieutenant', s.x, s.z, c.id);
     e.variant = w.cast[w.act % 2]; e.hp = e.max = e.hp * (w.act ? 1.25 : 0.85); c.hp = c.max = e.max;
+    if (w.act && rule(w, REMATCH)) { const o = spawnEnemy(w, 'lieutenant', s.x + 3.5, s.z + 3.5, c.id); o.variant = w.cast[0]; o.hp = o.max = o.hp * T.surcharge.rematch; }
   } else {
     c.x = TRAM_START; c.z = 0; c.angle = Math.PI / 2; c.hp = C.tram.momentum;
     c.limit = C.tram.warn;
   }
-  c.px = c.x; c.pz = c.z;
+  c.px = c.x; c.pz = c.z; c.home = districtAt(c.x, c.z);
   w.crimes.push(c);
   if (c.twist === 'rush' && c.limit < 1e8) c.limit *= 0.75;
+  if (rule(w, RUSH) && c.limit < 1e8 && kind !== 'party' && kind !== 'tram') c.limit *= T.surcharge.time; // a party's clock is one you want to run out, and the tram's is short enough
   if (!wait) begin(w, c); else emit(w, 'call', c.x, 2, c.z, 0, kind);
   return c;
 }
 
-const grow = (w: World) => 1 + w.solved * 0.07 + w.heat * 0.25;
+const grow = (w: World) => 1 + w.solved * 0.07 + w.heat * T.surcharge.job;
 const exits = (i: number, j: number) => [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < ROADS_X.length && b < ROADS_Z.length && canDrive(i, j, a, b));
 
 /** A hero has arrived, so the clock starts. */
@@ -116,6 +120,7 @@ function begin(w: World, c: Crime) {
 
 /** Drop a group of crooks around a crime scene. */
 function crew(w: World, c: Crime, size: number, bruisers: number) {
+  if (w.up.price) size += T.bargain.crew;
   for (let n = 0; n < size; n++) {
     const a = n * 1.4 + nextRandom(w), r = range(w, 3, 5);
     // Newer crooks join as the run goes on, so no two crews need the same approach.
@@ -130,25 +135,32 @@ function finish(w: World, c: Crime, won: boolean) {
   if (c.state !== 'active') return;
   c.state = won ? 'won' : 'lost';
   c.after = 0.001; c.speed = 0;
-  if (won) remember(w, c.x, c.z, 1, -1, c.kind);
+  if (won) { remember(w, c.x, c.z, 1, -1, c.kind); liberate(w, c); }
   for (const v of w.civs) if (v.crime === c.id) { v.safe = true; v.t = 0; }
   if (won) {
-    if (c.kind === 'duel') w.act++; else w.solved++;
+    if (c.kind === 'duel') { w.act++; w.notices = Math.max(0, w.notices - 1); } else w.solved++; // a lieutenant's fall buys back a mistake
     loosen(w, c.kind === 'duel' ? T.grip.duel : T.grip.job);
     w.picks += c.kind === 'duel' ? 2 : 1; w.offerT = 1.6; w.bias = c.reward;
     const p = nearestHero(w, c);
     dropTokens(w, p.x, p.y, p.z, (c.reward === 'tokens' ? 28 : 8) * (c.twist ? 1.5 : 1));
     if (c.reward === 'merge') w.meter = 100;
     w.meter = Math.min(100, w.meter + 18);
-    for (const p of w.players) p.hp = Math.min(T.playerHp, p.hp + 35);
+    for (const p of w.players) heal(w, p, 35);
     score(w, 1000);
   } else {
-    w.lost++;
+    w.lost++; w.notices++; retake(w, c, true); forfeit(w, T.turf.failScore);
+    if (w.notices >= noticesMax(w)) { w.final = true; w.bossT = 0; }
     for (const e of w.enemies) if (e.crime === c.id && e.state !== 'down') { e.state = 'down'; e.t = 1.5; }
   }
   w.crimeT = C.gap;
-  emit(w, won ? 'crimeWon' : 'crimeLost', c.x, 3, c.z, 0, c.kind);
+  emit(w, won ? 'crimeWon' : 'crimeLost', c.x, 3, c.z, won ? 0 : w.notices, c.kind);
+  if (w.final) { for (const o of w.crimes) if (o.wait) drop(w, o); emit(w, 'final', c.x, 3, c.z); }
 }
+
+/** How many failed jobs it takes to bring the boss early. */
+export const noticesMax = (w: World) => (rule(w, MERCY) ? T.notice.mercy : T.notice.most);
+/** Seconds until the Levy settles a call its own way. */
+export const patience = (w: World, c: Crime) => (rule(w, RUSH) ? T.surcharge.expire : C.expire) - c.idle;
 
 export function stepCrimes(w: World, dt: number) {
   for (const c of w.crimes) {
@@ -158,7 +170,7 @@ export function stepCrimes(w: World, dt: number) {
       c.idle += dt;
       const near = w.players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < C.answer);
       if (near && !w.crimes.some((o) => o !== c && !o.wait && o.after <= 0)) begin(w, c);
-      else if (c.idle > C.expire && c.kind !== 'duel') drop(w, c);
+      else if (patience(w, c) < 0 && c.kind !== 'duel') { if (w.solved) retake(w, c, false); drop(w, c); } // nobody is told off before their first win
       continue;
     }
     c.t += dt;
@@ -176,7 +188,7 @@ export function stepCrimes(w: World, dt: number) {
   for (const v of w.civs) { v.t += dt; if (v.safe) v.x += (v.id % 2 ? 1 : -1) * dt * 2 * Math.max(0, v.t - 2.2); }
   w.civs = w.civs.filter((v) => !v.safe || v.t < 5);
 
-  if (w.phase !== 'city' || w.offer || w.picks > 0) return;
+  if (w.phase !== 'city' || w.final || w.offer || w.picks > 0) return;
   w.crimeT -= dt;
   if (w.crimeT > 0) return;
   const live = w.crimes.filter((c) => c.after <= 0), duelDue = w.act < 2 && w.solved >= (w.act + 1) * C.perAct;
@@ -194,7 +206,7 @@ export function stepCrimes(w: World, dt: number) {
   }
 }
 
-/** Forget a call nobody answered. No penalty: ignoring one is a choice. */
+/** Take a call off the map without anybody winning it. */
 function drop(w: World, c: Crime) {
   c.state = 'lost'; c.after = 99;
   w.enemies = w.enemies.filter((e) => e.crime !== c.id); w.civs = w.civs.filter((v) => v.crime !== c.id);

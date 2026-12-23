@@ -6,6 +6,7 @@ import { carryOn, Guest, Host } from './net/coop';
 import { cleanCode, Line, type Trouble } from './net/peer';
 import { View } from './render/view';
 import { type BaseHero, Btn, type GameEvent, type World } from './sim/types';
+import { over } from './sim/combat';
 import { createWorld, step } from './sim/world';
 import { Hud } from './ui/hud';
 
@@ -147,11 +148,11 @@ function advanceDuo(dt: number) {
       had = !!world.offer; l.tick(local()); world = l.world!; offerChanged(had);
     }
     report(l.drain());
-    if (l.won) finish();
+    if (l.done) finish();
   } else while (bank >= T.dt) {
     bank -= T.dt;
     const had = !!world.offer; l.tick(local()); report(world.events); offerChanged(had);
-    if (world.phase === 'won') { finish(); break; }
+    if (over(world)) { finish(); break; }
   }
 }
 
@@ -166,7 +167,7 @@ function advance(dt: number) {
     bank -= T.dt;
     const had = !!world.offer;
     step(world, [local()]); report(world.events); offerChanged(had);
-    if (world.phase === 'won') { finish(); break; }
+    if (over(world)) { finish(); break; }
   }
 }
 

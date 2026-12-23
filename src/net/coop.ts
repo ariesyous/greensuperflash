@@ -1,4 +1,5 @@
 import { type BaseHero, HEROES, type InputFrame, NO_INPUT, type World } from '../sim/types';
+import { over } from '../sim/combat';
 import { removePlayer, step } from '../sim/world';
 
 /**
@@ -48,7 +49,7 @@ export function tidy(i: InputFrame): InputFrame {
 export function fingerprint(w: World): number {
   let h = 7;
   const add = (v: number) => { h = (Math.imul(h, 31) + Math.round(v * 10)) | 0; };
-  add(w.tick); add(w.rng % 1e6); add(w.nextId); add(w.meter); add(w.solved); add(w.grip);
+  add(w.tick); add(w.rng % 1e6); add(w.nextId); add(w.meter); add(w.solved); add(w.grip); add(w.free.length); add(w.notices);
   for (const p of w.players) { add(p.x); add(p.y); add(p.z); add(p.hp); }
   for (const e of w.enemies) { add(e.id); add(e.x); add(e.z); add(e.hp); }
   if (w.boss) { add(w.boss.x); add(w.boss.core); }
@@ -108,7 +109,7 @@ export class Host implements Common {
   tick(local: InputFrame) {
     const w = this.world!, pair: [InputFrame, InputFrame] = [tidy(local), this.take()];
     step(w, pair); this.out.push(pair);
-    if (this.out.length >= BATCH || w.phase === 'won') this.flush();
+    if (this.out.length >= BATCH || over(w)) this.flush();
   }
   private flush() {
     const w = this.world; if (!w || !this.out.length) return;
@@ -134,7 +135,7 @@ export class Guest implements Common {
   syncs = 0;
   private stale = false;
   /** The run is over for certain, not just in this browser's guess. */
-  get won() { return this.real?.phase === 'won'; }
+  get done() { return !!this.real && over(this.real); }
   private real: World | null = null; private pending: InputFrame[] = []; private acked = 0; private sent = 0; private out: InputFrame[] = []; private other: InputFrame = NO_INPUT;
   constructor(private pipe: Pipe, version: string, hero: BaseHero) { this.say({ k: 'hi', v: version, hero }); }
 

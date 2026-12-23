@@ -3,14 +3,15 @@ import { isOpen, isWater } from '../city';
 import { collide, floorAt } from '../collision';
 import { emit, hurtEnemy, hurtPlayer, knockout, strike, warded } from '../combat';
 import { nearestHero } from '../who';
+import { PATROLS, rule } from '../surcharge';
 import { thinkSpecial } from './specials';
 import { turnTo } from '../heroes/shared';
 import { nextRandom } from '../rng';
 import type { Enemy, EnemyKind, World } from '../types';
 
 export function spawnEnemy(w: World, kind: EnemyKind, x: number, z: number, crime: number, y = 0): Enemy {
-  const elite = w.solved >= 3 && kind !== 'lieutenant' && nextRandom(w) < 0.08 + w.act * 0.08;
-  const hp = T.enemies[kind].hp * (w.players.length > 1 ? T.duo.hp : 1) * (1 + w.solved * 0.05 + w.heat * 0.3) * (elite ? 1.8 : 1);
+  const tough = rule(w, PATROLS), elite = (w.solved >= 3 || tough) && kind !== 'lieutenant' && nextRandom(w) < 0.08 + w.act * 0.08 + (tough ? 0.14 : 0);
+  const hp = T.enemies[kind].hp * (w.players.length > 1 ? T.duo.hp : 1) * (1 + w.solved * 0.05 + w.heat * T.surcharge.hp) * (elite ? 1.8 : 1);
   const e: Enemy = {
     id: w.nextId++, kind, x, y, z, px: x, py: y, pz: z, vx: 0, vy: 0, vz: 0, hp, max: hp,
     facing: nextRandom(w) * 6.28, state: 'chase', t: nextRandom(w), crime, hurt: 0, mad: false, ground: true, elite, ward: false, variant: 0, next: 0, dx: 0, dz: 1, dy: 0, rate: 1, team: 0, bag: false,

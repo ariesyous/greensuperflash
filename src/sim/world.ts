@@ -2,7 +2,7 @@ import { T } from '../config/tuning';
 import { stepBoss, startBoss } from './boss';
 import { FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SEA, TRIALS } from './city';
 import { collide, floorAt, TRAM } from './collision';
-import { blast, dropTokens, emit, hurtEnemy, strike } from './combat';
+import { blast, dropTokens, emit, heal, hurtEnemy, strike } from './combat';
 import { shuffled, stepCrimes } from './crimes/crimes';
 import { spawnEnemy, stepEnemies } from './enemies/levy';
 import { addFolk, bail, stepBag, stepFolk } from './folk';
@@ -21,7 +21,9 @@ import { stepMines } from './mines';
 import { layPickups, roomFor, stepStreet, TRAFFIC } from './street';
 import { remember } from './memory';
 import { stepStunts, stunt, threading } from './stunts';
+import { rule, SICK } from './surcharge';
 import { stepSurprise } from './surprise';
+import { isFree } from './turf';
 import { chooser, lv, openOffer, START_POOL, takeOffer } from './upgrades';
 import { type BaseHero, type BossKind, BLUEPRINTS, Btn, HEROES, NO_INPUT, type InputFrame, type Player, type Prop, type PropKind, type World } from './types';
 
@@ -79,7 +81,7 @@ export function createWorld(seed: number, players = 1, o: RunOptions = {}): Worl
     crimes: [], boss: null, gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
     meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: [], bossT: 0,
     slow: 0, tokens: 0, bought: 0, atShop: -1, up: {}, pool: o.pool ?? [...START_POOL], picks: 0, offerT: 0, bias: 'tokens', offer: null,
-    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, grip: 100, havoc: 0, broken: FIXTURES.map(() => false), events: [],
+    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, grip: 100, havoc: 0, free: [], swept: false, notices: 0, final: false, chances: -1, broken: FIXTURES.map(() => false), events: [],
     folk: [], fans: 0, dark: 0, trucks: [], lastSurprise: '', bagT: 24, rival: { seen: 0, beaten: false, guard: 'dash', t: 0 }, used: {}, places: {}, stunts: {}, stuntT: 0, boomT: 0,
     chooser: players - 1, finale: o.boss ?? (seed % 2 ? 'toll' : 'impound'), cast: [[0, 1], [3, 1], [0, 3]][Math.abs(seed >> 1) % 3], mines: [],
   };
@@ -122,9 +124,9 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepStreet(w, dt);
   stepBag(w, edt, (x, z) => { spawnEnemy(w, 'attendant', x, z, -80).bag = true; });
   findGlove(w);
-  if (w.phase === 'city' && w.grip <= 0 && w.act >= 2 && !w.picks && rivalSettled(w)) {
+  if (w.phase === 'city' && !w.picks && (w.final || (w.grip <= 0 && w.act >= 2 && rivalSettled(w)))) {
     w.bossT += dt;
-    if (w.bossT > 5) startBoss(w);
+    if (w.bossT > T.notice.delay) startBoss(w);
   }
   stepBoss(w, edt);
   stepStunts(w, dt);
@@ -167,7 +169,8 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
     }
     return;
   }
-  if (p.hurtT > T.regenDelay) p.hp = Math.min(T.playerHp, p.hp + T.regen * dt);
+  const home = w.phase === 'city' && isFree(w, p.x, p.z); // people look after you in a district you have freed
+  if (p.hurtT > T.regenDelay / (home ? 2 : 1) && (home || !rule(w, SICK))) heal(w, p, T.regen * (home ? T.turf.regen : 1) * dt);
 
   if (i.blueprint >= 0 && i.blueprint < BLUEPRINTS.length) p.bp = i.blueprint;
   if (pressed & Btn.NextBlueprint) p.bp = (p.bp + 1) % BLUEPRINTS.length;
@@ -182,6 +185,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
   }
 
   p.aimX = i.ax; p.aimZ = i.az;
+  const ready = p.spCd;
   // An overdrawn glove tugs the wearer's steering about until the ink recovers.
   let steer = i;
   if (p.ink < 0 && p.glove) {
@@ -199,6 +203,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
     stepFreight(w, p, steer, gun, pressed, mate ? gun.buttons & ~mate.prev : pressed, dt);
     if (p.fuseT <= 0) endMerge(w, p);
   }
+  if (lv(w, 'short') && p.spCd > Math.max(0, ready) + 0.1) { p.spCd /= T.bargain.special; p.hp = Math.max(1, p.hp - T.bargain.cost); emit(w, 'hurt', p.x, p.y + 1.2, p.z, T.bargain.cost); }
   if (pressed & Btn.Glove) draft(w, p);
   movePlayer(w, p, steer, dt);
 }

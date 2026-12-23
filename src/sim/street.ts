@@ -1,9 +1,10 @@
 import { T } from '../config/tuning';
 import { CITY, DECK, isOpen, isWater, OUTPOSTS, SHOPS, TRIALS } from './city';
-import { dropTokens, emit, score } from './combat';
+import { dropTokens, emit, heal, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { chip } from './grip';
 import { nextRandom } from './rng';
+import { PATROLS, rule } from './surcharge';
 import { nearestHero } from './who';
 import type { World } from './types';
 import { lv } from './upgrades';
@@ -33,7 +34,7 @@ function stepPickups(w: World, dt: number) {
       if (d < 1.9) {
         k.t = -1;
         if (k.kind === 'token') { w.tokens++; w.score += 5; emit(w, 'token', k.x, k.y + 0.6, k.z); }
-        else { p.hp = Math.min(T.playerHp, p.hp + 40); emit(w, 'snack', k.x, k.y + 1, k.z, 0, 'SNACK BREAK'); }
+        else { heal(w, p, 40); emit(w, 'snack', k.x, k.y + 1, k.z, 0, 'SNACK BREAK'); }
         break;
       }
       const s = Math.min(1, (22 * dt) / d); k.x += dx * s; k.y += dy * s; k.z += dz * s;
@@ -52,6 +53,7 @@ function stepOutposts(w: World) {
       s.spawned = true;
       const extra = (['booter', 'barrier', 'charger', 'drone'] as const)[Math.min(3, Math.floor(nextRandom(w) * (1.5 + w.act * 1.3)))];
       spawnEnemy(w, 'attendant', o.x + 3, o.z + 2, id); spawnEnemy(w, 'attendant', o.x - 3, o.z + 2, id); spawnEnemy(w, extra, o.x, o.z - 3, id, extra === 'drone' ? 5 : 0);
+      if (rule(w, PATROLS)) spawnEnemy(w, 'bruiser', o.x, o.z + 4, id);
     } else if (!w.enemies.some((e) => e.crime === id && e.state !== 'down')) {
       s.done = true;
       score(w, 400); w.meter = Math.min(100, w.meter + 10); chip(w, T.grip.booth);

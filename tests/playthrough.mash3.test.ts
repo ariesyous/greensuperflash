@@ -1,3 +1,3 @@
 import { mixBeatsMash } from './mashrun';
 
-mixBeatsMash([9, 10, 11, 12]);
+mixBeatsMash([17, 18, 19, 20, 21, 22, 23, 24]);

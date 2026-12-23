@@ -4,7 +4,7 @@ import { TRAM } from './collision';
 import { canHurtCore, isOpenCore, weakSpot } from './weak';
 import type { Enemy, EventKind, Player, Tag, World } from './types';
 import { lv } from './upgrades';
-import { smashAround, temptation } from './grip';
+import { smashAround, temptation, tighten } from './grip';
 import { nextRandom } from './rng';
 
 export function emit(w: World, k: EventKind, x: number, y: number, z: number, n = 0, s = '') {
@@ -14,6 +14,9 @@ export function emit(w: World, k: EventKind, x: number, y: number, z: number, n 
 export function score(w: World, base: number) {
   w.score += Math.round(base * (1 + Math.min(w.combo, 40) * 0.05) * (1 + styleRank(w) * 0.15)); // showing off pays
 }
+
+/** Mistakes cost a share of the score, so a longer run full of them never pays better than a clean one. */
+export const forfeit = (w: World, share: number) => { w.score = Math.max(0, w.score - Math.max(250, Math.round(w.score * share))); };
 
 /** 0 to 4: how stylish the current fight is. */
 export const styleRank = (w: World) => T.style.ranks.filter((r) => w.style >= r).length;
@@ -36,7 +39,12 @@ function landed(w: World, dmg: number, tag: Tag) {
   w.bestCombo = Math.max(w.bestCombo, w.combo);
   w.style = Math.min(100, w.style + Math.min(40, dmg) * 0.22 * Math.max(0.1, f - 0.35));
   w.bestStyle = Math.max(w.bestStyle, styleRank(w));
-  if (!w.players.some((p) => p.hero === 'freight')) w.meter = Math.min(100, w.meter + dmg * 0.035 * (1 + rank * 0.3) * (1 + lv(w, 'crowd') * 0.25));
+  if (!w.players.some((p) => p.hero === 'freight')) w.meter = Math.min(100, w.meter + dmg * 0.035 * (1 + rank * 0.3) * (1 + lv(w, 'crowd') * 0.25) * (lv(w, 'oneway') ? T.bargain.meter : 1));
+}
+
+/** Every way of getting health back, short of a fresh start, comes through here. */
+export function heal(w: World, p: Player, n: number) {
+  if (!lv(w, 'blank')) p.hp = Math.min(T.playerHp, p.hp + n);
 }
 
 export function dropTokens(w: World, x: number, y: number, z: number, n: number) {
@@ -95,7 +103,7 @@ export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: numbe
 export function knockout(w: World, e: Enemy) {
   score(w, e.kind === 'lieutenant' ? 2500 : e.max * 1.1);
   emit(w, 'down', e.x, e.y + 1.4, e.z, 1, e.kind);
-  dropTokens(w, e.x, e.y, e.z, e.bag ? 14 : e.kind === 'lieutenant' ? 16 : e.elite ? 4 : 1);
+  dropTokens(w, e.x, e.y, e.z, (e.bag ? 14 : e.kind === 'lieutenant' ? 16 : e.elite ? 4 : 1) * (lv(w, 'price') ? T.bargain.tokens : 1));
   if (e.bag) emit(w, 'bag', e.x, e.y + 2, e.z);
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
@@ -178,7 +186,7 @@ export function strike(
 ): number {
   let n = 0;
   if (by) {
-    dmg *= freshness(w, tag) * (1 + lv(w, 'strong') * 0.12) * (tag === 'draft' ? 1 + lv(w, 'nib') * 0.25 : 1);
+    dmg *= freshness(w, tag) * (1 + lv(w, 'strong') * 0.12) * (lv(w, 'blank') ? T.bargain.dmg : 1) * (tag === 'draft' ? 1 + lv(w, 'nib') * 0.25 : 1);
     if (w.dark > 0) dmg *= T.surprise.darkDmg; // they never see it coming
     if (by.focus > 0 && tag !== 'burn') { dmg *= 1.7 + lv(w, 'timing') * 0.4; kb *= 1.4; }
   }
@@ -235,11 +243,15 @@ export function aimAt(w: World, p: Player, reach: number): { x: number; z: numbe
   return { x: (best.x - p.x) / bd, z: (best.z - p.z) / bd, t: best, d: bd };
 }
 
+/** The run has been decided, one way or the other. */
+export const over = (w: World) => w.phase === 'won' || w.phase === 'lost';
+
 export function hurtPlayer(w: World, p: Player, dmg: number, dx: number, dz: number, kb: number) {
-  if (p.invuln > 0 || p.ko > 0 || p.rider >= 0 || w.phase === 'won') return;
+  if (p.invuln > 0 || p.ko > 0 || p.rider >= 0 || over(w)) return;
   if (p.hero === 'freight') { dmg *= 0.4; kb *= 0.2; }
   if (p.hero === 'tonnage') { dmg *= 0.75; kb *= 0.6; }
-  dmg *= (1 - lv(w, 'hat') * 0.12) * (1 + w.heat * 0.2);
+  dmg *= (1 - lv(w, 'hat') * 0.12) * (1 + w.heat * T.surcharge.dmg) * (w.final && w.boss ? T.notice.dmg : 1);
+  if (lv(w, 'oneway') && p.hero !== 'freight') w.meter = Math.max(0, w.meter - T.bargain.spill);
   w.style *= 0.6;
   p.hp -= dmg;
   p.hurtT = 0; p.invuln = 0.55;
@@ -249,7 +261,9 @@ export function hurtPlayer(w: World, p: Player, dmg: number, dx: number, dz: num
   if (p.hp <= 0 && p.wind) { p.wind = false; p.hp = 40; p.invuln = 2; emit(w, 'snack', p.x, p.y + 2, p.z, 1, 'SECOND WIND'); return; }
   if (p.hp <= 0) {
     p.hp = 0; p.ko = T.koTime; w.combo = 0;
-    w.score = Math.max(0, w.score - 250);
+    forfeit(w, T.turf.koScore);
+    tighten(w, T.turf.ko);
+    if (w.chances > 0) w.chances--;
     emit(w, 'ko', p.x, p.y + 1.5, p.z);
   }
 }

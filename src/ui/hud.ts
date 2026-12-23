@@ -1,12 +1,15 @@
 import { T } from '../config/tuning';
 import type { Device, Input } from '../input/input';
 import type { View } from '../render/view';
-import { BOUNDS, CITY, districtAt, DISTRICT_NAMES, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
+import { BOUNDS, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
 import { styleRank } from '../sim/combat';
+import { noticesMax, patience } from '../sim/crimes/crimes';
 import { havocLeft } from '../sim/grip';
 import { standing } from '../sim/memory';
 import { shopPrice } from '../sim/street';
 import { STUNTS } from '../sim/stunts';
+import { SURCHARGES } from '../sim/surcharge';
+import { DISTRICTS, isFree } from '../sim/turf';
 import { type BaseHero, BLUEPRINTS, type CrimeKind, type GameEvent, HEROES, type Reward, type Tag, TOOLS, type Twist, type World } from '../sim/types';
 import { raycast } from '../sim/collision';
 import { isOpenCore } from '../sim/weak';
@@ -30,6 +33,8 @@ const TINT = { quickstep: '#4fd0c8', tonnage: '#f6bf26', plumbline: '#b48bff', f
 const RANKS = ['', 'Brisk', 'Bold', 'Blazing', 'Headline'];
 const KINDS = { quickstep: 'Quickstep', tonnage: 'Tonnage', plumbline: 'Plumbline', any: 'Any hero', glove: 'Drafting Glove', merge: 'Freight Train' };
 const SMASHED: Record<string, string[]> = { meter: ['Free parking!', 'Refund!', 'Time is up!'], camera: ['Smile!', 'No photos!', 'Click!'], billboard: ['Ad blocked!', 'Unsubscribed!', 'Skip ad!'] };
+/** Names short enough for a pip, a marker or the map. */
+const TURF: Record<District, string> = { foundry: 'Foundry', docks: 'Docks', downtown: 'Downtown', oldtown: 'Canals', gardens: 'Gardens', boardwalk: 'Boardwalk' };
 const S = 2.4; // map pixels per metre
 const el = <E extends HTMLElement = HTMLElement>(html: string): E => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as E; };
 
@@ -69,7 +74,8 @@ export class Hud {
         <div class="bar"><i data-q="hp"></i><span>HEALTH</span></div><div class="bar merge"><i data-q="merge"></i><span data-q="mergeL">MERGE</span></div>
         <div class="bar pen" data-q="penBar" hidden><i data-q="pen"></i><span data-q="penL">PEN</span></div>
         <div class="bar ink" data-q="inkBar" hidden><i data-q="ink"></i><span data-q="inkL">INK</span></div></div>
-      <div class="grip" data-q="grip"><b class="disp">The Levy's grip</b><div class="bar"><u data-q="gripGhost"></u><i data-q="gripB"></i></div></div>
+      <div class="grip" data-q="grip"><b class="disp">The Levy's grip</b><div class="bar"><u data-q="gripGhost"></u><i data-q="gripB"></i></div>
+        <div class="turf" data-q="turf">${(Object.keys(TURF) as District[]).map((d) => `<span data-d="${d}">${TURF[d]}</span>`).join('')}</div><div class="stamps" data-q="stamps" hidden></div></div>
       <div class="job panel" data-q="job" hidden><div class="t disp" data-q="jobT"></div><div class="d" data-q="jobD"></div><div class="bar"><i data-q="jobB"></i></div>
         <div class="foe" data-q="foe" hidden><b data-q="foeT"></b><div class="bar"><i data-q="foeB"></i></div></div></div>
       <div class="score"><div class="n disp" data-q="score">0</div><div class="c disp" data-q="combo"></div><div class="s" data-q="solved"></div></div>
@@ -148,7 +154,7 @@ export class Hud {
     q.lines.style.opacity = String(Math.max(0, Math.min(0.8, (Math.hypot(p.vx, p.vz) - 22) / 20)));
     q.slow.style.opacity = w.slow > 0 ? '1' : '0';
     const zone = p.y < 60 && !isWater(p.x, p.z) ? DISTRICT_NAMES[districtAt(p.x, p.z)] : this.zone;
-    if (zone !== this.zone) { const m = standing(w, p.x, p.z); this.zone = zone; this.text('place', m === 'loved' ? `${zone} loves you` : m === 'feared' ? `${zone} fears you` : zone); q.place.classList.remove('pop'); void q.place.offsetWidth; q.place.classList.add('pop'); }
+    if (zone !== this.zone) { const m = standing(w, p.x, p.z), ours = isFree(w, p.x, p.z); this.zone = zone; q.place.classList.toggle('ours', ours); this.text('place', m === 'loved' ? `${zone} loves you` : m === 'feared' ? `${zone} fears you` : ours ? `${zone}, toll-free` : zone); q.place.classList.remove('pop'); void q.place.offsetWidth; q.place.classList.add('pop'); }
     this.offer(w);
     this.job(w);
     this.point(w);
@@ -159,12 +165,23 @@ export class Hud {
   /** The one thing to watch: how much of the city the Levy still holds. It jolts whenever it drops. */
   private grip(w: World) {
     const n = this.q.grip; n.hidden = w.phase !== 'city';
+    this.turf(w);
     if (w.grip === this.held) return;
     const lost = this.held - w.grip; this.held = w.grip;
     this.fill('gripB', w.grip / 100); this.fill('gripGhost', w.grip / 100);
     if (lost > 0) { n.classList.remove('hit', 'big'); void n.offsetWidth; n.classList.add(lost > 5 ? 'big' : 'hit'); }
   }
   private held = 100;
+
+  /** Six districts: who holds each, which are about to be lost, and how many failed jobs are on the record. */
+  private turf(w: World) {
+    const risk = this.risk(w);
+    for (const n of this.q.turf.children as Iterable<HTMLElement>) { const d = n.dataset.d as District, s = `${w.free.includes(d) ? 'ours' : ''}${risk.includes(d) ? ' risk' : ''}`.trim(); if (n.className !== s) n.className = s; }
+    const most = noticesMax(w), t = w.final ? 'Final notice' : w.notices ? `Notice ${w.notices} of ${most}` : '';
+    this.q.stamps.hidden = !t; this.q.stamps.classList.toggle('last', w.final || w.notices === most - 1); this.text('stamps', t);
+  }
+  /** Free districts with a call that is about to run out. */
+  private risk(w: World) { return w.crimes.filter((c) => c.wait && c.after <= 0 && c.kind !== 'duel' && w.free.includes(c.home) && patience(w, c) < 25).map((c) => c.home); }
 
   /** The opening line: who they are and what to do about it. Play carries on underneath. */
   opening() {
@@ -181,7 +198,7 @@ export class Hud {
     this.cards = el(`<div class="screen offer"><div class="deal"><h2 class="disp">${mine ? 'Pick an upgrade' : `${NAMES[picker.base]} is choosing`}</h2><div class="cards">${w.offer.map((id, i) => {
       const u = byId(id), n = lv(w, id);
       const pair = partners(w, id)[0], fuse = u.from ? `${byId(u.from[0]).name} + ${byId(u.from[1]).name}` : '';
-      return `<button${mine ? '' : ' disabled'} class="up ${u.for}${u.from ? ' fusion' : ''}" data-i="${i}"><small>${u.from ? 'Fusion' : KINDS[u.for]}</small><b class="disp">${u.name}</b><p>${u.text}</p>${pair && !n ? `<p class="pair${lv(w, pair.other) ? ' on' : ''}">${lv(w, pair.other) ? `Completes ${pair.into.name}!` : `Fuses with ${byId(pair.other).name}`}</p>` : ''}<em>${fuse || (n ? `Level ${n + 1} of ${u.max}` : 'New')}</em>${this.input.device === 'touch' || !mine ? '' : `<kbd>${hint[i]}</kbd>`}</button>`;
+      return `<button${mine ? '' : ' disabled'} class="up ${u.for}${u.from ? ' fusion' : ''}${u.cost ? ' bargain' : ''}" data-i="${i}"><small>${u.from ? 'Fusion' : u.cost ? "Devil's bargain" : KINDS[u.for]}</small><b class="disp">${u.name}</b><p>${u.text}</p>${u.cost ? `<p class="cost"><b>The catch:</b> ${u.cost}</p>` : ''}${pair && !n ? `<p class="pair${lv(w, pair.other) ? ' on' : ''}">${lv(w, pair.other) ? `Completes ${pair.into.name}!` : `Fuses with ${byId(pair.other).name}`}</p>` : ''}<em>${fuse || (u.cost ? 'For the rest of the run' : n ? `Level ${n + 1} of ${u.max}` : 'New')}</em>${this.input.device === 'touch' || !mine ? '' : `<kbd>${hint[i]}</kbd>`}</button>`;
     }).join('')}</div></div></div>`);
     if (mine) for (const b of this.cards.querySelectorAll<HTMLElement>('.up')) b.addEventListener('click', () => { this.input.choose(+b.dataset.i!); this.onPicked(); });
     this.root.append(this.cards);
@@ -194,7 +211,8 @@ export class Hud {
     if (b && b.state !== 'dead') {
       const open = isOpenCore(b), toll = b.kind === 'toll';
       q.job.hidden = false; this.text('jobT', BOSSES[b.kind][0]);
-      this.text('jobD', toll ? (open ? 'Core exposed! Hit it with everything' : 'Smash the three coin tanks') : open ? `Engine open! ${Math.max(0, Math.ceil(T.impounder.downTime - b.t))}s to hit it` : b.state === 'pull' ? 'Magnet on! Get away from it' : b.rise ? 'It got up again. Break the legs' : 'Break all four legs');
+      const left = w.chances < 0 ? '' : w.chances ? `. ${w.chances} knockout${w.chances > 1 ? 's' : ''} left` : '. Out of chances';
+      this.text('jobD', (toll ? (open ? 'Core exposed! Hit it with everything' : 'Smash the three coin tanks') : open ? `Engine open! ${Math.max(0, Math.ceil(T.impounder.downTime - b.t))}s to hit it` : b.state === 'pull' ? 'Magnet on! Get away from it' : b.rise ? 'It got up again. Break the legs' : 'Break all four legs') + left);
       this.fill('jobB', open || (!toll && b.rise) ? b.core / b.coreMax : b.tanks.reduce((s, t) => s + Math.max(0, t), 0) / (b.tankMax * b.tanks.length));
       return;
     }
@@ -203,6 +221,7 @@ export class Hud {
       q.job.hidden = false; this.text('jobT', t.name); this.text('jobD', `Gate ${w.trial.gate + 1} of ${t.gates.length}`); this.fill('jobB', w.trial.t / t.time);
       return;
     }
+    if (w.final && w.phase === 'city') { q.job.hidden = false; this.text('jobT', 'Final notice'); this.text('jobD', 'The boss is on its way to the plaza, and it is furious'); this.fill('jobB', 1 - w.bossT / T.notice.delay); return; }
     const live = w.crimes.filter((c) => c.after <= 0), c = live.find((k) => !k.wait);
     q.job.hidden = !live.length && w.grip > 0;
     if (!live.length) { if (w.grip <= 0) { this.text('jobT', 'Their grip is broken'); this.text('jobD', 'Something big is coming to the plaza'); this.fill('jobB', 1); } return; }
@@ -240,7 +259,7 @@ export class Hud {
         if (c.after > 0 || (on && c !== on)) continue;
         if (!c.wait && (c.kind === 'locks' || c.kind === 'roofs')) spots.push(...c.spots.filter((s) => !s.done).map((s) => ({ x: s.x, y: s.y + 4, z: s.z, label: '', tone: 'gold' })));
         else if (!c.wait && c.kind === 'parcel' && c.carrier >= 0) spots.push({ x: c.spots[0].x, y: 7, z: c.spots[0].z, label: 'Drop it here', tone: 'gold' });
-        else spots.push({ x: c.x, y: c.kind === 'blimp' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : `${JOBS[c.kind][0]}<br>${PAYS[c.reward]}${c.twist ? `<br>${TWISTS[c.twist]}` : ''}`) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
+        else spots.push({ x: c.x, y: c.kind === 'blimp' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : this.call(w, c)) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
       }
       const thief = w.enemies.find((e) => e.bag && e.state !== 'down'); if (thief && !on) spots.push({ x: thief.x, y: thief.y + 4, z: thief.z, label: 'Pickpocket', tone: 'hot' });
       if (!w.gloveFound && !on && w.solved) { const g = GLOVE_SPOTS[w.gloveSpot]; spots.push({ x: g.x, y: 4, z: g.z, label: 'Something violet', tone: 'violet' }); }
@@ -275,6 +294,12 @@ export class Hud {
     });
   }
 
+  /** What a waiting call is, which district it decides, what it pays, and how long it will wait. */
+  private call(w: World, c: World['crimes'][number]) {
+    const left = Math.ceil(patience(w, c)), late = left <= 25 && w.solved > 0;
+    return `${JOBS[c.kind][0]}<br>${w.free.includes(c.home) ? 'Defends' : 'Frees'} ${TURF[c.home]}<br>${late ? `<b>Gone in ${Math.max(0, left)}s</b>` : PAYS[c.reward]}${c.twist ? `<br>${TWISTS[c.twist]}` : ''}`;
+  }
+
   private sizes = new Map<HTMLElement, [number, number]>();
 
   private minimap(w: World) {
@@ -282,7 +307,9 @@ export class Hud {
     const c = this.map, me = this.self(w), W = 304, zoom = 0.92, yaw = this.view.cam.yaw, s = Math.sin(yaw), k = Math.cos(yaw);
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#3aa3b5'; c.fillRect(0, 0, W, W);
     c.translate(W / 2, W * 0.6); c.rotate(-yaw); c.scale(zoom, zoom);
-    c.drawImage(this.mapBase, -(me.x - BOUNDS.x0) * S, -(BOUNDS.z1 - me.z) * S);
+    c.translate(-(me.x - BOUNDS.x0) * S, -(BOUNDS.z1 - me.z) * S); c.drawImage(this.mapBase, 0, 0);
+    const risk = this.risk(w);
+    for (const d of DISTRICTS) { c.fillStyle = risk.includes(d) && w.time % 0.8 < 0.4 ? 'rgb(246 191 38 / .55)' : w.free.includes(d) ? 'rgb(0 190 150 / .34)' : 'rgb(211 66 58 / .3)'; c.fill(this.areas[d]); }
     c.setTransform(1, 0, 0, 1, 0, 0);
     const at = (x: number, z: number, hold: boolean) => {
       const dx = (x - me.x) * S * zoom, dz = (z - me.z) * S * zoom; let u = dx * k - dz * s, v = -(dx * s + dz * k);
@@ -305,6 +332,14 @@ export class Hud {
     c.fillStyle = TINT[me.hero]; c.fill(); c.lineWidth = 4; c.strokeStyle = '#14142a'; c.stroke();
   }
 
+  /** The ground each district covers on the map. */
+  private areas = Object.fromEntries(DISTRICTS.map((d) => {
+    const path = new Path2D(), add = (x0: number, x1: number, z0: number, z1: number) => path.rect((x0 - BOUNDS.x0) * S, (BOUNDS.z1 - z1) * S, (x1 - x0) * S, (z1 - z0) * S);
+    for (let i = 0; i < ROADS_X.length - 1; i++) for (let j = 0; j < ROADS_Z.length - 1; j++) if (districtOf(i, j) === d) add(ROADS_X[i], ROADS_X[i + 1], ROADS_Z[j], ROADS_Z[j + 1]);
+    if (d === 'boardwalk') add(ROADS_X[ROADS_X.length - 1], 142, -66, 156);
+    return [d, path];
+  })) as Record<District, Path2D>;
+
   /** One-time hints, shown when they become relevant. */
   private tips(w: World, dt: number) {
     this.tipT -= dt;
@@ -322,6 +357,9 @@ export class Hud {
       || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'A')} to rise. Look down and you can fire from the sky.`)
       || say('fly', w.time > 0.5 && !quick && !line, `Hold ${key('Space', 'Jump', 'A')} to fly. ${hit} next to a car picks it up, then throws it.`)
       || say('smash', w.time > 7 && w.phase === 'city' && FIXTURES.some((f, i) => !w.broken[i] && Math.hypot(f.x - p.x, f.z - p.z) < 16 && Math.abs(f.y - p.y) < 9), 'Levy meters, cameras and billboards are all yours to break. Wrecks and stunts loosen their grip too.')
+      || say('free', w.free.length > 0 && w.picks < 1, 'You freed a district! You heal faster there, and every free district weakens the boss.')
+      || say('late', w.solved > 0 && w.crimes.some((c) => c.wait && c.after <= 0 && c.kind !== 'duel' && patience(w, c) < 25), 'Nobody has answered that call. Leave it too long and the Levy tightens its grip.')
+      || say('notice', w.notices > 0 && !w.final, `Failed jobs go on your record. ${noticesMax(w)} notices bring the boss early and angry. Beating a lieutenant clears one.`)
       || say('dodge', w.combo > 1, `${dodge} dodges. Time it as a crook swings and everything slows but you.`)
       || say('mix', w.combo > 7, 'Repeating one move makes it weaker. Mix them up to raise your style and fill the Merge meter faster.')
       || say('enough', w.phase === 'city' && w.havoc > 0 && havocLeft(w) < 0.05 && w.grip > 0, w.act < 2 ? 'You have smashed all you can for now. Take jobs until a lieutenant shows up, and beat them to loosen the rest.' : 'You have smashed all you can. Jobs will finish them off.')
@@ -371,7 +409,7 @@ export class Hud {
     const n = el('<div class="bubble"></div>'); n.textContent = text; n.style.left = `${p.x}px`; n.style.top = `${p.y}px`;
     this.hud.append(n); setTimeout(() => n.remove(), 1100);
   }
-  private said = 0;
+  private said = 0; private swept = -1e9;
 
   /** Kick the crosshair when a shot lands, and harder when it finishes someone. */
   private flick(e: GameEvent, down: boolean) {
@@ -389,6 +427,7 @@ export class Hud {
 
   events(list: GameEvent[]) {
     const any = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+    const turf = list.find((e) => e.k === 'freed' || e.k === 'retake'), where = turf ? DISTRICT_NAMES[turf.s as District] : '';
     for (const e of list) switch (e.k) {
       case 'surprise': this.shout(...SURPRISES[e.s]); break;
       case 'rival': this.shout('The Adjuster', `Ready for ${MOVES[e.s as Tag]}. Try something else`); break;
@@ -417,7 +456,12 @@ export class Hud {
       case 'glove': this.shout('Drafting Glove', 'If you can sketch it, you can build it'); break;
       case 'smash': this.pow(e, any(SMASHED[e.s]), '#ffd34d', e.s === 'billboard' ? 46 : 32); break;
       case 'crimeStart': if (!this.hud.querySelector('.opening')) this.shout(e.s === 'duel' ? 'One on one!' : JOBS[e.s as CrimeKind][0] + '!'); break;
-      case 'crimeWon': this.shout(e.s === 'duel' ? 'Lieutenant down!' : 'Case closed', this.world && this.world.grip <= 0 ? 'The Levy has lost its grip' : 'The Levy is losing its grip'); break;
+      case 'freed': if (e.n) { this.shout('Every district is free!', 'Extra upgrade, and a full Merge meter'); this.swept = performance.now(); } break;
+      case 'retake': if (e.n < 2) this.shout(e.n ? 'They moved back in' : 'Nobody answered', e.n ? `The Levy took ${where}` : 'The Levy tightens its grip'); break;
+      case 'final': this.shout('Final notice!', 'The Levy is sending the boss early'); break;
+      case 'beaten': this.shout('Repossessed', 'The city is theirs. For now'); break;
+      case 'bargain': this.shout(byId(e.s).name, 'A deal is a deal'); break;
+      case 'crimeWon': if (performance.now() - this.swept < 500) break; this.shout(e.s === 'duel' ? 'Lieutenant down!' : 'Case closed', where ? `Toll-free: ${where}` : this.world && this.world.grip <= 0 ? 'The Levy has lost its grip' : 'The Levy is losing its grip'); break;
       case 'perfect': this.pow(e, 'Whoosh!', '#7fe0d8', 44); break;
       case 'block': if (Math.random() < 0.6) this.pow(e, 'Clonk', '#b9c1c9', 22); break;
       case 'ward': if (Math.random() < 0.4) this.pow(e, 'Protected', '#8dffb0', 20); break;
@@ -430,7 +474,7 @@ export class Hud {
       case 'lock': this.pow(e, e.n ? `${e.n} left` : 'All clear!', '#f6bf26', 32); break;
       case 'rescue': this.pow(e, 'Thank you!', '#8dffb0', 28); break;
       case 'spring': this.pow(e, 'Boing!', '#c9a4ff', 30); break;
-      case 'crimeLost': this.shout('They got away', 'Another job is coming'); break;
+      case 'crimeLost': this.shout('They got away', `Notice ${e.n} of ${this.world ? noticesMax(this.world) : T.notice.most}${turf && turf.n & 1 ? `. The Levy took ${where}` : ''}`); break;
       case 'backup': this.shout('Backup!', 'The Levy sent more'); break;
       case 'ko': if (this.theirs(e)) this.shout('Partner down', 'They will be back in a moment'); else this.shout('Knocked out', 'Back in a moment'); break;
       case 'bossStart': this.shout(...(BOSSES[e.s as keyof typeof BOSSES].slice(0, 2) as [string, string])); break;
@@ -484,7 +528,8 @@ export class Hud {
       <p>The Levy charges this city for everything. Pick a hero and break their stuff until they let go.</p>
       <div class="picks">${card('quickstep', 'Quickstep', 'Runs up walls, strikes at speed')}${card('tonnage', 'Tonnage', 'Flies, throws cars, lands hard')}${card('plumbline', 'Plumbline', 'Hovers, fires a beam, drafts giant tools')}</div>
       <div class="row"><button class="btn" data-a="play">Play</button><button class="btn" data-a="duo">Play together</button><button class="btn alt" data-a="how">How to play</button><button class="btn alt" data-a="set">Settings</button><button class="btn alt" data-a="q">Graphics: ${low ? 'light' : 'full'}</button>
-      ${maxHeat() ? `<button class="btn alt" data-a="heat">Surcharge: ${save.heat}</button>` : ''}</div>
+      ${maxHeat() ? `<button class="btn alt" data-a="heat">Surcharge: ${save.heat} of ${maxHeat()}</button>` : ''}</div>
+      ${save.heat ? `<div class="rules"><b>${SURCHARGES[save.heat - 1][0]}.</b> ${SURCHARGES[save.heat - 1][1]}.${save.heat > 1 ? `<br>Also ${SURCHARGES.slice(0, save.heat - 1).map(([n]) => n.toLowerCase()).join(', ')}.` : ''}</div>` : ''}
       <div class="best">${save.best ? `Best score ${save.best.toLocaleString('en-US')}. ` : ''}${save.rep && toNext() ? `${toNext()} more reputation unlocks an upgrade.` : ''}</div></div></div>`, {
       play: on.play, duo: on.duo, q: on.quality, how: () => this.howScreen(again), set: () => this.settingsScreen(again),
       quickstep: () => { on.hero('quickstep'); again(); }, tonnage: () => { on.hero('tonnage'); again(); }, plumbline: () => { on.hero('plumbline'); again(); },
@@ -515,13 +560,14 @@ export class Hud {
       <div><h3 class="disp" style="color:#c2521a">Freight Train</h3><p>A full meter fuses you with the crew for ${T.freight.time} seconds. Runs through nearly anything. Special: Full Stop shockwave.</p></div>
       <div><h3 class="disp" style="color:#6a3fd0">Drafting Glove</h3><p>Hidden nearby in every run. Follow the violet chalk, then draft planes, hammers, cannons, walls, ramps and springs out of light.</p></div></div>
       ${this.input.device === 'touch' ? '<p style="font-size:14px">Left thumb moves. Drag on the right to look around. Hits go where you push the stick.</p>' : `<table class="keys">${KEY_ROWS}</table>`}
-      <p style="font-size:14px"><b>Break the Levy's grip:</b> smash their meters, cameras, billboards and toll booths, wreck cars and show off. Jobs loosen it most and earn upgrades, and some pairs fuse into something wild. Beat two lieutenants and empty the bar, and one of two bosses comes out.</p><p style="font-size:14px"><b>Playing together:</b> stand close with a full meter and both press Merge. Whoever pressed first steers, the other aims and attacks. You take turns choosing upgrades.</p><button class="btn" data-a="back">Got it</button></div></div>`, { back });
+      <p style="font-size:14px"><b>Break the Levy's grip:</b> smash their meters, cameras, billboards and toll booths, wreck cars and show off. Jobs loosen it most and earn upgrades, and some pairs fuse into something wild. Beat two lieutenants and empty the bar, and one of two bosses comes out.</p><p style="font-size:14px"><b>Hold your ground:</b> every job decides a district. Win and it is free: you heal faster there and the boss gets weaker. Fail, or leave a call too long, and the Levy moves back in. ${T.notice.most} failed jobs bring the boss early, and that is a fight you can lose.</p><p style="font-size:14px"><b>Playing together:</b> stand close with a full meter and both press Merge. Whoever pressed first steers, the other aims and attacks. You take turns choosing upgrades.</p><button class="btn" data-a="back">Got it</button></div></div>`, { back });
   }
 
   pauseScreen(w: World, resume: () => void, quit: () => void, change: () => void) {
     const did = Object.keys(STUNTS).filter((k) => w.stunts[k]).length, again = () => this.pauseScreen(w, resume, quit, change), other = NAMES[HEROES[(HEROES.indexOf(this.self(w).base) + 1) % HEROES.length]], ups = Object.entries(w.up);
     this.open(`<div class="screen"><div class="card panel" style="width:min(620px,100%)"><h2 class="disp">Paused</h2><div class="row"><button class="btn" data-a="go">Resume</button><button class="btn alt" data-a="how">How to play</button><button class="btn alt" data-a="set">Settings</button>${this.self(w).hero === 'freight' ? '' : `<button class="btn alt" data-a="change">Switch to ${other}</button>`}<button class="btn alt" data-a="quit">Quit to title</button></div>
-      ${ups.length ? `<h3 class="disp">Your upgrades</h3><ul class="ups">${ups.map(([id, n]) => `<li><b>${byId(id).name}${n > 1 ? ` ×${n}` : ''}</b> ${byId(id).text}</li>`).join('')}</ul>` : ''}
+      ${ups.length ? `<h3 class="disp">Your upgrades</h3><ul class="ups">${ups.map(([id, n]) => `<li><b>${byId(id).name}${n > 1 ? ` ×${n}` : ''}</b> ${byId(id).text}${byId(id).cost ? ` <i>${byId(id).cost}</i>` : ''}</li>`).join('')}</ul>` : ''}
+      ${w.heat ? `<h3 class="disp">Surcharge ${w.heat}</h3><ul class="ups">${SURCHARGES.slice(0, w.heat).map(([n, t]) => `<li><b>${n}</b> ${t}</li>`).join('')}</ul>` : ''}
       <h3 class="disp">Stunts: ${did} of ${Object.keys(STUNTS).length}</h3><ul class="ups stunts">${Object.entries(STUNTS).map(([k, [name, how]]) => `<li class="${w.stunts[k] ? 'done' : ''}"><b>${name}</b> ${how}</li>`).join('')}</ul></div></div>`, { go: resume, quit, change, how: () => this.howScreen(again), set: () => this.settingsScreen(again) });
   }
 
@@ -530,10 +576,10 @@ export class Hud {
 
   endScreen(w: World, old: number, news: string[], again: (() => void) | null, quit: () => void) {
     const m = Math.floor(w.time / 60), s = String(Math.floor(w.time % 60)).padStart(2, '0');
-    const rank = w.score > 120000 ? 'S' : w.score > 90000 ? 'A' : w.score > 60000 ? 'B' : 'C';
-    this.open(`<div class="screen"><div class="card panel" style="width:min(520px,100%)"><div class="rank disp">${rank}</div><h2 class="disp">Port Meridian is toll-free</h2>
-      <div class="stats"><span>Score</span><b>${w.score.toLocaleString('en-US')}</b><span>Best score</span><b>${Math.max(old, w.score).toLocaleString('en-US')}${w.score > old ? ' (new!)' : ''}</b><span>Time</span><b>${m}:${s}</b><span>Best combo</span><b>${w.bestCombo}</b><span>Best style</span><b>${RANKS[w.bestStyle] || 'None'}</b><span>Got away</span><b>${w.lost}</b></div>
+    const lost = w.phase === 'lost', rank = lost ? '' : w.score > 120000 ? 'S' : w.score > 90000 ? 'A' : w.score > 60000 ? 'B' : 'C';
+    this.open(`<div class="screen"><div class="card panel" style="width:min(520px,100%)"><div class="rank disp">${rank}</div><h2 class="disp">${lost ? 'The Levy keeps the city' : 'Port Meridian is toll-free'}</h2>${lost ? `<p>${w.final ? 'Too many jobs got away, and the boss finished it.' : 'So close. The boss got the last word.'} You keep the reputation you earned.</p>` : w.final ? '<p>They came early, they came angry, and you still won.</p>' : ''}
+      <div class="stats"><span>Score</span><b>${w.score.toLocaleString('en-US')}</b><span>Best score</span><b>${Math.max(old, w.score).toLocaleString('en-US')}${w.score > old ? ' (new!)' : ''}</b><span>Time</span><b>${m}:${s}</b><span>Best combo</span><b>${w.bestCombo}</b><span>Best style</span><b>${RANKS[w.bestStyle] || 'None'}</b><span>Free districts</span><b>${w.free.length} of ${DISTRICTS.length}</b><span>Got away</span><b>${w.lost}</b></div>
       ${news.length ? `<p class="news"><b>Unlocked for next time:</b> ${news.join(', ')}</p>` : ''}
-      <div class="row">${again ? '<button class="btn" data-a="again">Play again</button>' : '<span>Your partner can start another run.</span>'}<button class="btn alt" data-a="quit">Title</button></div></div></div>`, { again: again ?? (() => {}), quit });
+      <div class="row">${again ? `<button class="btn" data-a="again">${lost ? 'Try again' : 'Play again'}</button>` : '<span>Your partner can start another run.</span>'}<button class="btn alt" data-a="quit">Title</button></div></div></div>`, { again: again ?? (() => {}), quit });
   }
 }

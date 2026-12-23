@@ -28,7 +28,7 @@ export function arrive(w: World) {
   if (!isOpen(x, z, 1.6)) return;
   r.seen++; r.guard = favourite(w); r.t = 0;
   const e = spawnEnemy(w, 'lieutenant', x, z, -70, 14);
-  e.variant = 2; e.mad = true; e.hp = e.max = R.hp * (1 + (r.seen - 1) * 0.3) * (1 + w.heat * 0.2);
+  e.variant = 2; e.mad = true; e.hp = e.max = R.hp * (1 + (r.seen - 1) * 0.3) * (1 + w.heat * T.surcharge.hp);
   emit(w, 'rival', x, 3, z, r.seen, r.guard);
 }
 

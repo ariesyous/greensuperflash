@@ -185,6 +185,10 @@ export class Sound {
         case 'surge': this.tone('sawtooth', 90, 360, 0.6, 0.24); break;
         case 'finale': this.tone('sine', 150, 28, 0.9, 0.85); this.hiss(3800, 120, 0.7, 0.55); this.tune([12, 19, 24], 0.09, 'square', 0.12); break;
         case 'stunt': this.tune([19, 24, 31, 36], 0.05, 'triangle', 0.24); break;
+        case 'retake': this.tune([3, 2, -4, -9], 0.12, 'sawtooth', 0.11); break;
+        case 'final': this.tune([-12, -11, -12, -11, -6], 0.17, 'sawtooth', 0.16); this.tone('sine', 90, 34, 1.2, 0.5); break;
+        case 'beaten': this.tune([7, 3, 0, -5, -12], 0.22, 'sawtooth', 0.13); break;
+        case 'bargain': this.tune([0, 1, 6, 12], 0.09, 'sawtooth', 0.12); break;
         case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
       }
     }

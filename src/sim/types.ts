@@ -1,3 +1,5 @@
+import type { District } from './city';
+
 export type BaseHero = 'quickstep' | 'tonnage' | 'plumbline';
 export type HeroKind = BaseHero | 'freight';
 export const HEROES: BaseHero[] = ['quickstep', 'tonnage', 'plumbline'];
@@ -142,6 +144,8 @@ export interface Crime {
   surprise: number;
   /** The hero carrying the ticking parcel, or -1. */
   carrier: number;
+  /** The district it began in, which is what is at stake. */
+  home: District;
   spots: { x: number; y: number; z: number; done: boolean }[];
 }
 
@@ -162,12 +166,13 @@ export type EventKind =
   | 'crimeStart' | 'crimeWon' | 'crimeLost' | 'bossStart' | 'bossBreak' | 'bossDead' | 'coin' | 'stomp'
   | 'backup' | 'shoot' | 'slip' | 'denied' | 'boost' | 'dodge' | 'perfect' | 'block' | 'ward' | 'token' | 'snack'
   | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call'
-  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'smash' | 'wreck' | 'mine' | 'hook' | 'surge' | 'join' | 'leave';
+  | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'smash' | 'wreck' | 'mine' | 'hook' | 'surge'
+  | 'freed' | 'retake' | 'final' | 'beaten' | 'bargain'| 'join' | 'leave';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
   seed: number; rng: number; tick: number; time: number; nextId: number;
-  phase: 'city' | 'boss' | 'won';
+  phase: 'city' | 'boss' | 'won' | 'lost';
   players: Player[]; enemies: Enemy[]; props: Prop[]; builds: Build[]; shots: Shot[]; civs: Civ[];
   zones: Zone[]; pickups: Pickup[]; folk: Folk[];
   /** How many passers-by are filming or cheering nearby. A crowd fills the Merge meter faster. */
@@ -188,6 +193,12 @@ export interface World {
   heat: number;
   /** The Levy's hold on the city, 100 down to 0, and how much of that came from plain smashing. */
   grip: number; havoc: number;
+  /** Districts the Levy has been thrown out of, and whether all six have been free at once. */
+  free: District[]; swept: boolean;
+  /** Failed jobs held against you. Too many and `final` brings the boss early. */
+  notices: number; final: boolean;
+  /** Knockouts left before a boss fight is lost, or -1 when it cannot be. */
+  chances: number;
   /** Which pieces of Levy property have been smashed, in the order of FIXTURES. */
   broken: boolean[];
   /** Which boss ends this run, which two lieutenants turn up on the way, and live traffic cones. */

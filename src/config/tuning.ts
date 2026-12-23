@@ -81,6 +81,14 @@ export const T = {
     wreck: { score: 120, meter: 2.5 },
   },
 
+  /** Losing ground. How much grip the Levy wins back, `taken` being extra for a district that was free, and how far away things get rebuilt. */
+  turf: { failed: 5, ignored: 3, taken: 3, ko: 1, unseen: 24, regen: 2.5, help: 0.04, koScore: 0.03, failScore: 0.05 },
+  /** Final Notice: this many failed jobs bring the boss early and angry. In that fight only so many knockouts are allowed. */
+  notice: { most: 3, mercy: 2, delay: 5, hp: 1.3, dmg: 1.25, chances: 3, duoChances: 5 },
+  /** What each Surcharge level adds to health, damage and job toughness, on top of its rule. */
+  surcharge: { hp: 0.18, dmg: 0.16, job: 0.15, time: 0.8, expire: 65, rematch: 0.55 },
+  bargain: { chance: 0.34, dmg: 2, special: 2, cost: 4, grip: 12, meter: 2, spill: 9, tokens: 3, crew: 2 },
+
   boss: {
     tankHp: 330, coreHp: 1500, r: 3.4, walk: 2.6, leash: 6, resist: 0.3,
     armLen: 13, sweepWarn: 1, sweepTime: 2.4, sweepDmg: 24,

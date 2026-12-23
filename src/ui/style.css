@@ -55,7 +55,11 @@ button { font: inherit; color: inherit; }
 .grip .bar i { background: repeating-linear-gradient(115deg, #d3423a 0 12px, #a23b3b 12px 24px); } .grip .bar u { position: absolute; inset: 0; transform-origin: left; background: var(--paper); transition: transform .5s .25s ease-in; }
 .grip.hit { animation: jolt .22s; } .grip.big { animation: jolt .22s 3; } .grip.big b { color: var(--gold); }
 @keyframes jolt { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 6px)) rotate(-1deg); } 70% { transform: translateX(calc(-50% + 5px)) rotate(1deg); } }
-.grip:not([hidden]) ~ .job { top: 66px; }
+.grip:not([hidden]) ~ .job { top: 84px; }
+.turf { display: flex; gap: 3px; margin-top: 4px; } .turf span { flex: 1 1 auto; padding: 0 2px; font: 700 10px/14px var(--body); background: #8e2f35; border: 2px solid var(--ink); overflow: hidden; white-space: nowrap; }
+.turf .ours { background: #14776f; } .turf .ours::before { content: '✓ '; } .turf .risk { animation: risk .8s steps(2, jump-none) infinite; } @keyframes risk { to { background: var(--gold); color: var(--ink); } }
+.stamps { position: absolute; left: calc(100% + 10px); top: 18px; white-space: nowrap; font: 700 12px/1 var(--body); padding: 5px 8px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); transform: rotate(-3deg); } .stamps.last { background: var(--hot); color: var(--ink); }
+.place.ours { color: #8dffb0; }
 .opening { text-align: center; animation-duration: 3.4s; } .opening small { margin: 0 0 10px; font-size: .42em; }
 
 /* goal markers */
@@ -83,6 +87,8 @@ button { font: inherit; color: inherit; }
 .pick.sel { background: var(--paper); color: var(--ink); border-color: var(--teal); box-shadow: 0 0 0 3px var(--ink); } .pick.tonnage.sel { border-color: var(--gold); } .pick.plumbline.sel { border-color: var(--violet); } .pick:focus-visible { outline: 4px solid var(--teal); outline-offset: 3px; }
 .ups { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; } .card h3 { font-weight: 400; font-size: 21px; margin: 18px 0 6px; } .news { background: var(--violet); color: #fff; padding: 8px 12px; margin: 0 0 16px; }
 
+.up.bargain { --c: #a3133c; background: #2a1830; color: var(--paper); } .up.bargain:hover, .up.bargain:focus-visible { background: #3b2142; } .up.bargain small { color: #ff9db4; } .up.bargain kbd { color: var(--ink); } .up.bargain .cost { color: #ffc2cf; } .up.bargain .cost b { font: 700 1em var(--body); }
+.rules { margin-top: 14px; font-size: 14px; line-height: 1.5; }
 .up.fusion { --c: var(--hot); background: linear-gradient(160deg, #ffe3ea, #e9dcff); } .up.fusion small { color: #a3133c; } .up .pair { font-size: 13px; font-weight: 700; color: #5a3bb0; } .up .pair.on { color: #a3133c; }
 .bar.pen i { background: #ff8067; } .bar.pen.debt i { background: var(--hot); }
 .foe { margin-top: 7px; padding-top: 6px; border-top: 2px solid rgb(20 20 42 / .2); font-size: 13px; } .foe .bar i { background: #59616f; }
@@ -105,7 +111,7 @@ button { font: inherit; color: inherit; }
 .is-touch .map { width: 98px; height: 98px; right: 8px; top: 62px; bottom: auto; } .is-touch .score { right: 8px; top: 6px; } .is-touch .score .n { font-size: 24px; } .is-touch .score .c { font-size: 17px; min-height: 0; } .is-touch .score .s { display: none; }
 .is-touch .pausebtn { right: 120px; top: 8px; } .is-touch .mute { right: 166px; top: 8px; }
 .is-touch .job { top: 8px; min-width: 200px; max-width: 34vw; left: 46%; padding: 4px 10px 6px; } .is-touch .job .t { font-size: 15px; } .is-touch .job .d { font-size: 11px; }
-.is-touch .grip { top: 6px; left: 46%; width: 30vw; } .is-touch .grip b { font-size: 12px; -webkit-text-stroke-width: 3px; } .is-touch .grip .bar { height: 11px; margin-top: 1px; border-width: 2px; } .is-touch .grip:not([hidden]) ~ .job { top: 38px; }
+.is-touch .grip { top: 6px; left: 46%; width: 30vw; } .is-touch .grip b { font-size: 12px; -webkit-text-stroke-width: 3px; } .is-touch .grip .bar { height: 11px; margin-top: 1px; border-width: 2px; } .is-touch .grip:not([hidden]) ~ .job { top: 46px; } .is-touch .turf { margin-top: 2px; } .is-touch .turf span { height: 7px; font-size: 0; border-width: 1px; } .is-touch .stamps { left: 50%; top: 0; transform: translateX(-50%); font-size: 10px; padding: 1px 6px; } .is-touch .grip:has(.stamps:not([hidden])) b { visibility: hidden; }
 .is-touch .opening { left: 46%; top: 42%; font-size: min(6vw, 52px); }
 .is-touch .kit { bottom: 8px; left: 44%; gap: 4px; } .is-touch .kit button { width: 46px; font-size: 9px; padding: 4px 0; } .is-touch .kit button b { font-size: 15px; line-height: 16px; }
 .is-touch .tip { bottom: 66px; font-size: 13px; max-width: 42vw; left: 46%; }
@@ -137,7 +143,7 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { .grip.hit, .grip.big { animation: none; } .hero.full .bar.merge, .pad.ready { animation: none; } }
 
 /* Tall or narrow windows: the job box drops below the health panel instead of covering it. */
-@media (max-width: 900px) { body:not(.is-touch) .grip { width: 26vw; left: 56%; } body:not(.is-touch) .grip b { font-size: 15px; } body:not(.is-touch) .grip ~ .job, body:not(.is-touch) .job { top: 128px; left: 14px; transform: none; min-width: 0; width: 276px; max-width: none; } body:not(.is-touch) .tip { max-width: 88vw; } body:not(.is-touch) .kit { left: 14px; transform: none; gap: 3px; } body:not(.is-touch) .kit button { width: 54px; font-size: 10px; } .cards { gap: 8px; } }
+@media (max-width: 900px) { body:not(.is-touch) .grip { width: 26vw; left: 56%; } body:not(.is-touch) .grip b { font-size: 15px; } body:not(.is-touch) .turf span { height: 8px; font-size: 0; } body:not(.is-touch) .grip ~ .job, body:not(.is-touch) .job { top: 128px; left: 14px; transform: none; min-width: 0; width: 276px; max-width: none; } body:not(.is-touch) .tip { max-width: 88vw; } body:not(.is-touch) .kit { left: 14px; transform: none; gap: 3px; } body:not(.is-touch) .kit button { width: 54px; font-size: 10px; } .cards { gap: 8px; } }
 @media (max-width: 640px) and (min-height: 521px) { .picks { grid-template-columns: 1fr; gap: 6px; } }
 @media (max-height: 460px) { .title .in { max-width: 520px; } .picks { gap: 8px; } }
 

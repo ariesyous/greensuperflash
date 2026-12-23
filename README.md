@@ -20,9 +20,13 @@ The Levy charges Port Meridian for everything, and the bar at the top shows thei
 6. The Adjuster crashes up to three jobs, ready for the move you use most. Beat them on the last visit to win a unique power.
 7. With the grip gone, after seven to nine jobs and two lieutenants, one of two bosses arrives: the Toll Collector, or the Impounder, a car crusher that walks.
 
+Every job decides one of six districts. Win and it is free: you heal faster there, and each free district weakens the boss. Fail, or leave a call too long, and the Levy moves back in, rebuilds and tightens its grip. Three failed jobs are a Final Notice: the boss comes early, tougher, and three knockouts end the run. Beating a lieutenant clears one notice.
+
+Now and then the third upgrade on offer is a devil's bargain, with a lot of power and a real cost for the rest of the run.
+
 The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode. The city also remembers: burnt-out wrecks and scorch marks stay, and districts come to love or fear you. Nine stunts pay tokens, listed in the pause menu.
 
-Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks harder Surcharge levels. Progress is saved in your browser.
+Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks up to five Surcharge levels, and each adds a rule of its own, from tighter deadlines to two lieutenants at once. Progress is saved in your browser.
 
 Repeating one move makes it weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
 

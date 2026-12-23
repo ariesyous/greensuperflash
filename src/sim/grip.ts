@@ -4,6 +4,7 @@ import { dropTokens, emit, score } from './combat';
 import { speedOf } from './heroes/shared';
 import { remember } from './memory';
 import type { Player, World } from './types';
+import { lv } from './upgrades';
 
 const G = T.grip;
 
@@ -13,6 +14,11 @@ export function loosen(w: World, n: number): number {
   w.grip = Math.max(floor, w.grip - n);
   if (w.grip - floor < 0.05) w.grip = floor;
   return was - w.grip;
+}
+
+/** The Levy wins some of the city back. Once their grip is broken it stays broken. */
+export function tighten(w: World, n: number) {
+  if (w.phase === 'city' && w.grip > 0) w.grip = Math.min(100, w.grip + n);
 }
 
 /** How much more plain chaos can do before the next lieutenant is beaten. */
@@ -27,7 +33,7 @@ export function chip(w: World, n: number) {
 /** Showing off by wrecking things: points, style and a little Merge meter. */
 export function spoils(w: World, points: number, meter: number) {
   score(w, points); w.style = Math.min(100, w.style + meter * 1.5);
-  if (!w.players.some((p) => p.hero === 'freight')) w.meter = Math.min(100, w.meter + meter);
+  if (!w.players.some((p) => p.hero === 'freight')) w.meter = Math.min(100, w.meter + meter * (lv(w, 'oneway') ? T.bargain.meter : 1));
 }
 
 function smash(w: World, i: number) {

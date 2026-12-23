@@ -2,7 +2,8 @@ import { GLOVE_SPOTS, isWater } from '../src/sim/city';
 import { collide } from '../src/sim/collision';
 import { weakSpot } from '../src/sim/weak';
 import { BLUEPRINTS, Btn, NO_INPUT, type BaseHero, type InputFrame, type World } from '../src/sim/types';
-import { UPGRADES } from '../src/sim/upgrades';
+import { over } from '../src/sim/combat';
+import { byId, UPGRADES } from '../src/sim/upgrades';
 import { createWorld, step } from '../src/sim/world';
 
 export type Style = 'mash' | 'mixed';
@@ -64,14 +65,16 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   return { ...NO_INPUT, look, mx: d < stop ? 0 : dx, mz: d < stop ? 0 : dz, buttons, blueprint: mixed ? [0, 1, 2][Math.floor(n / 400) % 3] : BLUEPRINTS.indexOf('planes') };
 }
 
-export function playRun(seed: number, hero: BaseHero, style: Style, minutes = 30) {
-  const w = createWorld(seed, 1, { hero }), log: string[] = [];
+export function playRun(seed: number, hero: BaseHero, style: Style, minutes = 30, o: { heat?: number; deals?: boolean } = {}) {
+  const w = createWorld(seed, 1, { hero, heat: o.heat }), log: string[] = [];
   let kos = 0, bossAt = 0;
-  for (let n = 0; n < 3600 * minutes && w.phase !== 'won'; n++) {
-    step(w, [bot(w, n, style)]);
-    for (const e of w.events) { if (e.k === 'ko') kos++; if (e.k.startsWith('crime')) log.push(`${Math.round(w.time)} ${e.k.slice(5)} ${e.s}`); if (e.k === 'bossStart') bossAt = w.time; }
+  for (let n = 0; n < 3600 * minutes && !over(w); n++) {
+    const i = bot(w, n, style);
+    if (o.deals && i.pick === 0 && w.offer) i.pick = Math.max(0, w.offer.findIndex((id) => byId(id).cost));
+    step(w, [i]);
+    for (const e of w.events) { if (e.k === 'ko') kos++; if (e.k.startsWith('crime')) log.push(`${Math.round(w.time)} ${e.k.slice(5)} ${e.s}`); if (e.k === 'retake') log.push(`${Math.round(w.time)} ${e.n & 2 ? 'failed' : 'ignored'} ${e.s}`); if (e.k === 'bossStart') bossAt = w.time; }
     const p = w.players[0];
     if (!Number.isFinite(p.x + p.y + p.z)) throw new Error(`position broke at step ${n}`);
   }
-  return { w, kos, bossAt, log, line: `${hero} ${style} seed ${seed}: ${w.phase} ${Math.round(w.time)}s cast ${w.cast} ${w.finale} boss ${Math.round(bossAt)}s solved ${w.solved} lost ${w.lost} act ${w.act} kos ${kos} stunts ${Object.entries(w.stunts).map(([k, n]) => k + n)} score ${w.score} style ${w.bestStyle} ups ${Object.keys(w.up).length} glove ${w.gloveFound} tokens ${w.tokens} rival ${w.rival.seen}${w.rival.beaten ? ' beaten' : ''} fused ${UPGRADES.filter((u) => u.from && w.up[u.id]).map((u) => u.id)}` };
+  return { w, kos, bossAt, log, line: `${hero} ${style} seed ${seed}: ${w.phase} ${Math.round(w.time)}s cast ${w.cast} ${w.finale} boss ${Math.round(bossAt)}s solved ${w.solved} lost ${w.lost} free ${w.free.length}${w.final ? ' FINAL' : ''} grip ${Math.round(w.grip)} chances ${w.chances} act ${w.act} kos ${kos} stunts ${Object.entries(w.stunts).map(([k, n]) => k + n)} score ${w.score} style ${w.bestStyle} ups ${Object.keys(w.up).length} glove ${w.gloveFound} tokens ${w.tokens} rival ${w.rival.seen}${w.rival.beaten ? ' beaten' : ''} fused ${UPGRADES.filter((u) => u.from && w.up[u.id]).map((u) => u.id)}` };
 }
