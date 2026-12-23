@@ -12,7 +12,8 @@ const S = ShaderStore.ShadersStore;
 /** Distances where haze starts and where it hides everything. */
 export const HAZE = { near: 70, far: 185 };
 
-// Corners snap to whole pixels of the small picture, which gives the old-console wobble.
+// Corners snap to whole pixels of the small picture, which gives the old-console wobble. Only things that move
+// use it: on the city, whose road lines and lawns sit centimetres apart, it makes the layers flash through each other.
 const vertex = (snap: boolean) => `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color;
 uniform mat4 viewProjection; uniform vec2 res;
@@ -39,12 +40,13 @@ float haze(){ return clamp((vD - ${HAZE.near}.0) / ${HAZE.far - HAZE.near}.0, 0.
 
 S.comicVertexShader = vertex(true);
 // Three tones: lit, print dots, shade.
-S.comicFragmentShader = head + `uniform float dots; uniform vec4 peek;
+S.comicFragmentShader = head + `uniform float dots; uniform vec4 peek; uniform float feet;
 void main(){
-  // Dissolve whatever stands between the camera and the hero. peek is screen x, y, depth, radius.
+  // Dissolve whatever stands between the camera and the hero, but never the floor they are on.
+  // peek is screen x, y, depth, radius.
   float gone = vD < peek.z ? 1.0 - smoothstep(peek.w * 0.65, peek.w, length(gl_FragCoord.xy - peek.xy)) : 0.0;
   gone = max(gone, 1.0 - smoothstep(0.7, 1.8, vD));
-  if (gone * 0.94 > b4(gl_FragCoord.xy)) discard;
+  if (vW.y > feet && gone * 0.94 > b4(gl_FragCoord.xy)) discard;
   vec3 c = vC.rgb;
   if (vC.a < 0.4) c = vec3(0.07, 0.07, 0.14);
   else if (vC.a > 0.9) {
@@ -58,7 +60,10 @@ void main(){
   gl_FragColor = vec4(crush(mix(c, fog, haze())), 1.0);
 }`;
 
-S.flatVertexShader = S.comicVertexShader;
+S.cityVertexShader = vertex(false);
+S.cityFragmentShader = S.comicFragmentShader;
+
+S.flatVertexShader = vertex(false);
 S.flatFragmentShader = head + `uniform vec4 paint;
 void main(){ gl_FragColor = vec4(paint.rgb, paint.a * (1.0 - haze())); }`;
 
@@ -129,13 +134,14 @@ function make(scene: Scene, shader: string, uniforms: string[], blend = false) {
   return m;
 }
 
-export interface Materials { solid: ShaderMaterial; draft: ShaderMaterial; hot: ShaderMaterial; water: ShaderMaterial; sky: ShaderMaterial }
+export interface Materials { solid: ShaderMaterial; /** Same look as solid, without the wobble. */ city: ShaderMaterial; draft: ShaderMaterial; hot: ShaderMaterial; water: ShaderMaterial; sky: ShaderMaterial }
 
 export function makeMaterials(scene: Scene): Materials {
   const sky = make(scene, 'sky', ['time']).setFloat('time', 0);
   sky.backFaceCulling = false; sky.disableDepthWrite = true;
+  const comic = (shader: string) => make(scene, shader, ['dots', 'peek', 'feet']).setFloat('dots', 4.4).setVector4('peek', new Vector4(0, 0, 0, 1)).setFloat('feet', 0);
   return {
-    solid: make(scene, 'comic', ['dots', 'peek']).setFloat('dots', 4.4).setVector4('peek', new Vector4(0, 0, 0, 1)),
+    solid: comic('comic'), city: comic('city'),
     draft: make(scene, 'draft', ['time', 'hot'], true).setFloat('time', 0).setFloat('hot', 0),
     hot: make(scene, 'draft', ['time', 'hot'], true).setFloat('time', 0).setFloat('hot', 1),
     water: make(scene, 'water', ['time']).setFloat('time', 0), sky,

@@ -15,7 +15,7 @@ export class ChaseCam {
   /** How strongly it swings behind the hero by itself. Touch players rely on this most. */
   follow = 1;
   private aim = 0.22; private lift = 0;
-  private idle = 9; private dist = 7; private pivot = { x: 0, y: 2, z: -31 }; private shake = 0; private t = 0;
+  private idle = 9; private dist = 7; private hold = 0; private pivot = { x: 0, y: 2, z: -31 }; private shake = 0; private t = 0;
 
   look(dx: number, dy: number) {
     if (!dx && !dy) return;
@@ -54,8 +54,9 @@ export class ChaseCam {
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const ox = -sy * cp * want + cy * side, oy = sp * want, oz = -cy * cp * want - sy * side;
     const free = this.clear(q, ox, oy, oz), len = Math.hypot(ox, oy, oz);
-    // Pull in at once so walls never cover the hero; ease back out.
-    this.dist = Math.min(free * len, this.dist + dt * 9);
+    // Pull in at once so walls never cover the hero. Wait a moment, then ease back out, so a row of gaps does not pump the view.
+    if (free * len < this.dist) { this.dist = free * len; this.hold = 0.3; }
+    else if ((this.hold -= dt) <= 0) this.dist = Math.min(free * len, this.dist + dt * 9);
     const f = this.dist / len;
     this.shake = Math.max(0, this.shake - dt * 2.6);
     const s = this.shake * this.shake * 0.55;
@@ -69,10 +70,14 @@ export class ChaseCam {
 
   /** Fraction of the way from the hero to the wanted spot before something solid is in the way. */
   private clear(q: { x: number; y: number; z: number }, ox: number, oy: number, oz: number) {
-    const pad = 0.4; let best = 1;
+    let best = 1;
     for (const b of CITY) {
+      // Keep off walls, by less when the hero is hugging one: starting inside the margin would skip the wall entirely.
+      const apart = Math.max(b.x0 - q.x, q.x - b.x1, b.z0 - q.z, q.z - b.z1, b.base - q.y, q.y - b.top);
+      if (apart <= 0) continue;
+      const pad = Math.min(0.4, apart * 0.8);
       let t0 = 0, t1 = best;
-      for (const [o, d, lo, hi] of [[q.x, ox, b.x0 - pad, b.x1 + pad], [q.y, oy, b.base - pad, b.top + pad * 0.6], [q.z, oz, b.z0 - pad, b.z1 + pad]] as const) {
+      for (const [o, d, lo, hi] of [[q.x, ox, b.x0 - pad, b.x1 + pad], [q.y, oy, b.base - pad, b.top + pad], [q.z, oz, b.z0 - pad, b.z1 + pad]] as const) {
         if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 9; break; } continue; }
         const a = (lo - o) / d, c = (hi - o) / d; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
       }
@@ -82,7 +87,7 @@ export class ChaseCam {
       const l = toLocal(s, q.x + ox * t, q.z + oz * t), y = s.top * Math.max(0, Math.min(1, l.u / s.len + 0.5));
       if (Math.abs(l.u) < s.len / 2 + 0.3 && Math.abs(l.v) < s.wid / 2 + 0.3 && q.y + oy * t < y + 0.3) best = t;
     }
-    return Math.max(0.12, best);
+    return Math.max(0.03, best);
   }
 
   /** World position to a 0..1 screen position. `front` is false for anything behind the camera. */

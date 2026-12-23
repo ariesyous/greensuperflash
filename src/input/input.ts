@@ -2,8 +2,9 @@ import { BLUEPRINTS, Btn, type InputFrame } from '../sim/types';
 
 export type Device = 'keys' | 'touch' | 'pad';
 
+// Never use Ctrl, Alt or Cmd: with another key they close the tab or quit the browser, and a page cannot stop that.
 const KEYS: Record<string, number> = {
-  Space: Btn.Jump, ControlLeft: Btn.Down, KeyC: Btn.Down, ShiftLeft: Btn.Dodge, ShiftRight: Btn.Dodge, KeyE: Btn.Merge, KeyF: Btn.Glove, KeyR: Btn.NextBlueprint, KeyQ: Btn.NextBlueprint,
+  Space: Btn.Jump, KeyC: Btn.Down, ShiftLeft: Btn.Dodge, ShiftRight: Btn.Dodge, KeyE: Btn.Merge, KeyF: Btn.Glove, KeyR: Btn.NextBlueprint, KeyQ: Btn.NextBlueprint,
   KeyJ: Btn.Attack, KeyK: Btn.Special,
 };
 const PAD: Record<number, number> = {
@@ -25,8 +26,9 @@ export class Input {
 
   constructor(canvas: HTMLElement) {
     window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // a browser shortcut, not a move
       if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.onPause(); return; }
-      if (e.code === 'Space' || e.code.startsWith('Arrow') || (e.code in KEYS && !e.metaKey && e.target === document.body)) e.preventDefault();
+      if (e.code === 'Space' || e.code.startsWith('Arrow') || (e.code in KEYS && e.target === document.body)) e.preventDefault();
       if (e.repeat) return;
       this.use('keys'); this.down.add(e.code);
       if (KEYS[e.code]) this.press(KEYS[e.code]);

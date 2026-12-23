@@ -26,7 +26,7 @@ Repeating one move makes it weaker, and mixing moves raises your style. Dodging 
 | Look | Mouse or arrow keys | Right stick | Drag on the right |
 | Attack, grab, throw | Left click or J | X | Hit |
 | Special | Right click or K | Y | Slip / Drop / Stop |
-| Jump, fly up / down | Space / Ctrl or C | A / Left bumper | Jump / Down |
+| Jump, fly up / down | Space / C | A / Left bumper | Jump / Down |
 | Dodge | Shift | B | Dodge |
 | Merge | E | Right bumper | Merge |
 | Draft / choose blueprint | F / 1 to 6, Q, R or wheel | Right / left trigger | Draft / tap one |

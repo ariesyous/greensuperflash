@@ -26,7 +26,7 @@ const KEY_ROWS = `
 <tr><td>Move</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Left stick</td></tr>
 <tr><td>Attack, grab, throw</td><td>Left click or <kbd>J</kbd></td><td>X</td></tr>
 <tr><td>Special move</td><td>Right click or <kbd>K</kbd></td><td>Y</td></tr>
-<tr><td>Jump, fly up / fly down</td><td><kbd>Space</kbd> / <kbd>Ctrl</kbd> or <kbd>C</kbd></td><td>A / Left bumper</td></tr>
+<tr><td>Jump, fly up / fly down</td><td><kbd>Space</kbd> / <kbd>C</kbd></td><td>A / Left bumper</td></tr>
 <tr><td>Dodge. At the last moment it slows time</td><td><kbd>Shift</kbd></td><td>B</td></tr>
 <tr><td>Look around</td><td>Mouse or arrow keys</td><td>Right stick</td></tr>
 <tr><td>Merge when the meter is full</td><td><kbd>E</kbd></td><td>Right bumper</td></tr>

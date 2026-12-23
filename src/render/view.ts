@@ -171,8 +171,11 @@ export class View {
     q2.aimAt(cam);
     this.sky.position.set(q2.x, q2.y, q2.z);
     const h = w.players[0], eye = q2.project(h.x, h.y + 1.3, h.z, this.aspect), H = this.engine.getRenderHeight();
-    this.mats.solid.setVector4('peek', new Vector4(eye.x * this.engine.getRenderWidth(), (1 - eye.y) * H, eye.depth - (h.hero === 'quickstep' ? 1.3 : 1.9), H * 0.27));
-    if (q2.gap < 1.6) this.actors.get(w.players[0].id)?.rig.root.setEnabled(false); // squeezed against a wall
+    const peek = new Vector4(eye.x * this.engine.getRenderWidth(), (1 - eye.y) * H, eye.depth - (h.hero === 'quickstep' ? 1.3 : 1.9), H * 0.27);
+    for (const m of [this.mats.solid, this.mats.city]) m.setVector4('peek', peek).setFloat('feet', h.y + 0.35);
+    const me = this.actors.get(h.id), tight = q2.gap < 1.6; // squeezed against a wall
+    if (tight) me?.rig.root.setEnabled(false);
+    me?.shadow.setEnabled(!tight);
     this.scene.render();
   }
 

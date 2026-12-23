@@ -67,7 +67,7 @@ export function buildCityView(scene: Scene, m: Materials): CityView {
   // Everything is baked into 48 m tiles, so whatever is behind you or lost in haze costs nothing.
   const tiles = new Map<string, Geo>();
   const at = (x: number, z: number) => { const k = `${Math.floor(x / 48)},${Math.floor(z / 48)}`; let g = tiles.get(k); if (!g) tiles.set(k, (g = new Geo(0.06))); return g; };
-  const finish = (mesh: Mesh) => { mesh.material = m.solid; mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; return mesh; };
+  const finish = (mesh: Mesh) => { mesh.material = m.city; mesh.freezeWorldMatrix(); mesh.doNotSyncBoundingInfo = true; return mesh; };
 
   // Ground.
   const land = new Geo(0), tone = { city: 0x5b6072, plank: 0xc99d6c, sand: 0xf1dba6, grass: 0x86b562, rock: 0x9a9488 }, low = { city: 0, plank: -0.01, sand: -0.05, grass: -0.04, rock: -0.06 };
@@ -124,7 +124,7 @@ export function buildCityView(scene: Scene, m: Materials): CityView {
     w.ball(0, s * 11, c * 11, 1, 1, 1, [0xf6bf26, 0x4fb8c4, 0xe85d75, 0x9b7fd1][i % 4], { n: 6 });
   }
   const wheel = w.cyl(0, 0, 0, 1.2, 1.2, 1.6, 8, 0xf6bf26, { rz: Math.PI / 2 }).build('wheel', scene);
-  wheel.material = m.solid; wheel.position.set(160, 14, 64);
+  wheel.material = m.city; wheel.position.set(160, 14, 64);
 
   let trail: Mesh | null = null, shown = -1;
   const chalk = flat(scene, 0.62, 0.36, 1, 0.95);
