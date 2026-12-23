@@ -76,7 +76,7 @@ export class Geo {
   }
 
   ball(x: number, y: number, z: number, rx: number, ry: number, rz: number, color: number, o: PartOpts & { n?: number } = {}) {
-    const n = o.n ?? 8, m = Math.max(3, n / 2), vs: V[] = [[0, ry, 0], [0, -ry, 0]], faces: number[][] = [];
+    const n = o.n ?? 8, m = Math.max(3, Math.floor(n / 2)), vs: V[] = [[0, ry, 0], [0, -ry, 0]], faces: number[][] = [];
     for (let j = 1; j < m; j++) for (let i = 0; i < n; i++) {
       const p = (j / m) * Math.PI, a = (i / n) * Math.PI * 2;
       vs.push([Math.sin(p) * Math.sin(a) * rx, Math.cos(p) * ry, Math.sin(p) * Math.cos(a) * rz]);

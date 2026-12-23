@@ -13,7 +13,7 @@ const G = (ink = 0.05) => new Geo(ink);
 const TEAL = 0x1f9e9a, ORANGE = 0xf47b35, CREAM = 0xf7ecd2, COAL = 0x3a3d47, YELLOW = 0xf6bf26, STEEL = 0x8c98a8, SKIN = 0xd99a6c;
 
 /** Our own cast, assembled from simple shapes. Every model faces +z with its feet at y = 0. */
-const MODELS: Record<string, () => Record<string, Part>> = {
+export const MODELS: Record<string, () => Record<string, Part>> = {
   // Bike courier: round helmet, wide visor, messenger bag, trailing scarf.
   quickstep: () => ({
     torso: { geo: G().box(0, 1.22, 0, 0.62, 0.72, 0.4, TEAL, { taper: 1.12 }).box(0, 0.84, 0, 0.6, 0.18, 0.42, ORANGE).box(0, 1.24, 0.03, 0.14, 0.95, 0.45, CREAM, { rz: 0.72 }).box(-0.28, 1.0, -0.36, 0.7, 0.52, 0.3, ORANGE).box(-0.28, 1.16, -0.4, 0.74, 0.2, 0.32, CREAM) },
