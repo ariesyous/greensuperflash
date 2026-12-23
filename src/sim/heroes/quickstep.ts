@@ -1,6 +1,7 @@
 import { T } from '../../config/tuning';
-import { aimAt, emit, hurtEnemy, strike } from '../combat';
+import { aimAt, emit, hurtEnemy, strike, targets } from '../combat';
 import { Btn, type InputFrame, type Player, type World } from '../types';
+import { lv } from '../upgrades';
 import { drive, speedOf } from './shared';
 
 const Q = T.quickstep;
@@ -9,13 +10,18 @@ export function stepQuickstep(w: World, p: Player, i: InputFrame, pressed: numbe
   if (p.atkT > 0) {
     p.atkT -= dt;
     const d = { x: Math.sin(p.facing), z: Math.cos(p.facing) };
-    strike(w, p, p.x, p.y, p.z, 1.7, Q.dashDmg + Q.dashSpeedDmg * (p.keepSpeed / Q.max), Q.dashKb + p.keepSpeed * 0.25, d, p.hits);
+    const air = p.move === 'air' ? 1.25 + lv(w, 'express') * 0.35 : 1, dmg = (Q.dashDmg + Q.dashSpeedDmg * (p.keepSpeed / Q.max)) * air;
+    if (strike(w, p, p.x, p.y, p.z, 1.9, dmg, Q.dashKb + p.keepSpeed * 0.25, d, p.hits, 2.2, p.move)) {
+      if (lv(w, 'parcel')) p.atkCd = Math.min(p.atkCd, 0.12 - lv(w, 'parcel') * 0.03);
+      relay(w, p, dmg * 0.7);
+    }
     if (p.atkT <= 0) {
       // Keep the speed you came in with: chaining strikes should feel like flowing, not stopping.
       const s = Math.max(9, p.keepSpeed);
       p.vx = d.x * s; p.vz = d.z * s; p.vy = Math.min(p.vy, 4);
     }
-  } else if (p.wall) {
+  } else if (p.dodgeT > 0) p.vy -= T.gravity * dt;
+  else if (p.wall) {
     p.wallSpeed -= Q.wallDrain * dt;
     p.vy = p.wallSpeed * 0.8;
     if (pressed & Btn.Jump) {
@@ -33,36 +39,64 @@ export function stepQuickstep(w: World, p: Player, i: InputFrame, pressed: numbe
     }
   }
 
+  // Flat out, the ground catches fire behind you.
+  if (lv(w, 'heels') && p.ground && speedOf(p) > 27 && w.tick % 5 === 0) w.zones.push({ x: p.x, y: p.y, z: p.z, r: 1.7, t: 0, life: 1.6, dmg: 4 + lv(w, 'heels') * 4 });
+
   if (pressed & Btn.Attack && p.atkCd <= 0 && p.atkT <= 0) {
-    const a = aimAt(w, p, 9);
+    const a = aimAt(w, p, p.ground ? 11 : 15);
+    if (!a.t || a.d > 5) if (kick(w, p, a)) return;
+    const climb = a.t ? a.t.y - 1 - p.y : 0;
+    p.move = !p.ground || climb > 3 ? 'air' : p.focus > 0 ? 'counter' : 'dash';
     p.keepSpeed = Math.min(Q.max, speedOf(p));
     p.facing = Math.atan2(a.x, a.z);
-    p.atkT = a.t ? Math.max(0.07, Math.min(Q.dashTime, (a.d + 1) / Q.dashSpeed)) : Q.dashTime;
+    p.atkT = a.t ? Math.max(0.07 + Math.abs(climb) * 0.022, Math.min(0.32, (a.d + 1) / Q.dashSpeed)) : Q.dashTime;
     p.atkCd = Q.dashCd; p.hits = []; p.wall = false;
     p.vx = a.x * Q.dashSpeed; p.vz = a.z * Q.dashSpeed;
-    p.vy = a.t ? Math.max(-22, Math.min(22, (a.t.y - 1 - p.y) / p.atkT)) : 0;
+    p.vy = a.t ? Math.max(-44, Math.min(44, climb / p.atkT)) : 0;
     emit(w, 'dash', p.x, p.y + 1, p.z, p.facing);
   }
 
   if (pressed & Btn.Special && p.spCd <= 0) {
-    p.spT = Q.slipTime; p.spCd = Q.slipCd;
+    p.spT = Q.slipTime + lv(w, 'tailwind') * 0.5; p.spCd = Q.slipCd - lv(w, 'tailwind') * 1.5;
     emit(w, 'slip', p.x, p.y + 1, p.z);
   }
   if (p.spT > 0) slipstream(w, p, dt);
+}
+
+/** Boot a small object at whatever is ahead. */
+function kick(w: World, p: Player, a: { x: number; z: number }): boolean {
+  const o = w.props.find((q) => q.state === 'rest' && q.kind !== 'car' && Math.hypot(q.x - p.x, q.z - p.z) < 3 && Math.abs(q.y - p.y) < 1.5);
+  if (!o || !w.enemies.some((e) => e.state !== 'down' && Math.hypot(e.x - p.x, e.z - p.z) < 26)) return false;
+  o.state = 'flying'; o.by = p.id; o.vx = a.x * 38; o.vz = a.z * 38; o.vy = 5; o.x = p.x + a.x * 1.4; o.z = p.z + a.z * 1.4;
+  p.atkCd = Q.dashCd; p.facing = Math.atan2(a.x, a.z);
+  emit(w, 'throw', p.x, p.y + 1, p.z);
+  return true;
+}
+
+/** Multi-Drop Route: the blow carries on to whoever is standing nearest. */
+function relay(w: World, p: Player, dmg: number) {
+  for (let n = 0; n < lv(w, 'route'); n++) {
+    const t = targets(w).filter((q) => !p.hits.includes(q.id) && Math.hypot(q.x - p.x, q.z - p.z) < 10 && Math.abs(q.y - p.y) < 5).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    if (!t) return;
+    p.hits.push(t.id);
+    t.apply(dmg, 0, 0, 0, p, 'env');
+    emit(w, 'hit', t.x, t.y, t.z, dmg);
+  }
 }
 
 /** Drag nearby enemies and loose objects behind the runner, then fling them when it ends. */
 function slipstream(w: World, p: Player, dt: number) {
   p.spT -= dt;
   const s = speedOf(p), ux = s > 1 ? p.vx / s : Math.sin(p.facing), uz = s > 1 ? p.vz / s : Math.cos(p.facing);
-  const tx = p.x - ux * 2.6, tz = p.z - uz * 2.6;
+  const tx = p.x - ux * 2.6, tz = p.z - uz * 2.6, reach = Q.slipRadius + lv(w, 'tailwind') * 2;
+  let caught = false;
   const end = p.spT <= 0;
   for (const e of w.enemies) {
-    if (e.state === 'down' || e.state === 'held' || e.kind === 'bruiser') continue;
+    if (e.state === 'down' || e.state === 'held' || e.kind === 'bruiser' || e.kind === 'lieutenant' || e.kind === 'charger') continue;
     const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
-    if (d > Q.slipRadius || Math.abs(e.y - p.y) > 4) continue;
+    if (d > reach || Math.abs(e.y - p.y) > 6) continue;
     if (end) {
-      hurtEnemy(w, e, Q.slipDmg + s * 0.4, ux, uz, Q.slipFling);
+      hurtEnemy(w, e, Q.slipDmg + s * 0.4, ux, uz, Q.slipFling, 'slip'); caught = true;
       emit(w, 'hit', e.x, e.y + 1, e.z, 20);
     } else {
       e.state = 'stun'; e.t = 0; e.mad = true;
@@ -70,7 +104,7 @@ function slipstream(w: World, p: Player, dt: number) {
     }
   }
   for (const o of w.props) {
-    if (o.kind === 'car' || o.state === 'held') continue;
+    if (o.kind === 'car' || (o.state !== 'rest' && o.state !== 'flying')) continue;
     const dx = tx - o.x, dz = tz - o.z, d = Math.hypot(dx, dz);
     if (d > Q.slipRadius || Math.abs(o.y - p.y) > 4) continue;
     o.state = 'flying'; o.by = p.id;
@@ -78,5 +112,6 @@ function slipstream(w: World, p: Player, dt: number) {
     else { o.vx = p.vx + dx * 6; o.vz = p.vz + dz * 6; o.vy = Math.max(o.vy, 2.5); }
   }
   for (const c of w.crimes) if (c.kind === 'van' && c.after <= 0 && Math.hypot(c.x - p.x, c.z - p.z) < Q.slipRadius) c.speed *= 1 - 1.4 * dt;
+  if (caught) { w.moves.push('slip'); if (w.moves.length > 6) w.moves.shift(); w.style = Math.min(100, w.style + 8); }
   if (end) emit(w, 'shock', p.x, p.y + 0.3, p.z, 5);
 }

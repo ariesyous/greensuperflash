@@ -48,6 +48,39 @@ const MODELS: Record<string, () => Record<string, Part>> = {
   attendant: () => levy(1),
   booter: () => { const p = levy(1); p.armR.geo.cyl(0, -0.72, 0.2, 0.36, 0.36, 0.16, 8, YELLOW, { rx: 1.57 }); return p; },
   bruiser: () => levy(1.55),
+  // Carries a chunk of striped car-park barrier as a shield.
+  barrier: () => { const p = levy(1.1), g = p.armL.geo; for (let k = 0; k < 5; k++) g.box(0.42, -0.75 + k * 0.36, 0.62, 1.5, 0.36, 0.14, k % 2 ? 0xf6f1e4 : 0xd3423a, { ink: 0.04 }); g.box(0.42, 0, 0.72, 0.5, 0.3, 0.1, YELLOW); return p; },
+  // Runs head down with a traffic bollard for a helmet.
+  charger: () => { const p = levy(1.25); p.head.geo.cyl(0, 0.62, 0.05, 0.42, 0.3, 0.8, 8, ORANGE).cyl(0, 0.66, 0.05, 0.4, 0.36, 0.22, 8, CREAM, { ink: 0 }); p.torso.geo.box(0, 1.6, 0.05, 1.15, 0.4, 0.75, STEEL); return p; },
+  // Paperwork that protects: a lanky clerk with a glowing receipt roll.
+  clerk: () => { const p = levy(0.95); p.torso.geo.box(0, 1.1, 0.02, 0.66, 0.8, 0.44, 0x4a7a5c); p.armR.geo.cyl(0, -0.62, 0.32, 0.26, 0.26, 0.5, 8, CREAM, { rz: Math.PI / 2 }).box(0, -0.95, 0.5, 0.4, 0.7, 0.05, 0x8dffb0, { glow: true, ink: 0.03 }); return p; },
+  drone: () => ({
+    torso: { geo: G().box(0, 0.6, 0, 0.9, 0.5, 0.9, 0xa23b3b, { taper: 0.8 }).ball(0, 0.35, 0.3, 0.26, 0.26, 0.26, 0xffd34d, { n: 6, glow: true }).box(0, 0.15, 0, 0.5, 0.3, 0.5, YELLOW).box(0, 0.7, 0, 2, 0.12, 0.16, COAL).box(0, 0.7, 0, 0.16, 0.12, 2, COAL) },
+    armL: { geo: G(0.03).box(0, 0, 0, 1, 0.05, 0.16, CREAM), at: [-1, 0.82, 0] }, armR: { geo: G(0.03).box(0, 0, 0, 1, 0.05, 0.16, CREAM), at: [1, 0.82, 0] },
+    legL: { geo: G(0.03).box(0, 0, 0, 1, 0.05, 0.16, CREAM), at: [0, 0.82, 1] }, legR: { geo: G(0.03).box(0, 0, 0, 1, 0.05, 0.16, CREAM), at: [0, 0.82, -1] },
+    head: { geo: G(0.03).cyl(0, 0.16, 0, 0.06, 0.06, 0.4, 4, COAL), at: [0, 0.8, 0] },
+  }),
+  lt0: () => bigFine(), lt1: () => lateFee(),
+  blimp: () => ({
+    torso: { geo: G(0.12).ball(0, 1, 0, 2.6, 2.4, 6.6, 0xa23b3b, { n: 10 }).cyl(0, 1, 0.8, 2.72, 2.72, 1.1, 10, CREAM, { rx: Math.PI / 2 }).box(0, -2, 0.6, 1.8, 1.2, 3.4, COAL).box(0, -1.9, 1.2, 1.9, 0.5, 1.8, 0xffe39a, { glow: true, ink: 0 }).box(0, 1, -6, 0.3, 4.4, 2.2, YELLOW).box(0, 1, -6, 4.4, 0.3, 2.2, YELLOW) },
+    prop: { geo: G(0.05).box(0, 0, 0, 2.2, 0.3, 0.1, CREAM), at: [0, -2, -1.4] },
+  }),
+  // A parking meter wired to a time lock.
+  meter: () => ({ torso: { geo: G(0.07).cyl(0, 0.9, 0, 0.16, 0.2, 1.8, 6, COAL).box(0, 2.2, 0, 1, 1.2, 0.7, 0xa23b3b, { taper: 0.9 }).cyl(0, 2.9, 0, 0.5, 0.35, 0.4, 8, YELLOW).box(0, 2.3, 0.36, 0.7, 0.5, 0.06, 0xff7a5a, { glow: true, ink: 0 }).box(0, 0.3, 0, 1.5, 0.5, 0.4, YELLOW, { rz: 0.2 }) } }),
+  meterOff: () => ({ torso: { geo: G(0.07).cyl(0, 0.5, 0, 0.16, 0.2, 1, 6, COAL).box(0.5, 0.4, 0, 1, 0.8, 0.7, 0x6b7080, { rz: 0.7 }) } }),
+  snack: () => ({ torso: { geo: G().cyl(0, 0.75, 0, 0.42, 0.34, 1.1, 8, 0xe85d75).cyl(0, 0.75, 0, 0.44, 0.4, 0.4, 8, CREAM, { ink: 0 }).cyl(0, 1.35, 0, 0.46, 0.46, 0.14, 8, CREAM).cyl(0.12, 1.7, 0, 0.05, 0.05, 0.7, 5, ORANGE, { rz: -0.2 }) } }),
+  hoop: () => hoop(0xffd34d), hoopNext: () => hoop(0x4fd0c8),
+  booth: () => ({
+    torso: { geo: G(0.08).box(0, 1.5, 0, 2.4, 3, 2.4, 0xa23b3b).box(0, 2, 0, 2.5, 1.1, 2.5, 0x35506b, { ink: 0 }).box(0, 3.2, 0, 3.1, 0.4, 3.1, CREAM).box(0, 3.8, 0, 1.6, 0.8, 0.4, YELLOW).box(0, 3.8, 0.22, 1.1, 0.4, 0.06, 0xff7a5a, { glow: true, ink: 0 }) },
+    arm: { geo: pole(), at: [1.4, 1.2, 0] },
+  }),
+  // The snack-and-upgrades cart.
+  cart: () => ({ torso: { geo: wheels(G(0.07).box(0, 1.2, 0, 2.6, 1.3, 1.5, TEAL).box(0, 1.9, 0, 2.8, 0.14, 1.8, CREAM).box(-1.2, 2.7, 0, 0.1, 1.8, 0.1, COAL).box(1.2, 2.7, 0, 0.1, 1.8, 0.1, COAL), 1, 0.6).cyl(0, 3.9, 0, 2, 0.1, 0.9, 8, ORANGE).box(0, 1.2, 0.78, 1.4, 0.7, 0.06, 0xffe39a, { glow: true, ink: 0.03 }).cyl(-0.7, 2.2, 0, 0.2, 0.16, 0.5, 6, 0xe85d75).cyl(0, 2.2, 0, 0.2, 0.16, 0.5, 6, YELLOW).cyl(0.7, 2.2, 0, 0.2, 0.16, 0.5, 6, 0x6fa86a) } }),
+  bang: () => ({ torso: { geo: G(0.08).box(0, 0.62, 0, 0.26, 0.8, 0.26, 0xffd34d, { glow: true, taper: 1.6 }).box(0, 0, 0, 0.28, 0.28, 0.28, 0xffd34d, { glow: true }) } }),
+  ward: () => { const g = G(0.03); for (let i = 0; i < 6; i++) g.box(Math.sin(i * 1.047) * 1.1, 0.12, Math.cos(i * 1.047) * 1.1, 0.7, 0.1, 0.18, 0x8dffb0, { ry: i * 1.047, glow: true }); return { torso: { geo: g } }; },
+  star: () => ({ torso: { geo: G(0.05).cyl(0, 0.3, 0, 0.3, 0, 0.45, 4, YELLOW, { glow: true }).cyl(0, -0.15, 0, 0, 0.3, 0.45, 4, YELLOW, { glow: true }) } }),
+  plane: () => ({ torso: { geo: G(0.03).wedge(0, 0, 0, 0.9, 0.12, 1, 0xc9a4ff, { ry: Math.PI, glow: true }).box(0, -0.1, 0, 0.08, 0.26, 0.9, 0x8a5cf0, { glow: true }) } }),
+  wave: () => ({ torso: { geo: G(0.05).box(0, 0, 0, 3.2, 1.8, 0.2, 0xffe9a8, { glow: true }).box(0, 0, -0.5, 2.4, 1.3, 0.2, YELLOW, { glow: true }) } }),
   civ0: () => citizen(0x5b8bd0, 0x3b3f55), civ1: () => citizen(0xe59a86, 0x4a5a48), civ2: () => citizen(0x9cc6a5, 0x6b4a34),
   car: () => ({ torso: { geo: car(0xd95d39) } }), car1: () => ({ torso: { geo: car(0x4c8fb0) } }), car2: () => ({ torso: { geo: car(0xf0e3c0) } }), car3: () => ({ torso: { geo: car(0x6fa86a) } }), car4: () => ({ torso: { geo: car(0xe3a72f) } }),
   crate: () => ({ torso: { geo: G().box(0, 0.7, 0, 1.4, 1.4, 1.4, 0xc08a52).box(0, 0.7, 0, 1.46, 0.2, 1.46, 0x8a5d36, { ink: 0 }).box(0, 1.32, 0, 1.46, 0.16, 1.46, 0x8a5d36, { ink: 0 }).box(0, 0.08, 0, 1.46, 0.16, 1.46, 0x8a5d36, { ink: 0 }) } }),
@@ -73,6 +106,34 @@ function levy(s: number): Record<string, Part> {
     head: { geo: G().box(0, 0.22 * s, 0, 0.42, 0.44, 0.42, SKIN).box(0, 0.24 * s, 0.2, 0.44, 0.12, 0.1, 0x2a2a33).box(0, 0.24 * s + 0.24, 0, 0.56, 0.2, 0.54, cap, { taper: 1.15 }).box(0, 0.24 * s + 0.16, 0.34, 0.48, 0.06, 0.26, 0x2a2a33), at: [0, 1.56 * s, 0] },
     armL: { geo: arm(), at: [-0.43 * s, 1.46 * s, 0] }, armR: { geo: armR, at: [0.43 * s, 1.46 * s, 0] },
     legL: { geo: leg(), at: [-0.17 * s, 0.76 * s, 0] }, legR: { geo: leg(), at: [0.17 * s, 0.76 * s, 0] },
+  };
+}
+
+function hoop(c: number): Record<string, Part> {
+  const g = G(0.07);
+  for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.2832; g.box(Math.sin(a) * 3.2, Math.cos(a) * 3.2, 0, 1.75, 0.34, 0.34, c, { rz: -a, glow: true }); }
+  return { torso: { geo: g } };
+}
+function pole(): Geo { const g = G(0.05); for (let k = 0; k < 5; k++) g.box(0.6 + k * 1.1, 0, 0, 1.1, 0.26, 0.2, k % 2 ? 0xf6f1e4 : 0xd3423a); return g; }
+
+/** Lieutenant one: a wall of a man with safe-door fists. */
+function bigFine(): Record<string, Part> {
+  const fist = () => G(0.08).box(0, -0.5, 0, 0.6, 1.1, 0.64, 0xa23b3b).box(0, -1.5, 0.1, 1.3, 1.3, 1.3, STEEL).cyl(0, -1.5, 0.78, 0.42, 0.42, 0.14, 8, YELLOW, { rx: Math.PI / 2 });
+  const leg = () => G(0.07).box(0, -0.5, 0, 0.62, 1, 0.68, 0x35313d).box(0, -1.08, 0.12, 0.7, 0.3, 1, 0x20202a);
+  return {
+    torso: { geo: G(0.08).box(0, 2.4, 0, 1.9, 1.9, 1.3, 0xa23b3b, { taper: 1.3 }).box(0, 1.4, 0, 1.9, 0.3, 1.34, YELLOW).box(0, 2.6, 0.7, 0.5, 1.4, 0.2, CREAM).box(0, 2.5, 0.82, 0.22, 1, 0.08, 0x20202a) },
+    head: { geo: G(0.07).box(0, 0.3, 0, 0.8, 0.75, 0.78, SKIN).box(0, 0.05, 0.4, 0.7, 0.3, 0.16, 0x6b4a34).box(0, 0.82, 0, 1.1, 0.34, 1, 0x20202a).box(0, 0.68, 0.6, 0.9, 0.1, 0.5, YELLOW), at: [0, 3.4, 0.1] },
+    armL: { geo: fist(), at: [-1.55, 3.2, 0] }, armR: { geo: fist(), at: [1.55, 3.2, 0] }, legL: { geo: leg(), at: [-0.5, 1.24, 0] }, legR: { geo: leg(), at: [0.5, 1.24, 0] },
+  };
+}
+/** Lieutenant two: long coat, clock-face hat, and sleeves full of wheel clamps. */
+function lateFee(): Record<string, Part> {
+  const arm = () => G(0.06).box(0, -0.5, 0, 0.3, 1.1, 0.34, 0x4a3a6a).box(0, -1.05, 0, 0.42, 0.3, 0.46, YELLOW).box(0, -1.3, 0.1, 0.5, 0.12, 0.5, STEEL);
+  const leg = () => G(0.05).box(0, -0.6, 0, 0.28, 1.2, 0.32, 0x20202a).box(0, -1.2, 0.1, 0.3, 0.16, 0.6, YELLOW);
+  return {
+    torso: { geo: G(0.07).box(0, 2.1, 0, 0.9, 1.2, 0.6, 0x4a3a6a, { taper: 1.25 }).box(0, 1.25, -0.06, 1.3, 0.8, 0.9, 0x4a3a6a, { taper: 0.62 }).box(0, 1.6, 0.02, 0.96, 0.18, 0.66, YELLOW).box(0, 2.75, -0.1, 1, 0.4, 0.6, 0xa23b3b, { taper: 1.3 }) },
+    head: { geo: G(0.06).box(0, 0.26, 0, 0.5, 0.56, 0.5, 0xa9744f).box(0, 0.32, 0.25, 0.52, 0.14, 0.08, 0x20202a).cyl(0, 0.62, 0, 0.75, 0.75, 0.12, 10, 0x20202a).cyl(0, 0.92, 0, 0.42, 0.5, 0.55, 10, 0x4a3a6a).cyl(0, 0.92, 0.46, 0.3, 0.3, 0.08, 8, CREAM, { rx: Math.PI / 2, glow: true }), at: [0, 2.85, 0] },
+    armL: { geo: arm(), at: [-0.68, 2.6, 0] }, armR: { geo: arm(), at: [0.68, 2.6, 0] }, legL: { geo: leg(), at: [-0.24, 1.28, 0] }, legR: { geo: leg(), at: [0.24, 1.28, 0] },
   };
 }
 

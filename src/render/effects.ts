@@ -6,7 +6,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
 
-const COLORS = { dust: 0xf3ead6, spark: 0xff9a3d, teal: 0x4fd0c8, violet: 0x9a6bff, coin: 0xffd34d, grit: 0x6b7080, water: 0xd6f5f2, hot: 0xff4f7a } as const;
+const COLORS = { dust: 0xf3ead6, spark: 0xff9a3d, teal: 0x4fd0c8, violet: 0x9a6bff, coin: 0xffd34d, grit: 0x6b7080, water: 0xd6f5f2, hot: 0xff4f7a, green: 0x8dffb0 } as const;
 export type Tint = keyof typeof COLORS;
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; size: number; len: number; g: number; yaw: number; spin: number }
 
@@ -22,13 +22,15 @@ class Pool {
     this.mesh.thinInstanceCount = 0; this.mesh.setEnabled(false);
   }
   add(b: Bit) { if (this.bits.length >= this.max) this.bits.shift(); this.bits.push(b); }
-  update(dt: number) {
+  update(dt: number, eye: { x: number; y: number; z: number }) {
     let n = 0;
     this.bits = this.bits.filter((b) => (b.t += dt) < b.life);
     for (const b of this.bits) {
       b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.yaw += b.spin * dt;
       if (b.y < 0.1 && b.g > 0) { b.y = 0.1; b.vy *= -0.4; b.vx *= 0.7; b.vz *= 0.7; }
-      const k = 1 - b.t / b.life, s = b.size * (b.len > 1 ? k : Math.min(1, k * 1.8)), c = Math.cos(b.yaw), q = Math.sin(b.yaw), d = this.data, o = n * 16;
+      const near = Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z);
+      if (near < 2) continue; // nothing should smack into the lens
+      const k = 1 - b.t / b.life, s = 0.62 * Math.min(1, near / 7) * b.size * (b.len > 1 ? k : Math.min(1, k * 1.8)), c = Math.cos(b.yaw), q = Math.sin(b.yaw), d = this.data, o = n * 16;
       d[o] = c * s; d[o + 1] = 0; d[o + 2] = -q * s; d[o + 3] = 0;
       d[o + 4] = 0; d[o + 5] = s; d[o + 6] = 0; d[o + 7] = 0;
       d[o + 8] = q * s * b.len; d[o + 9] = 0; d[o + 10] = c * s * b.len; d[o + 11] = 0;
@@ -85,8 +87,8 @@ export class Effects {
     this.front.setEnabled(r > 0);
     if (r > 0) { this.front.position.set(x, 0.2, z); this.front.scaling.set(r + 1, 1, r + 1); }
   }
-  update(dt: number) {
-    for (const k in this.pools) this.pools[k as Tint].update(dt);
+  update(dt: number, eye: { x: number; y: number; z: number }) {
+    for (const k in this.pools) this.pools[k as Tint].update(dt, eye);
     for (const s of this.rings) {
       s.t += dt;
       const k = s.t / s.life;
@@ -94,7 +96,7 @@ export class Effects {
       if (k >= 1) continue;
       const q = s.r * (1 - (1 - k) * (1 - k));
       s.mesh.scaling.set(q, 1, q);
-      s.mat.setColor4('tint', new Color4(s.c[0], s.c[1], s.c[2], (1 - k) * 0.85));
+      s.mat.setColor4('paint', new Color4(s.c[0], s.c[1], s.c[2], (1 - k) * 0.85));
     }
   }
 }

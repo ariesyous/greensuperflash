@@ -1,6 +1,7 @@
 import { T } from '../../config/tuning';
 import { emit } from '../combat';
 import type { Player, World } from '../types';
+import { lv } from '../upgrades';
 import { dropHeld } from './tonnage';
 
 function fuse(w: World, driver: Player, rider: Player | null) {
@@ -9,7 +10,7 @@ function fuse(w: World, driver: Player, rider: Player | null) {
     dropHeld(w, p);
     p.atkT = 0; p.spT = 0; p.spCd = 0; p.slam = 0; p.flying = false; p.wall = false; p.mergeT = 0;
   }
-  driver.hero = 'freight'; driver.fuseT = T.freight.time; driver.hp = T.playerHp; driver.invuln = 0.8;
+  driver.hero = 'freight'; driver.fuseT = T.freight.time + lv(w, 'carriage') * 5; driver.hp = T.playerHp; driver.invuln = 0.8;
   if (rider) rider.rider = driver.id;
   w.meter = 0;
   emit(w, 'merge', driver.x, driver.y + 1.5, driver.z);

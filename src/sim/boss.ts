@@ -8,10 +8,12 @@ import type { Boss, World } from './types';
 const B = T.boss;
 
 export function startBoss(w: World) {
-  w.phase = 'boss'; w.crimes = []; w.civs = [];
+  w.phase = 'boss'; w.crimes = []; w.civs = []; w.trial = null;
+  w.enemies = w.enemies.filter((e) => e.state === 'down');
+  const ups = Object.values(w.up).reduce((a, b) => a + b, 0), k = (1 + ups * 0.05) * (1 + w.heat * 0.3), tank = B.tankHp * k;
   w.boss = {
-    id: w.nextId++, x: PLAZA.x, z: PLAZA.z, px: PLAZA.x, pz: PLAZA.z, angle: Math.PI, tanks: [B.tankHp, B.tankHp, B.tankHp],
-    core: B.coreHp, hurt: 0, state: 'intro', t: 0, next: 0, arm: 0, ring: -1, ringHit: [], coins: [],
+    id: w.nextId++, x: PLAZA.x, z: PLAZA.z, px: PLAZA.x, pz: PLAZA.z, angle: Math.PI, tanks: [tank, tank, tank], tankMax: tank, coreMax: B.coreHp * k,
+    core: B.coreHp * k, hurt: 0, state: 'intro', t: 0, next: 0, arm: 0, ring: -1, ringHit: [], coins: [],
   };
   emit(w, 'bossStart', PLAZA.x, 6, PLAZA.z);
 }
@@ -65,7 +67,7 @@ export function stepBoss(w: World, dt: number) {
     const d = Math.hypot(p.x - b.x, p.z - b.z);
     if (d < nd) { nd = d; near = p; }
   }
-  if (near && nd < B.r + 0.7 && near.y < 7 && near.hero !== 'freight') { // solid body
+  if (near && nd < B.r + 0.7 && near.y < 9 && near.hero !== 'freight') { // solid body
     const ux = (near.x - b.x) / (nd + 0.01), uz = (near.z - b.z) / (nd + 0.01);
     near.x = b.x + ux * (B.r + 0.7); near.z = b.z + uz * (B.r + 0.7);
   }
@@ -99,7 +101,8 @@ export function stepBoss(w: World, dt: number) {
     }
     case 'sweepWarn': if (b.t > B.sweepWarn) go(b, 'sweep'); break;
     case 'sweep': {
-      const sp = (Math.PI * 2) / B.sweepTime;
+      // Once cornered it sweeps back the other way as well.
+      const wild = open && b.core < b.coreMax * 0.5, sp = ((Math.PI * 2) / B.sweepTime) * (wild && b.t > B.sweepTime ? -1.25 : 1);
       b.arm += sp * dt;
       for (const p of w.players) {
         const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz);
@@ -109,7 +112,7 @@ export function stepBoss(w: World, dt: number) {
           if (dx * s + dz * c > 0 && Math.abs(dx * c - dz * s) < 1.1) hurtPlayer(w, p, B.sweepDmg, c, -s, 26);
         }
       }
-      if (b.t > B.sweepTime) go(b, 'walk');
+      if (b.t > B.sweepTime * (wild ? 2 : 1)) go(b, 'walk');
       break;
     }
     case 'coins': if (b.t > 1.6) go(b, 'walk'); break;
@@ -120,7 +123,7 @@ export function stepBoss(w: World, dt: number) {
     case 'stagger':
       if (b.t > 2.4) {
         go(b, 'walk');
-        for (let n = 0; n < 5; n++) { const a = n * 1.26; spawnEnemy(w, n === 0 ? 'bruiser' : n === 1 ? 'booter' : 'attendant', PLAZA.x + Math.sin(a) * 15, PLAZA.z + Math.cos(a) * 15, -2); }
+        for (let n = 0; n < 5; n++) { const a = n * 1.26; spawnEnemy(w, n === 0 ? 'charger' : n === 1 ? 'barrier' : n === 2 ? 'drone' : 'attendant', PLAZA.x + Math.sin(a) * 15, PLAZA.z + Math.cos(a) * 15, -2); }
       }
       break;
   }

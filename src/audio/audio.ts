@@ -75,6 +75,20 @@ export class Sound {
         case 'bossDead': this.tone('sine', 110, 24, 1.6, 0.9); this.hiss(2400, 60, 1.6, 0.7); break;
         case 'slip': this.hiss(300, 2600, 0.7, 0.35); break;
         case 'shoot': this.tone('triangle', 900 * v, 260, 0.1, 0.14); break;
+        case 'dodge': this.hiss(900, 2600, 0.13, 0.22); break;
+        case 'perfect': this.tone('sine', 1400, 180, 0.7, 0.3); this.hiss(5000, 300, 0.6, 0.25); break;
+        case 'block': this.tone('square', 640 * v, 420, 0.07, 0.14); this.hiss(3200, 2200, 0.05, 0.25); break;
+        case 'ward': this.tone('sine', 1100, 1300, 0.1, 0.1); break;
+        case 'token': this.tone('square', 1180 + (this.beat % 5) * 90, 1500, 0.07, 0.07); break;
+        case 'snack': this.tune([12, 16, 19], 0.06, 'triangle', 0.2); break;
+        case 'offer': this.tune([0, 7, 12], 0.07, 'triangle', 0.22); break;
+        case 'upgrade': this.tune([12, 19, 24, 31], 0.06, 'square', 0.12); break;
+        case 'call': this.tune([19, 24], 0.1, 'triangle', 0.16); break;
+        case 'gate': case 'lock': case 'rescue': this.tune([12 + (e.n % 6) * 2, 19 + (e.n % 6) * 2], 0.06, 'triangle', 0.22); break;
+        case 'trialStart': this.tune([12, 12, 19], 0.13, 'square', 0.13); break;
+        case 'trialWon': case 'outpost': this.tune([12, 16, 19, 24, 28], 0.07, 'triangle', 0.24); break;
+        case 'trialLost': this.tune([7, 3], 0.15, 'triangle', 0.18); break;
+        case 'spring': this.tone('sine', 180, 900, 0.25, 0.3); break;
         case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
       }
     }
@@ -84,7 +98,7 @@ export class Sound {
   groove(w: World | null) {
     if (!this.ctx || this.muted) return;
     const c = this.ctx, boss = w?.phase === 'boss', fused = w?.players.some((p) => p.hero === 'freight') ?? false;
-    const hot = fused ? 3 : boss ? 2 : w?.crimes.some((q) => q.after <= 0) ? 1 : 0, len = 60 / (boss || fused ? 138 : 112) / 2;
+    const hot = fused ? 3 : boss ? 2 : w?.crimes.some((q) => q.after <= 0 && !q.wait) ? (w.style > 40 ? 2 : 1) : 0, len = 60 / (boss || fused ? 138 : 112) / 2;
     if (this.next < c.currentTime - 0.5) this.next = c.currentTime + 0.05;
     while (this.next < c.currentTime + 0.12) {
       const b = this.beat++, s = b % 8, bar = Math.floor(b / 8) % 4, t = this.next, hz = (n: number) => 55 * 2 ** (n / 12);

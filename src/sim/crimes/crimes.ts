@@ -1,52 +1,103 @@
 import { T } from '../../config/tuning';
-import { FIGHT_SPOTS, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { canDrive, CITY, FIGHT_SPOTS, isOpen, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
 import { TRAM, toLocal, WALL } from '../collision';
-import { emit, score } from '../combat';
+import { dropTokens, emit, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { speedOf } from '../heroes/shared';
 import { nextRandom, pick, range } from '../rng';
-import type { Crime, CrimeKind, World } from '../types';
+import type { Crime, CrimeKind, EnemyKind, Reward, Twist, World } from '../types';
 
 const C = T.crimes;
 
-export function startCrime(w: World, kind: CrimeKind): Crime {
+const REWARDS: Reward[] = ['hero', 'glove', 'tokens', 'merge'];
+
+/** `wait` makes it a call on the map that only begins once a hero turns up. */
+export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
   const lead = w.players[0];
   const c: Crime = {
-    id: w.nextId++, kind, state: 'active', t: 0, after: 0, x: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
-    hp: 100, limit: 0, hurt: 0, fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0,
+    id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
+    hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
+    twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, ['rush', 'drones', 'volatile'] as Twist[]) : '',
+    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0,
   };
   if (kind === 'van') {
     let best = -1;
-    for (let n = 0; n < 6; n++) { // start somewhere reachable but not on top of the hero
+    for (let n = 0; n < 6 || best < 0; n++) { // start somewhere reachable but not on top of the hero
       const i = Math.floor(nextRandom(w) * ROADS_X.length), j = Math.floor(nextRandom(w) * ROADS_Z.length);
-      const d = Math.hypot(ROADS_X[i] - lead.x, ROADS_Z[j] - lead.z), s = d < 25 ? 0 : 200 - d;
+      if (exits(i, j).length < 2) continue; // a van needs a way in and a way out
+      const d = Math.hypot(ROADS_X[i] - lead.x, ROADS_Z[j] - lead.z), s = (d < 45 ? 0 : 300 - d) + nextRandom(w) * 60;
       if (s > best) { best = s; c.fromI = i; c.fromJ = j; }
     }
     c.x = ROADS_X[c.fromI]; c.z = ROADS_Z[c.fromJ];
-    c.toI = c.fromI > 0 ? c.fromI - 1 : 1; c.toJ = c.fromJ;
-    c.hp = C.van.hp; c.limit = C.van.limit;
+    [c.toI, c.toJ] = exits(c.fromI, c.fromJ)[0];
+    c.hp = c.max = C.van.hp * grow(w); c.limit = C.van.limit;
   } else if (kind === 'shakedown') {
-    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 22 && d < 110; });
+    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 130 && !w.crimes.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 40); });
     const s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.hp = C.shakedown.safety; c.limit = C.shakedown.limit;
     c.waves = w.solved >= 6 ? 2 : w.solved >= 2 ? 1 : 0;
     crew(w, c, 4 + Math.min(3, Math.floor(w.solved / 2)), w.solved >= 1 ? 1 : 0);
-    for (let n = 0; n < 3; n++) w.civs.push({ id: w.nextId++, x: s.x + (n - 1) * 1.7, z: s.z + (n % 2) * 1.4, crime: c.id, t: n, safe: false });
+    for (let n = 0; n < 3; n++) w.civs.push({ id: w.nextId++, y: 0, x: s.x + (n - 1) * 1.7, z: s.z + (n % 2) * 1.4, crime: c.id, t: n, safe: false });
+  } else if (kind === 'locks' || kind === 'roofs') {
+    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 30 && d < 130; }), s = pick(w, far.length ? far : FIGHT_SPOTS);
+    c.x = s.x; c.z = s.z;
+    if (kind === 'locks') {
+      for (let k = 0; k < 400 && c.spots.length < C.locks.count; k++) {
+        const x = s.x + range(w, -46, 46), z = s.z + range(w, -46, 46);
+        if (isOpen(x, z, 1.4) && c.spots.every((q) => Math.hypot(q.x - x, q.z - z) > 17)) c.spots.push({ x, y: 0, z, done: false });
+      }
+      c.limit = 14 + c.spots.length * C.locks.each;
+    } else {
+      const roofs = CITY.filter((b) => b.base === 0 && b.top >= 4 && b.top <= 13 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && Math.hypot((b.x0 + b.x1) / 2 - s.x, (b.z0 + b.z1) / 2 - s.z) < 60);
+      for (let k = 0; k < 200 && c.spots.length < C.roofs.count && roofs.length; k++) {
+        const b = pick(w, roofs), x = (b.x0 + b.x1) / 2 - 1, z = (b.z0 + b.z1) / 2 - 1;
+        if (c.spots.every((q) => Math.hypot(q.x - x, q.z - z) > 8)) c.spots.push({ x, y: b.top, z, done: false });
+      }
+      for (const q of c.spots) w.civs.push({ id: w.nextId++, x: q.x, y: q.y, z: q.z, crime: c.id, t: nextRandom(w) * 3, safe: false });
+      c.limit = C.roofs.limit;
+    }
+    c.hp = c.max = c.spots.length;
+  } else if (kind === 'blimp') {
+    const a = nextRandom(w) * 6.28;
+    c.x = Math.max(-120, Math.min(90, lead.x + Math.sin(a) * 70)); c.z = Math.max(-40, Math.min(130, lead.z + Math.cos(a) * 70)); c.y = C.blimp.y;
+    c.angle = Math.atan2(-c.x, 40 - c.z); c.hp = c.max = C.blimp.hp * grow(w); c.limit = C.blimp.limit;
+  } else if (kind === 'duel') {
+    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
+    c.x = s.x; c.z = s.z; c.limit = 1e9;
+    const e = spawnEnemy(w, 'lieutenant', s.x, s.z, c.id);
+    e.variant = w.act % 2; e.hp = e.max = e.hp * (w.act ? 1.25 : 0.85); c.hp = c.max = e.max;
   } else {
     c.x = TRAM_START; c.z = 0; c.angle = Math.PI / 2; c.hp = C.tram.momentum;
     c.limit = C.tram.warn;
   }
   c.px = c.x; c.pz = c.z;
   w.crimes.push(c);
-  emit(w, 'crimeStart', c.x, 2, c.z, 0, kind);
+  if (c.twist === 'rush' && c.limit < 1e8) c.limit *= 0.75;
+  if (!wait) begin(w, c); else emit(w, 'call', c.x, 2, c.z, 0, kind);
   return c;
+}
+
+const grow = (w: World) => 1 + w.solved * 0.07 + w.heat * 0.25;
+const exits = (i: number, j: number) => [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < ROADS_X.length && b < ROADS_Z.length && canDrive(i, j, a, b));
+
+/** A hero has arrived, so the clock starts. */
+function begin(w: World, c: Crime) {
+  c.wait = false; c.t = 0;
+  for (const p of w.players) p.wind = !!w.up.wind;
+  if (c.twist === 'drones') for (let n = 0; n < 3; n++) spawnEnemy(w, 'drone', c.x + n * 3 - 3, c.z + 4, c.id, 7).mad = true;
+  if (c.kind === 'roofs' && w.solved >= 3) for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', c.x + n * 4, c.z, c.id, 9).mad = true;
+  if (c.kind === 'locks') for (const s of c.spots.filter((_, n) => n % 2 === 0)) spawnEnemy(w, w.solved >= 4 ? 'barrier' : 'attendant', s.x + 1.8, s.z, c.id);
+  emit(w, 'crimeStart', c.x, 2, c.z, 0, c.kind);
 }
 
 /** Drop a group of crooks around a crime scene. */
 function crew(w: World, c: Crime, size: number, bruisers: number) {
   for (let n = 0; n < size; n++) {
     const a = n * 1.4 + nextRandom(w), r = range(w, 3, 5);
-    spawnEnemy(w, n % 3 === 2 ? 'booter' : 'attendant', c.x + Math.sin(a) * r, c.z + Math.cos(a) * r, c.id);
+    // Newer crooks join as the run goes on, so no two crews need the same approach.
+    const extra: EnemyKind[] = w.solved < 1 ? [] : w.solved < 3 ? ['barrier', 'drone'] : ['barrier', 'drone', 'charger', 'clerk'];
+    const kind = n >= 2 && extra.length && nextRandom(w) < 0.6 ? pick(w, extra) : n % 3 === 2 ? 'booter' : 'attendant';
+    spawnEnemy(w, kind, c.x + Math.sin(a) * r, c.z + Math.cos(a) * r, c.id, kind === 'drone' ? 5 : 0);
   }
   for (let n = 0; n < bruisers; n++) spawnEnemy(w, 'bruiser', c.x + 3 - n * 6, c.z + 3, c.id);
 }
@@ -57,8 +108,12 @@ function finish(w: World, c: Crime, won: boolean) {
   c.after = 0.001; c.speed = 0;
   for (const v of w.civs) if (v.crime === c.id) { v.safe = true; v.t = 0; }
   if (won) {
-    w.solved++;
-    w.meter = Math.min(100, w.meter + 34);
+    if (c.kind === 'duel') w.act++; else w.solved++;
+    w.picks += c.kind === 'duel' ? 2 : 1; w.offerT = 1.6; w.bias = c.reward;
+    const p = w.players[0];
+    dropTokens(w, p.x, p.y, p.z, (c.reward === 'tokens' ? 28 : 8) * (c.twist ? 1.5 : 1));
+    if (c.reward === 'merge') w.meter = 100;
+    w.meter = Math.min(100, w.meter + 18);
     for (const p of w.players) p.hp = Math.min(T.playerHp, p.hp + 35);
     score(w, 1000);
   } else {
@@ -73,27 +128,99 @@ export function stepCrimes(w: World, dt: number) {
   for (const c of w.crimes) {
     c.hurt -= dt;
     if (c.after > 0) { c.after += dt; continue; }
+    if (c.wait) {
+      c.idle += dt;
+      const near = w.players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < C.answer);
+      if (near && !w.crimes.some((o) => o !== c && !o.wait && o.after <= 0)) begin(w, c);
+      else if (c.idle > C.expire && c.kind !== 'duel') drop(w, c);
+      continue;
+    }
     c.t += dt;
     if (c.kind === 'van') van(w, c, dt);
     else if (c.kind === 'tram') tram(w, c, dt);
+    else if (c.kind === 'locks') locks(w, c);
+    else if (c.kind === 'roofs') roofs(w, c);
+    else if (c.kind === 'blimp') blimp(w, c, dt);
+    else if (c.kind === 'duel') duel(w, c);
     else shakedown(w, c, dt);
   }
   w.crimes = w.crimes.filter((c) => c.after < 6);
   for (const v of w.civs) { v.t += dt; if (v.safe) v.x += (v.id % 2 ? 1 : -1) * dt * 2 * Math.max(0, v.t - 2.2); }
   w.civs = w.civs.filter((v) => !v.safe || v.t < 5);
 
-  const live = w.crimes.filter((c) => c.after <= 0).length;
-  if (w.phase !== 'city' || w.solved + live >= C.toBoss) return;
+  if (w.phase !== 'city' || w.offer || w.picks > 0) return;
   w.crimeT -= dt;
-  if (w.crimeT > 0 || live >= (w.solved >= 3 ? 2 : 1)) return;
-  if (!w.bag.length) {
-    w.bag = ['van', 'shakedown', 'tram'];
-    for (let i = 2; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [w.bag[i], w.bag[j]] = [w.bag[j], w.bag[i]]; }
+  if (w.crimeT > 0) return;
+  const live = w.crimes.filter((c) => c.after <= 0), duelDue = w.act < 2 && w.solved >= (w.act + 1) * C.perAct;
+  if (duelDue) {
+    if (live.some((c) => c.kind === 'duel' || !c.wait)) return;
+    for (const c of live) drop(w, c);
+    startCrime(w, 'duel', true);
+  } else if (w.solved < C.toBoss && live.length < (w.solved ? 2 : 1) && !live.some((c) => c.kind === 'duel')) { // two calls at once: pick your job
+    if (!w.bag.length) {
+      w.bag = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'shakedown'];
+      for (let i = w.bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [w.bag[i], w.bag[j]] = [w.bag[j], w.bag[i]]; }
+    }
+    const next = w.bag.findIndex((k) => !live.some((c) => c.kind === k));
+    if (next >= 0) startCrime(w, w.bag.splice(next, 1)[0], true); else w.bag = [];
+    w.crimeT = 1;
   }
-  const next = w.bag.findIndex((k) => !w.crimes.some((c) => c.kind === k));
-  if (next < 0) return;
-  startCrime(w, w.bag.splice(next, 1)[0]);
-  w.crimeT = 12;
+}
+
+/** Forget a call nobody answered. No penalty: ignoring one is a choice. */
+function drop(w: World, c: Crime) {
+  c.state = 'lost'; c.after = 99;
+  w.enemies = w.enemies.filter((e) => e.crime !== c.id); w.civs = w.civs.filter((v) => v.crime !== c.id);
+}
+
+function duel(w: World, c: Crime) {
+  const e = w.enemies.find((q) => q.crime === c.id && q.kind === 'lieutenant' && q.state !== 'down');
+  if (e) { c.hp = e.hp; c.x = e.x; c.z = e.z; return; }
+  c.hp = 0;
+  finish(w, c, true);
+  for (const o of w.enemies) if (o.crime === c.id && o.state !== 'down') { o.state = 'down'; o.t = 0; o.vy = 9; }
+}
+
+function locks(w: World, c: Crime) {
+  const left = c.spots.filter((s) => !s.done).length;
+  if (left < c.hp) { const s = c.spots.filter((q) => q.done).at(-1)!; c.hp = left; score(w, 150); w.style = Math.min(100, w.style + 8); emit(w, 'lock', s.x, 1, s.z, left); }
+  if (!left) finish(w, c, true); else if (c.t > c.limit) finish(w, c, false);
+}
+
+function roofs(w: World, c: Crime) {
+  for (const s of c.spots) {
+    if (s.done || !w.players.some((p) => p.ko <= 0 && Math.hypot(p.x - s.x, p.z - s.z) < 2.6 && Math.abs(p.y - s.y) < 2.5)) continue;
+    s.done = true; score(w, 200); w.style = Math.min(100, w.style + 8);
+    for (const v of w.civs) if (v.crime === c.id && Math.hypot(v.x - s.x, v.z - s.z) < 1) { v.safe = true; v.t = 0; }
+    emit(w, 'rescue', s.x, s.y + 1, s.z);
+  }
+  c.hp = c.spots.filter((s) => !s.done).length;
+  if (!c.hp) {
+    finish(w, c, true);
+    for (const e of w.enemies) if (e.crime === c.id && e.state !== 'down') { e.state = 'down'; e.t = 0; }
+  } else if (c.t > c.limit) finish(w, c, false);
+}
+
+/** A Levy airship low over the rooftops, dropping wheel clamps. */
+function blimp(w: World, c: Crime, dt: number) {
+  if (c.hp <= 0) { emit(w, 'crash', c.x, c.y, c.z, 2); return finish(w, c, true); }
+  if (c.t > c.limit) return finish(w, c, false);
+  // Sweeps in wide curves so it never sits still, and never leaves the city.
+  const home = Math.atan2(-20 - c.x, 40 - c.z);
+  let turn = (home - c.angle) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2;
+  c.angle += (Math.hypot(c.x + 20, c.z - 40) > 75 ? Math.sign(turn) * 0.5 : Math.sin(c.t * 0.3) * 0.25) * dt;
+  c.speed = C.blimp.speed;
+  c.x += Math.sin(c.angle) * c.speed * dt; c.z += Math.cos(c.angle) * c.speed * dt;
+  const roof = CITY.reduce((m, b) => (c.x > b.x0 - 4 && c.x < b.x1 + 4 && c.z > b.z0 - 4 && c.z < b.z1 + 4 ? Math.max(m, b.top) : m), 0);
+  c.y += (Math.max(C.blimp.y, roof + 5) - c.y) * Math.min(1, dt * 1.5);
+  c.cd -= dt;
+  const p = w.players.find((q) => q.ko <= 0 && q.rider < 0 && Math.hypot(q.x - c.x, q.z - c.z) < 30);
+  if (p && c.cd <= 0) {
+    c.cd = 1.6;
+    const d = Math.hypot(p.x - c.x, p.z - c.z), v = 20, tt = Math.max(0.3, d / v), y = c.y - 2;
+    w.shots.push({ id: w.nextId++, kind: 'clamp', x: c.x, y, z: c.z, px: c.x, py: y, pz: c.z, vx: (p.x + p.vx * tt * 0.5 - c.x) / tt, vz: (p.z + p.vz * tt * 0.5 - c.z) / tt, vy: (p.y + 1 - y) / tt + 7 * tt, dmg: 12, t: 0, by: c.id });
+    emit(w, 'throw', c.x, y, c.z);
+  }
 }
 
 function shakedown(w: World, c: Crime, dt: number) {
@@ -123,7 +250,7 @@ function van(w: World, c: Crime, dt: number) {
   }
   if (c.t > c.limit) return finish(w, c, false);
   c.stall -= dt;
-  const top = c.stall > 0 ? 0 : C.van.speed * (0.72 + 0.28 * (c.hp / C.van.hp));
+  const top = c.stall > 0 ? 0 : C.van.speed * (0.72 + 0.28 * (c.hp / c.max));
   c.speed += Math.max(-40 * dt, Math.min(11 * dt, top - c.speed));
 
   const tx = ROADS_X[c.toI], tz = ROADS_Z[c.toJ], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz), go = c.speed * dt;
@@ -131,8 +258,8 @@ function van(w: World, c: Crime, dt: number) {
     c.x = tx; c.z = tz;
     const back = [c.fromI, c.fromJ], lead = w.players[0];
     let best = -Infinity, bi = c.fromI, bj = c.fromJ;
-    for (const [i, j] of [[c.toI + 1, c.toJ], [c.toI - 1, c.toJ], [c.toI, c.toJ + 1], [c.toI, c.toJ - 1]]) {
-      if (i < 0 || j < 0 || i >= ROADS_X.length || j >= ROADS_Z.length || (i === back[0] && j === back[1])) continue;
+    for (const [i, j] of exits(c.toI, c.toJ)) {
+      if (i === back[0] && j === back[1]) continue;
       const s = Math.hypot(ROADS_X[i] - lead.x, ROADS_Z[j] - lead.z) * 0.5 + nextRandom(w) * 30;
       if (s > best) { best = s; bi = i; bj = j; }
     }
@@ -184,7 +311,7 @@ function tram(w: World, c: Crime, dt: number) {
     if ((b.kind !== 'wall' && b.kind !== 'ramp') || Math.abs(b.z - c.z) > 4 * b.scale) continue;
     if (b.x > c.x && b.x - nose < 1) { c.hp -= 30 * b.scale; c.hurt = 0.3; b.hp = 0; emit(w, 'crash', nose, 2, c.z); }
   }
-  for (const o of w.props) if (o.state === 'rest' && Math.abs(o.z - c.z) < 2.6 && Math.abs(o.x - nose) < 1.6 && o.y < 2) {
+  for (const o of w.props) if ((o.state === 'rest' || o.state === 'drive') && Math.abs(o.z - c.z) < 2.6 && Math.abs(o.x - nose) < 1.6 && o.y < 2) {
     c.hp -= o.kind === 'car' ? 14 : 3; o.state = 'flying'; o.vx = 13; o.vy = 8; o.vz = o.z >= c.z ? 9 : -9;
     emit(w, 'crash', o.x, 1.5, o.z);
   }

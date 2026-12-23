@@ -1,23 +1,19 @@
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
-import { Camera } from '@babylonjs/core/Cameras/camera';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
-import { GLOVE_SPOTS, ROADS_X, ROADS_Z } from '../sim/city';
+import { GLOVE_SPOTS, hasRoad, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
 import { floorAt, RAMP, WALL } from '../sim/collision';
 import type { Build, Enemy, GameEvent, Player, World } from '../sim/types';
+import { ChaseCam } from './camera';
 import { buildCityView, type CityView } from './city';
 import { Effects } from './effects';
 import { Geo } from './geo';
-import { flat, makeMaterials, type Materials } from './materials';
+import { flat, HAZE, makeMaterials, type Materials, type Mood, MOODS, setMood, setResolution } from './materials';
 import { Models, type Rig } from './models';
-
-const PITCH = 0.82, DIAG = Math.SQRT1_2;
-/** Screen axes on the ground: up the screen is +x+z, right is +x-z. */
-export const toWorld = (sx: number, sy: number) => ({ x: (sx + sy) * DIAG, z: (sy - sx) * DIAG });
 
 interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -29,24 +25,22 @@ export class View {
   private actors = new Map<number, Actor>(); private frame = 0; private time = 0;
   private builds = new Map<number, Mesh>(); private buildSrc: Record<string, Mesh>;
   private shadowSrc: Mesh; private marker: Mesh[] = []; private altitude: Mesh; private halo: Mesh;
-  private focus = { x: 0, y: 0, z: -20 }; private zoom = 17; private shake = 0;
+  readonly cam = new ChaseCam(); private sky: Mesh; private aspect = 1; private mood: Mood = structuredClone(MOODS[0]); private tokens: Mesh; private tokenData = new Float32Array(16 * 160);
   private boss: Rig | null = null; private bossFor = 0; private bossSquash = 0;
-  private glove: Rig; private walkers: { rig: Rig; road: number; along: number; dir: number; vertical: boolean }[] = [];
-  private pings: { mesh: Mesh; id: number }[] = [];
-  half = { w: 20, h: 17 };
+  private glove: Rig; private walkers: { rig: Rig; road: number; along: number; dir: number; vertical: boolean; on: boolean }[] = [];
 
   constructor(canvas: HTMLCanvasElement, quality: number) {
-    this.engine = new Engine(canvas, quality > 0, { stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' }, false);
-    const cap = quality > 0 ? 2 : 1.25;
-    const dpr = Math.min(window.devicePixelRatio || 1, cap);
-    this.engine.setHardwareScalingLevel(1 / dpr);
+    this.engine = new Engine(canvas, false, { stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' }, false);
+    // Draw a small picture and let the browser blow it up with hard pixels. Cheap, and it is the look.
+    const lines = quality > 0 ? 432 : 300;
     const s = (this.scene = new Scene(this.engine));
-    s.clearColor = new Color4(0.15, 0.55, 0.66, 1);
+    s.clearColor = new Color4(0.99, 0.9, 0.72, 1);
     s.skipPointerMovePicking = true; s.autoClear = true;
-    this.camera = new FreeCamera('cam', new Vector3(0, 60, -60), s);
-    this.camera.mode = Camera.ORTHOGRAPHIC_CAMERA; this.camera.minZ = 1; this.camera.maxZ = 420;
-    this.camera.inputs.clear();
-    this.mats = makeMaterials(s, 5.2 * dpr);
+    this.camera = new FreeCamera('cam', new Vector3(0, 4, -40), s);
+    this.camera.minZ = 0.25; this.camera.maxZ = HAZE.far + 15; this.camera.inputs.clear();
+    this.mats = makeMaterials(s);
+    this.sky = new Geo(0).box(0, 0, 0, 2, 2, 2, 0xffffff).build('sky', s);
+    this.sky.material = this.mats.sky; this.sky.alwaysSelectAsActiveMesh = true; this.sky.scaling.setAll(90); this.sky.renderingGroupId = 0; this.sky.alphaIndex = -1;
     this.city = buildCityView(s, this.mats);
     this.models = new Models(s, this.mats);
     this.fx = new Effects(s, this.mats, quality);
@@ -62,10 +56,9 @@ export class View {
       const m = this.shadowSrc.clone('warn' + i); m.isVisible = true;
       m.material = flat(s, 0.95, 0.2, 0.15, i % 2 ? 0.42 : 0.4); m.setEnabled(false); this.marker.push(m);
     }
-    for (let i = 0; i < 2; i++) {
-      const m = new Geo(0.12).cyl(0, 0.7, 0, 0, 0.8, 1.4, 4, 0xffd34d, { glow: true }).build('ping' + i, s);
-      m.material = this.mats.solid; m.setEnabled(false); this.pings.push({ mesh: m, id: -1 });
-    }
+    this.tokens = new Geo(0.07).cyl(0, 0, 0, 0.5, 0.5, 0.16, 8, 0xffd34d, { rx: Math.PI / 2, glow: true }).box(0, 0, 0, 0.18, 0.5, 0.24, 0xf47b35, { ink: 0, glow: true }).build('tokens', s);
+    this.tokens.material = this.mats.solid; this.tokens.alwaysSelectAsActiveMesh = true;
+    this.tokens.thinInstanceSetBuffer('matrix', this.tokenData, 16, false);
 
     const src = (name: string, g: Geo) => { const m = g.build(name, s); m.material = this.mats.draft; m.isVisible = false; return m; };
     this.buildSrc = {
@@ -73,32 +66,32 @@ export class View {
       wall: src('d.wall', new Geo(0).box(0, WALL.top / 2, 0, WALL.wid, WALL.top, WALL.len, 0)),
       cannon: src('d.cannon', new Geo(0).cyl(0, 0.35, 0, 1, 0.8, 0.7, 8, 0).box(0, 1.1, 0, 0.9, 0.9, 0.9, 0).cyl(0, 1.5, 0.9, 0.45, 0.34, 2, 8, 0, { rx: Math.PI / 2 })),
       hammer: src('d.hammer', new Geo(0).cyl(0, 0.2, -4, 0.3, 0.3, 8, 7, 0, { rx: Math.PI / 2 }).box(0, 0.2, 0, 2.6, 4.4, 2.6, 0)),
+      spring: src('d.spring', new Geo(0).cyl(0, 0.14, 0, 1.6, 1.6, 0.28, 10, 0).cyl(0, 0.6, 0, 0.8, 1.1, 0.7, 8, 0).cyl(0, 1.05, 0, 1.7, 1.7, 0.22, 10, 0)),
+      planes: src('d.planes', new Geo(0).box(0, 0.5, 0, 0.5, 0.5, 0.5, 0)),
     };
     this.glove = this.models.make('glove');
-    const n = quality > 0 ? 26 : 10;
+    const n = quality > 0 ? 24 : 10;
     for (let i = 0; i < n; i++) {
       const vertical = i % 2 === 0;
-      this.walkers.push({ rig: this.models.make('civ' + (i % 3)), vertical, road: (i * 7) % (vertical ? ROADS_X.length : ROADS_Z.length), along: (i * 37.7) % 130 - 65, dir: i % 4 < 2 ? 1 : -1 });
+      this.walkers.push({ rig: this.models.make('civ' + (i % 3)), vertical, road: 0, along: 0, dir: i % 4 < 2 ? 1 : -1, on: false });
     }
-    const fit = () => this.engine.resize();
+    const fit = () => {
+      this.engine.setHardwareScalingLevel(Math.max(1, canvas.clientHeight / lines));
+      this.engine.resize();
+      this.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+      setResolution(this.engine.getRenderWidth(), this.engine.getRenderHeight());
+    };
+    fit();
     window.addEventListener('resize', fit);
     window.addEventListener('orientationchange', () => setTimeout(fit, 250));
   }
 
-  /** Ground position to CSS pixels. */
+  /** World position to CSS pixels. */
   project(x: number, y: number, z: number) {
-    const dx = x - this.focus.x, dy = y - this.focus.y, dz = z - this.focus.z;
-    const right = (dx - dz) * DIAG, up = (dx + dz) * DIAG * Math.sin(PITCH) + dy * Math.cos(PITCH);
-    const c = this.engine.getRenderingCanvas()!;
-    return { x: (0.5 + right / (2 * this.half.w)) * c.clientWidth, y: (0.5 - up / (2 * this.half.h)) * c.clientHeight };
+    const c = this.engine.getRenderingCanvas()!, p = this.cam.project(x, y, z, this.aspect);
+    return { x: p.x * c.clientWidth, y: p.y * c.clientHeight, front: p.front, side: p.side };
   }
-  /** Screen offset from a hero turned into a direction on the ground. */
-  aim(from: { x: number; y: number; z: number }, px: number, py: number) {
-    const c = this.project(from.x, from.y + 1, from.z);
-    const d = toWorld(px - c.x, (c.y - py) / Math.sin(PITCH)), l = Math.hypot(d.x, d.z) || 1;
-    return { x: d.x / l, z: d.z / l };
-  }
-  kick(n: number) { this.shake = Math.min(1.1, Math.max(this.shake, n)); }
+  kick(n: number) { this.cam.kick(n); }
 
   reset() {
     for (const a of this.actors.values()) { a.rig.dispose(); a.shadow.dispose(); }
@@ -106,6 +99,7 @@ export class View {
     for (const b of this.builds.values()) b.dispose();
     this.builds.clear();
     this.boss?.dispose(); this.boss = null; this.bossFor = 0;
+    this.mood = structuredClone(MOODS[0]);
   }
 
   events(list: GameEvent[]) {
@@ -134,30 +128,51 @@ export class View {
       case 'bossDead': f.burst('coin', e.x, e.y, e.z, 80, 26, 0.5, 22, 1.8); f.burst('spark', e.x, e.y, e.z, 60, 22, 0.6, 20, 1.4); f.ring(e.x, 0, e.z, 24, [1, 0.85, 0.4], 1.1); this.kick(1.1); break;
       case 'crimeWon': f.burst('coin', e.x, e.y, e.z, 30, 15, 0.36, 20, 1.2); break;
       case 'shoot': f.burst('violet', e.x, e.y, e.z, 3, 5, 0.2); break;
+      case 'dodge': f.burst('dust', e.x, e.y - 0.6, e.z, 8, 7, 0.28, 6, 0.4); break;
+      case 'perfect': f.ring(e.x, e.y - 0.6, e.z, 7, [0.5, 1, 0.95], 0.6); f.burst('teal', e.x, e.y, e.z, 24, 13, 0.26, 4, 0.8); break;
+      case 'block': f.burst('coin', e.x, e.y, e.z, 5, 9, 0.18); break;
+      case 'ward': f.burst('green', e.x, e.y, e.z, 5, 7, 0.2, 4); break;
+      case 'token': f.burst('coin', e.x, e.y, e.z, 4, 5, 0.18, 10, 0.35); break;
+      case 'snack': case 'upgrade': f.burst('green', e.x, e.y, e.z, 26, 10, 0.3, 4, 1); f.ring(e.x, e.y - 1, e.z, 5, [0.55, 1, 0.7], 0.6); break;
+      case 'gate': case 'trialStart': f.burst('coin', e.x, e.y, e.z, 20, 12, 0.3, 8); break;
+      case 'trialWon': case 'outpost': f.burst('coin', e.x, e.y, e.z, 44, 17, 0.36, 20, 1.3); f.ring(e.x, 0, e.z, 9, [1, 0.85, 0.4], 0.7); this.kick(0.4); break;
+      case 'lock': f.burst('grit', e.x, e.y + 1, e.z, 14, 12, 0.34); f.burst('spark', e.x, e.y + 1, e.z, 12, 12, 0.3); break;
+      case 'rescue': f.burst('green', e.x, e.y, e.z, 22, 11, 0.3, 10, 0.9); break;
+      case 'spring': f.burst('violet', e.x, e.y, e.z, 16, 13, 0.26, 6); f.ring(e.x, e.y, e.z, 4, [0.7, 0.45, 1], 0.35); break;
     }
   }
 
-  render(w: World, k: number, dt: number, attract: boolean) {
+  render(w: World, k: number, dt: number, title: boolean) {
     this.frame++; this.time += dt;
-    this.mats.water.setFloat('time', this.time); this.mats.draft.setFloat('time', this.time); this.mats.hot.setFloat('time', this.time * 2);
-    for (const p of w.players) this.hero(w, p, k, dt);
+    this.mats.water.setFloat('time', this.time); this.mats.draft.setFloat('time', this.time); this.mats.hot.setFloat('time', this.time * 2); this.mats.sky.setFloat('time', this.time);
+    const now = MOODS[w.boss ? 2 : Math.min(2, w.act)], ease = 1 - Math.exp(-dt * 0.35);
+    for (const key of ['fog', 'top', 'tint'] as const) this.mood[key] = this.mood[key].map((v, i) => lerp(v, now[key][i], ease));
+    setMood(this.mood);
+    this.city.wheel.rotation.x = this.time * 0.12;
+    for (const p of w.players) { this.hero(w, p, k, dt); if (title) this.actors.get(p.id)!.rig.root.rotation.y = Math.PI; } // face the camera, into the sun
     for (const e of w.enemies) this.enemy(w, e, k, dt);
     this.things(w, k, dt);
     this.drawBoss(w, k, dt);
     this.drafts(w);
+    this.street(w, dt);
     this.walk(w, dt);
     for (const [id, a] of this.actors) if (a.seen !== this.frame) { a.rig.dispose(); a.shadow.dispose(); this.actors.delete(id); }
 
-    const g = GLOVE_SPOTS[w.gloveSpot], hide = !w.gloveFound && !attract;
+    const g = GLOVE_SPOTS[w.gloveSpot], hide = !w.gloveFound && !title;
     this.city.setTrail(w.gloveSpot, hide);
     this.glove.root.setEnabled(hide); this.halo.setEnabled(hide);
     this.glove.root.position.set(g.x, 1 + Math.sin(this.time * 2) * 0.25, g.z); this.glove.root.rotation.y = this.time * 1.4;
     const q = 1.8 + Math.sin(this.time * 3) * 0.2; this.halo.position.set(g.x, 0.12, g.z); this.halo.scaling.set(q, 1, q);
     if (hide && Math.random() < dt * 5) this.fx.puff('violet', g.x + Math.random() * 3 - 1.5, 0.3, g.z + Math.random() * 3 - 1.5, 0.16, 3);
 
-    this.fx.update(dt);
-    this.moveCamera(w, k, dt, attract);
-    this.fade(w);
+    this.fx.update(dt, this.cam);
+    this.cam.update(w, k, dt, title);
+    const cam = this.camera, q2 = this.cam;
+    cam.position.set(q2.x, q2.y, q2.z); cam.rotation.set(q2.pitch, q2.yaw, q2.roll); cam.fov = q2.fov;
+    this.sky.position.set(q2.x, q2.y, q2.z);
+    const h = w.players[0], eye = q2.project(h.x, h.y + 1.3, h.z, this.aspect), H = this.engine.getRenderHeight();
+    this.mats.solid.setVector4('peek', new Vector4(eye.x * this.engine.getRenderWidth(), (1 - eye.y) * H, eye.depth - (h.hero === 'quickstep' ? 1.3 : 1.9), H * 0.27));
+    if (q2.gap < 1.6) this.actors.get(w.players[0].id)?.rig.root.setEnabled(false); // squeezed against a wall
     this.scene.render();
   }
 
@@ -180,7 +195,7 @@ export class View {
     const x = lerp(p.px, p.x, k), y = lerp(p.py, p.y, k), z = lerp(p.pz, p.z, k), v = Math.hypot(p.vx, p.vz);
     root.position.set(x, y, z);
     root.rotation.y = p.facing;
-    root.setEnabled(!(p.invuln > 0 && p.ko <= 0 && p.hero !== 'freight' && Math.floor(this.time * 18) % 2 === 0 && p.hurtT < 0.6));
+    root.setEnabled(!(p.invuln > 0 && p.ko <= 0 && p.hero !== 'freight' && Math.floor(this.time * 18) % 2 === 0 && p.hurtT < 0.6 && w.time > 1));
     const f = floorAt(w, x, z, y + 0.1);
     a.shadow.position.set(x, f + 0.12, z);
     if (p.slot === 0) {
@@ -201,13 +216,17 @@ export class View {
     if (p.hero === 'tonnage') {
       roll = 0.14;
       if (p.flying) { // upright, pressing down on the air with both gauntlets
-        lean = (v / 21) * 0.34; armL = armR = 0.35 + Math.sin(this.time * 5) * 0.06; roll = 0.55; legL = 0.25; legR = 0.45;
+        const fast = Math.min(1, v / 26);
+        lean = fast * 0.95; armL = armR = 0.35 + fast * 0.75 + Math.sin(this.time * 5) * 0.06; roll = 0.55 - fast * 0.2; legL = 0.25; legR = 0.45;
         if (Math.random() < dt * 26) this.fx.puff('coin', x + (Math.random() - 0.5) * 2, y + 0.4, z + (Math.random() - 0.5) * 2, 0.2, -7);
       }
       if (p.held >= 0) { armL = armR = -2.95; roll = 0.05; }
       if (p.slam === 1) { armL = armR = -0.4; roll = 0.1; lean = 0.5; legL = legR = -0.9; }
       if (p.atkT > 0) { const j = 1.5 * Math.sin((p.atkT / 0.2) * 3.14) + 0.2; if (p.chain % 2) armL = -j; else armR = -j; if (p.chain === 2) armL = armR = -j * 1.3; lean += 0.2; }
     } else if (p.atkT > 0) { lean = 0.9; armL = armR = p.hero === 'freight' ? -0.7 : 0.9; roll = 0.25; }
+    if (p.dodgeT > 0 && p.hero === 'quickstep') { lean = 0.3; legL = legR = -1.5; armL = armR = -1.2; } else if (p.dodgeT > 0) { lean = -0.35; roll = 0.9; }
+    body.rotation.y = p.dodgeT > 0 && p.hero === 'quickstep' ? (1 - p.dodgeT / T.dodge.time) * 6.28 : 0;
+    if (p.focus > 0 && Math.random() < dt * 30) this.fx.puff('teal', x + Math.random() * 1.6 - 0.8, y + Math.random() * 2, z + Math.random() * 1.6 - 0.8, 0.16, 2);
     const m = Math.min(1, dt * 20);
     body.rotation.x = lerp(body.rotation.x, lean, m);
     q.armL.rotation.x = lerp(q.armL.rotation.x, armL, m); q.armR.rotation.x = lerp(q.armR.rotation.x, armR, m);
@@ -232,27 +251,35 @@ export class View {
   }
 
   private enemy(w: World, e: Enemy, k: number, dt: number) {
-    const a = this.actor(e.id, e.kind, e.kind === 'bruiser' ? 1.1 : 0.7), { root, body, parts: q } = a.rig;
+    const a = this.actor(e.id, e.kind === 'lieutenant' ? 'lt' + e.variant : e.kind, e.kind === 'lieutenant' ? 1.6 : e.kind === 'bruiser' ? 1.1 : 0.7), { root, body, parts: q } = a.rig;
     const x = lerp(e.px, e.x, k), y = lerp(e.py, e.y, k), z = lerp(e.pz, e.z, k), v = Math.hypot(e.vx, e.vz);
     root.position.set(x, y, z); root.rotation.y = e.facing;
+    const tall = e.kind === 'lieutenant' ? 5 : e.kind === 'bruiser' ? 3.9 : e.kind === 'drone' ? 1.7 : e.kind === 'charger' ? 3.5 : 2.8, up = e.state !== 'down' && e.state !== 'held';
+    if (up && e.state === 'windup') { const m = this.actor(e.id + 0.5, 'bang', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.cam.yaw; m.scaling.setAll(1 + Math.sin(this.time * 25) * 0.15); }
+    else if (up && e.elite) { const m = this.actor(e.id + 0.5, 'star', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.time * 3; }
+    if (up && e.ward) { const m = this.actor(e.id + 0.25, 'ward', 0.01).rig.root; m.position.set(x, y + 0.1, z); m.rotation.y = this.time * 2; }
     a.shadow.position.set(x, floorAt(w, x, z, y + 0.1) + 0.11, z);
     a.phase += dt * (2 + v * 1.4);
     const s = Math.sin(a.phase) * Math.min(0.8, v * 0.13), loose = e.state === 'flung' || e.state === 'held' || (e.state === 'down' && !e.ground);
     q.legL.rotation.x = s; q.legR.rotation.x = -s; q.armL.rotation.x = -s; q.armR.rotation.x = s - 0.2;
     q.armL.rotation.z = -0.12; q.armR.rotation.z = 0.12;
     body.rotation.x = 0; body.position.y = 0; body.rotation.y = 0;
-    if (e.state === 'windup') { const c = Math.min(1, e.t / 0.4); q.armR.rotation.x = -2.6 * c; body.rotation.x = -0.18 * c; body.rotation.y = 0.4 * c; }
+    if (e.kind === 'barrier' && e.state !== 'stun') q.armL.rotation.x = -0.15;
+    if (e.state === 'charge') { body.rotation.x = 0.7; q.armL.rotation.x = q.armR.rotation.x = 0.9; if (Math.random() < dt * 30) this.fx.puff('dust', x, y + 0.2, z, 0.4); }
+    if (e.kind === 'drone' && e.state !== 'down') { for (const n of ['armL', 'armR', 'legL', 'legR']) q[n].rotation.set(0, this.time * 30, 0); body.rotation.x = Math.min(0.4, v * 0.04); }
+    if (e.state === 'windup' && e.kind !== 'drone') { const c = Math.min(1, e.t / 0.4); q.armR.rotation.x = -2.6 * c; if (e.kind === 'lieutenant') q.armL.rotation.x = -2.6 * c; body.rotation.x = -0.18 * c; body.rotation.y = 0.4 * c; }
     if (e.state === 'recover' && e.t < 0.25) { q.armR.rotation.x = -0.6; body.rotation.x = 0.3; }
     if (e.state === 'stun') { body.rotation.x = -0.3; q.armL.rotation.z = -0.9; q.armR.rotation.z = 0.9; q.head.rotation.z = Math.sin(this.time * 14) * 0.25; } else q.head.rotation.z = 0;
     if (loose) { body.rotation.x = -this.time * 9 % 6.28; q.armL.rotation.z = -1.6; q.armR.rotation.z = 1.6; }
     else if (e.state === 'down') { body.rotation.x = -1.5; body.position.y = 0.3; }
-    const h = e.hurt > 0 ? 1.18 : 1, gone = e.state === 'down' ? Math.max(0.01, Math.min(1, (1.6 - e.t) * 3)) : 1;
-    root.scaling.set(h * gone, (2 - h) * gone, h * gone);
+    const h = (e.hurt > 0 ? 1.18 : 1), gone = e.state === 'down' ? Math.max(0.01, Math.min(1, (1.6 - e.t) * 3)) : 1;
+    const big = e.elite ? 1.15 : 1;
+    root.scaling.set(h * gone * big, (2 - h) * gone * big, h * gone * big);
   }
 
   private things(w: World, k: number, dt: number) {
     for (const o of w.props) {
-      if (o.y < -20) continue;
+      if (o.y < -20 || this.far(o.x, o.z)) continue;
       const a = this.actor(o.id, o.kind === 'car' && o.color ? 'car' + o.color : o.kind, o.kind === 'car' ? 1.9 : 0.8);
       const x = lerp(o.px, o.x, k), y = lerp(o.py, o.y, k), z = lerp(o.pz, o.z, k);
       a.rig.root.position.set(x, y, z); a.rig.root.rotation.y = o.angle;
@@ -263,35 +290,71 @@ export class View {
     for (const s of w.shots) {
       const a = this.actor(s.id, s.kind, 0.3), x = lerp(s.px, s.x, k), y = lerp(s.py, s.y, k), z = lerp(s.pz, s.z, k);
       a.rig.root.position.set(x, y, z);
-      a.rig.root.rotation.y = s.kind === 'bolt' ? Math.atan2(s.vx, s.vz) : this.time * 12;
+      a.rig.root.rotation.y = s.kind === 'clamp' ? this.time * 12 : Math.atan2(s.vx, s.vz);
+      if (s.kind === 'plane') { a.rig.root.rotation.x = -Math.atan2(s.vy, Math.hypot(s.vx, s.vz)); if (Math.random() < dt * 30) this.fx.puff('violet', x, y, z, 0.12, 0); }
       a.shadow.position.set(x, 0.11, z);
     }
     for (const c of w.civs) {
       const a = this.actor(c.id, 'civ' + (c.id % 3), 0.6), q = a.rig.parts;
       const hop = c.safe ? Math.abs(Math.sin(c.t * 8)) * 0.6 : 0;
-      a.rig.root.position.set(c.x, hop, c.z); a.rig.root.rotation.y = Math.PI + (c.id % 3) * 0.5 + (c.safe ? 0 : Math.sin(c.t * 3) * 0.3);
-      a.shadow.position.set(c.x, 0.11, c.z);
+      a.rig.root.position.set(c.x, c.y + hop, c.z); a.rig.root.rotation.y = Math.PI + (c.id % 3) * 0.5 + (c.safe ? 0 : Math.sin(c.t * 3) * 0.3);
+      a.shadow.position.set(c.x, c.y + 0.11, c.z);
       q.armL.rotation.x = q.armR.rotation.x = c.safe ? -2.9 : -2.3 + Math.sin(c.t * 13) * 0.12;
     }
-    let ping = 0;
     for (const c of w.crimes) {
-      if (c.kind !== 'shakedown') {
-        const a = this.actor(c.id, c.kind, 0.01), x = lerp(c.px, c.x, k), z = lerp(c.pz, c.z, k), r = a.rig.root;
+      if (c.kind === 'locks') for (const [i, o] of c.spots.entries()) this.place(c.id + 0.01 * (i + 1), o.done ? 'meterOff' : 'meter', o.x, o.y, o.z, i, 0.5);
+      if (c.kind === 'roofs') for (const [i, o] of c.spots.entries()) if (!o.done && Math.random() < dt * 5) this.fx.puff('green', o.x + (i % 2) * 0.4, o.y + 2.6, o.z, 0.34, 5);
+      if (c.kind === 'van' || c.kind === 'tram' || c.kind === 'blimp') {
+        if (c.kind === 'blimp' && c.state === 'won' && c.after > 0.1) { if (c.after < 0.4) this.fx.burst('spark', c.x, c.y, c.z, 6, 16, 0.6); continue; }
+        const a = this.actor(c.id, c.kind, c.kind === 'blimp' ? 3 : 0.01), x = lerp(c.px, c.x, k), z = lerp(c.pz, c.z, k), r = a.rig.root;
         const wob = c.hurt > 0 ? Math.sin(this.time * 70) * 0.07 : 0;
-        r.position.set(x + wob, c.kind === 'van' ? Math.abs(Math.sin(this.time * 17)) * 0.05 * Math.min(1, c.speed / 5) : 0, z + wob);
+        r.position.set(x + wob, c.kind === 'blimp' ? c.y + Math.sin(this.time * 1.3) * 0.3 : c.kind === 'van' ? Math.abs(Math.sin(this.time * 17)) * 0.05 * Math.min(1, c.speed / 5) : 0, z + wob);
+        a.shadow.position.set(x, 0.12, z);
         let d = (c.angle - r.rotation.y) % 6.2832; if (d > 3.1416) d -= 6.2832; if (d < -3.1416) d += 6.2832;
         r.rotation.y += a.phase ? d * Math.min(1, dt * 11) : d; a.phase = 1;
+        if (a.rig.parts.prop) a.rig.parts.prop.rotation.z = this.time * 20;
         if (c.state === 'won' && c.kind === 'van') a.rig.body.rotation.z = Math.min(0.32, c.after);
-        if (c.after <= 0 && c.speed > 4 && Math.random() < dt * 20) this.fx.puff(c.kind === 'tram' ? 'spark' : 'dust', x - Math.sin(c.angle) * (c.kind === 'tram' ? 6 : 2.6), 0.3, z - Math.cos(c.angle) * (c.kind === 'tram' ? 6 : 2.6) + Math.random() - 0.5, 0.3, 2);
-        if (c.after <= 0 && c.kind === 'van' && Math.random() < dt * 4) this.fx.burst('coin', x, 2.8, z, 1, 6, 0.22);
-        if (c.after <= 0 && c.hp < 90 && c.kind === 'van' && Math.random() < dt * 14) this.fx.puff('grit', x, 2, z, 0.5, 5);
-      }
-      if (c.after <= 0 && ping < 2) {
-        const m = this.pings[ping++].mesh, y = c.kind === 'tram' ? 6 : c.kind === 'van' ? 5.4 : 5;
-        m.setEnabled(true); m.position.set(lerp(c.px, c.x, k), y + Math.sin(this.time * 5) * 0.4, lerp(c.pz, c.z, k)); m.rotation.y = this.time * 2;
+        if (c.wait || c.after > 0) continue;
+        if (c.kind !== 'blimp' && c.speed > 4 && Math.random() < dt * 20) this.fx.puff(c.kind === 'tram' ? 'spark' : 'dust', x - Math.sin(c.angle) * (c.kind === 'tram' ? 6 : 2.6), 0.3, z - Math.cos(c.angle) * (c.kind === 'tram' ? 6 : 2.6) + Math.random() - 0.5, 0.3, 2);
+        if (c.kind === 'van' && Math.random() < dt * 4) this.fx.burst('coin', x, 2.8, z, 1, 6, 0.22);
+        if (c.hp < c.max * 0.5 && c.kind !== 'tram' && Math.random() < dt * 14) this.fx.puff('grit', x, c.kind === 'blimp' ? c.y + 2 : 2, z, 0.5, 5);
       }
     }
-    for (; ping < 2; ping++) this.pings[ping].mesh.setEnabled(false);
+  }
+
+  private far(x: number, z: number) { return Math.hypot(x - this.cam.x, z - this.cam.z) > HAZE.far; }
+  /** A model that only needs to stand somewhere. */
+  private place(id: number, kind: string, x: number, y: number, z: number, turn: number, shade: number): Rig | null {
+    if (this.far(x, z)) return null;
+    const a = this.actor(id, kind, shade);
+    a.rig.root.position.set(x, y, z); a.rig.root.rotation.y = turn; a.shadow.position.set(x, y + 0.11, z);
+    return a.rig;
+  }
+
+  /** Tokens, snacks, booths, carts, race hoops and burning ground. */
+  private street(w: World, dt: number) {
+    let n = 0;
+    const d = this.tokenData, c = Math.cos(this.time * 3), s = Math.sin(this.time * 3);
+    for (const p of w.pickups) {
+      if (this.far(p.x, p.z)) continue;
+      if (p.kind === 'snack') { this.place(p.id, 'snack', p.x, p.y + 0.2 + Math.sin(this.time * 3) * 0.12, p.z, this.time, 0.6); continue; }
+      if (n >= 160 || (p.t < 3 && Math.floor(this.time * 12) % 2)) continue;
+      const o = n++ * 16;
+      d[o] = c; d[o + 1] = 0; d[o + 2] = -s; d[o + 3] = 0; d[o + 4] = 0; d[o + 5] = 1; d[o + 6] = 0; d[o + 7] = 0; d[o + 8] = s; d[o + 9] = 0; d[o + 10] = c; d[o + 11] = 0;
+      d[o + 12] = p.x; d[o + 13] = p.y + 1 + Math.sin(this.time * 4 + p.id) * 0.12; d[o + 14] = p.z; d[o + 15] = 1;
+    }
+    this.tokens.setEnabled(n > 0); this.tokens.thinInstanceCount = n;
+    if (n) this.tokens.thinInstanceBufferUpdated('matrix');
+    OUTPOSTS.forEach((o, i) => { const r = this.place(-1000 - i, 'booth', o.x + 6.5, 0, o.z + 6.5, Math.PI, 1.9); if (r) r.parts.arm.rotation.z = lerp(r.parts.arm.rotation.z, w.outposts[i].done ? 1.35 : 0, Math.min(1, dt * 4)); });
+    SHOPS.forEach((o, i) => { this.place(-1100 - i, 'cart', o.x, 0, o.z + 1.6, Math.PI, 1.7); if (!this.far(o.x, o.z) && Math.random() < dt * 3) this.fx.puff('green', o.x + Math.random() * 3 - 1.5, 0.3, o.z - 0.5, 0.16, 3); });
+    TRIALS.forEach((t, i) => {
+      const live = w.trial?.i === i;
+      if (!w.trial && !w.trialsDone[i] && w.phase === 'city') { const r = this.place(-1200 - i, 'hoopNext', t.x, 3, t.z, this.time, 0.01); r?.root.scaling.setAll(0.8); }
+      if (live) for (const [n2, kind] of [[w.trial!.gate, 'hoop'], [w.trial!.gate + 1, 'hoopNext']] as const) {
+        const g = t.gates[n2], from = t.gates[n2 - 1] ?? t; if (g) this.place(-1300 - n2, kind, g.x, g.y + 1.8, g.z, Math.atan2(g.x - from.x, g.z - from.z), 0.01);
+      }
+    });
+    for (const z of w.zones) if (Math.random() < dt * 14) this.fx.puff('spark', z.x + (Math.random() - 0.5) * z.r * 1.6, z.y + 0.3, z.z + (Math.random() - 0.5) * z.r * 1.6, 0.5 * (1 - z.t / z.life) + 0.1, 4);
   }
 
   private drawBoss(w: World, k: number, dt: number) {
@@ -361,61 +424,31 @@ export class View {
     }
   }
 
+  /** Passers-by, kept near the camera and recycled as you move through the city. */
   private walk(w: World, dt: number) {
-    const p = w.players[0];
+    const p = w.players[0], calm = w.phase !== 'boss';
     for (const c of this.walkers) {
       c.along += c.dir * 1.5 * dt;
-      if (Math.abs(c.along) > 66) c.dir *= -1;
-      const side = c.dir > 0 ? 5.7 : -5.7, base = c.vertical ? ROADS_X[c.road] : ROADS_Z[c.road];
-      const x = c.vertical ? base + side : c.along * 1.2, z = c.vertical ? c.along : base + side;
-      const near = Math.hypot(x - this.focus.x, z - this.focus.z) < 46;
-      c.rig.root.setEnabled(near && w.phase !== 'boss');
-      if (!near) continue;
+      const spot = () => { const side = c.dir > 0 ? 5.35 : -5.35, base = c.vertical ? ROADS_X[c.road] : ROADS_Z[c.road]; return c.vertical ? { x: base + side, z: c.along } : { x: c.along, z: base + side }; };
+      let { x, z } = spot();
+      if (!c.on || Math.hypot(x - this.cam.x, z - this.cam.z) > 90 || isWater(x, z)) {
+        const list = c.vertical ? ROADS_X : ROADS_Z, cross = c.vertical ? ROADS_Z : ROADS_X, u = c.vertical ? p.x : p.z, v = c.vertical ? p.z : p.x;
+        const close = list.map((r, i) => ({ i, d: Math.abs(r - u) })).filter((q) => q.d < 60);
+        c.on = false;
+        if (close.length) {
+          c.road = close[Math.floor(Math.random() * close.length)].i; c.along = v + (Math.random() < 0.5 ? -1 : 1) * (25 + Math.random() * 50); c.dir = Math.random() < 0.5 ? 1 : -1;
+          const seg = cross.findIndex((r, i) => c.along > r && c.along < (cross[i + 1] ?? -1e9));
+          ({ x, z } = spot());
+          c.on = seg >= 0 && (c.vertical ? hasRoad(c.road, seg, c.road, seg + 1) : hasRoad(seg, c.road, seg + 1, c.road)) && !isWater(x, z);
+        }
+      }
+      c.rig.root.setEnabled(c.on && calm);
+      if (!c.on) continue;
       const rush = Math.hypot(x - p.x, z - p.z) < 5 && Math.hypot(p.vx, p.vz) > 16, s = Math.sin(c.along * 3.4) * 0.5, q = c.rig.parts;
       c.rig.root.position.set(x, 0.05, z);
       c.rig.root.rotation.y = (c.vertical ? 0 : Math.PI / 2) + (c.dir > 0 ? 0 : Math.PI);
       c.rig.body.rotation.x = rush ? -0.35 : 0;
       q.legL.rotation.x = s; q.legR.rotation.x = -s; q.armL.rotation.x = rush ? -2.8 : -s; q.armR.rotation.x = rush ? -2.8 : s;
-    }
-  }
-
-  private moveCamera(w: World, k: number, dt: number, attract: boolean) {
-    const p = w.players[0], v = Math.hypot(p.vx, p.vz);
-    let x = lerp(p.px, p.x, k) + p.vx * 0.17, y = lerp(p.py, p.y, k), z = lerp(p.pz, p.z, k) + p.vz * 0.17, want = 11.5 + Math.min(6, v * 0.17) + Math.min(3, y * 0.12);
-    if (w.boss && w.phase !== 'city') { x = lerp(x, w.boss.x, 0.35); z = lerp(z, w.boss.z, 0.35); y = lerp(y, 2.5, 0.4); want = 16.5; }
-    if (attract) { x = Math.sin(this.time * 0.06) * 45; z = Math.cos(this.time * 0.05) * 24 + 4; y = 0; want = 21; }
-    const c = this.engine.getRenderingCanvas()!, aspect = c.clientWidth / Math.max(1, c.clientHeight);
-    if (c.clientHeight < 520) want *= 0.86;
-    const m = 1 - Math.exp(-dt * (attract ? 1.5 : 7)), f = this.focus;
-    f.x = lerp(f.x, x, m); f.y = lerp(f.y, y, m * 0.8); f.z = lerp(f.z, z, m);
-    this.zoom = lerp(this.zoom, want, 1 - Math.exp(-dt * 2.4));
-    this.shake = Math.max(0, this.shake - dt * 2.4);
-    const s = this.shake * this.shake * 1.1, jx = Math.sin(this.time * 71) * s, jy = Math.cos(this.time * 83) * s;
-    this.half.h = this.zoom; this.half.w = this.zoom * aspect;
-    const cam = this.camera, D = 150, flatD = Math.cos(PITCH) * D * DIAG;
-    cam.orthoTop = this.half.h; cam.orthoBottom = -this.half.h; cam.orthoLeft = -this.half.w; cam.orthoRight = this.half.w;
-    const tx = f.x + jx * DIAG, tz = f.z - jx * DIAG, ty = f.y + jy;
-    cam.position.set(tx - flatD, ty + Math.sin(PITCH) * D, tz - flatD);
-    cam.setTarget(new Vector3(tx, ty, tz));
-  }
-
-  /** Dissolve any building standing between the camera and something the player needs to see. */
-  private fade(w: World) {
-    const pts = w.players.map((p) => ({ x: p.x, y: p.y + 1, z: p.z }));
-    for (const e of w.enemies) if (e.state !== 'down') pts.push({ x: e.x, y: e.y + 1, z: e.z });
-    for (const c of w.crimes) if (c.after <= 0) pts.push({ x: c.x, y: 1.5, z: c.z });
-    if (!w.gloveFound) { const g = GLOVE_SPOTS[w.gloveSpot]; pts.push({ x: g.x, y: 1, z: g.z }); }
-    const near = pts.filter((p) => Math.hypot(p.x - this.focus.x, p.z - this.focus.z) < 45);
-    const slope = Math.tan(PITCH) * Math.SQRT2; // height gained per unit moved along x (and z) toward the camera
-    for (const b of this.city.buildings) {
-      const q = b.box;
-      const hide = near.some((p) => {
-        if (p.y > q.top + 0.6) return false;
-        // Ray p + t * (-1, slope, -1): when is it over the footprint, and is it still below the roof?
-        const t0 = Math.max(0, p.x - q.x1 - 0.7, p.z - q.z1 - 0.7), t1 = Math.min(p.x - q.x0 + 0.7, p.z - q.z0 + 0.7);
-        return t1 > t0 && p.y + t0 * slope < q.top + 0.8;
-      });
-      if (hide !== b.ghosted) { b.ghosted = hide; b.mesh.material = hide ? this.mats.ghost : this.mats.solid; }
     }
   }
 }

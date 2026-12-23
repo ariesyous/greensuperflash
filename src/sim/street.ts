@@ -1,0 +1,102 @@
+import { T } from '../config/tuning';
+import { CITY, DECK, isOpen, isWater, OUTPOSTS, SHOPS, TRIALS } from './city';
+import { dropTokens, emit, score } from './combat';
+import { spawnEnemy } from './enemies/levy';
+import { nextRandom } from './rng';
+import type { World } from './types';
+import { lv } from './upgrades';
+
+/** A plain number, because Infinity does not survive being saved as JSON. */
+const FOREVER = 1e9;
+
+/** Tokens laid out along the fun routes: the raised road, the canal, rooftops and out over the sea. */
+export function layPickups(w: World) {
+  const add = (x: number, y: number, z: number, kind: 'token' | 'snack' = 'token') => w.pickups.push({ id: w.nextId++, x, y, z, kind, t: FOREVER });
+  for (let x = DECK.x0 + 6; x < DECK.x1; x += 9) add(x, DECK.top, 72);
+  for (let z = 14; z < 190; z += 11) if (isWater(-105, z)) add(-105, 0, z);
+  for (let a = 0; a < 14; a++) add(150 + Math.sin(a * 0.45) * 12, 0, -60 + a * 9);
+  for (let x = -40; x < 80; x += 12) if (isWater(x, -112)) add(x, 0, -112);
+  CITY.forEach((b, i) => { if (b.base === 0 && b.top > 5 && b.top < 18 && i % 5 === 0) add((b.x0 + b.x1) / 2 - 1.5, b.top, (b.z0 + b.z1) / 2 - 1.5); });
+  for (const [x, z] of [[-196, 92], [171, -99], [0, -99], [-170, 60], [0, 160], [165, 64]]) if (!isWater(x, z)) { add(x, 0, z, 'snack'); for (let k = 0; k < 5; k++) add(x + Math.sin(k * 1.26) * 2.5, 0, z + Math.cos(k * 1.26) * 2.5); }
+}
+
+function stepPickups(w: World, dt: number) {
+  const pull = 2 + lv(w, 'change') * 4;
+  for (const k of w.pickups) {
+    if (k.t < FOREVER) k.t -= dt;
+    for (const p of w.players) {
+      if (p.ko > 0 || p.rider >= 0) continue;
+      const dx = p.x - k.x, dy = p.y + 0.6 - k.y, dz = p.z - k.z, d = Math.hypot(dx, dy, dz);
+      if (d > pull + 1.5) continue;
+      if (d < 1.9) {
+        k.t = -1;
+        if (k.kind === 'token') { w.tokens++; w.score += 5; emit(w, 'token', k.x, k.y + 0.6, k.z); }
+        else { p.hp = Math.min(T.playerHp, p.hp + 40); emit(w, 'snack', k.x, k.y + 1, k.z, 0, 'SNACK BREAK'); }
+        break;
+      }
+      const s = Math.min(1, (22 * dt) / d); k.x += dx * s; k.y += dy * s; k.z += dz * s;
+    }
+  }
+  w.pickups = w.pickups.filter((k) => k.t > 0);
+}
+
+function stepOutposts(w: World) {
+  OUTPOSTS.forEach((o, i) => {
+    const s = w.outposts[i], id = -100 - i;
+    if (s.done) return;
+    const d = Math.min(...w.players.map((p) => Math.hypot(p.x - o.x, p.z - o.z)));
+    if (!s.spawned) {
+      if (d > T.outpost.wake || w.phase !== 'city' || w.enemies.length > 12) return;
+      s.spawned = true;
+      const extra = (['booter', 'barrier', 'charger', 'drone'] as const)[Math.min(3, Math.floor(nextRandom(w) * (1.5 + w.act * 1.3)))];
+      spawnEnemy(w, 'attendant', o.x + 3, o.z + 2, id); spawnEnemy(w, 'attendant', o.x - 3, o.z + 2, id); spawnEnemy(w, extra, o.x, o.z - 3, id, extra === 'drone' ? 5 : 0);
+    } else if (!w.enemies.some((e) => e.crime === id && e.state !== 'down')) {
+      s.done = true;
+      score(w, 400); w.meter = Math.min(100, w.meter + 10);
+      dropTokens(w, o.x, 0.2, o.z, T.outpost.tokens);
+      w.pickups.push({ id: w.nextId++, x: o.x, y: 0, z: o.z, kind: 'snack', t: 40 });
+      emit(w, 'outpost', o.x, 2, o.z);
+    } else if (d > 90) { // left behind: pack up and reset
+      w.enemies = w.enemies.filter((e) => e.crime !== id); s.spawned = false;
+    }
+  });
+}
+
+function stepTrials(w: World, dt: number) {
+  const p = w.players[0];
+  if (!w.trial) {
+    if (w.phase !== 'city' || !p.ground || p.ko > 0 || w.crimes.some((c) => !c.wait && c.after <= 0)) return;
+    const i = TRIALS.findIndex((t, n) => !w.trialsDone[n] && Math.hypot(t.x - p.x, t.z - p.z) < 2.2 && p.y < 2);
+    if (i >= 0) { w.trial = { i, gate: 0, t: TRIALS[i].time + 2 }; emit(w, 'trialStart', p.x, p.y + 1, p.z, 0, TRIALS[i].name); }
+    return;
+  }
+  const t = w.trial, g = TRIALS[t.i].gates[t.gate];
+  t.t -= dt;
+  if (Math.hypot(p.x - g.x, (p.y + 1 - (g.y + 1.6)) * 0.8, p.z - g.z) < T.trial.reach) {
+    t.gate++; t.t = TRIALS[t.i].time;
+    emit(w, 'gate', g.x, g.y + 1.6, g.z, t.gate);
+    if (t.gate >= TRIALS[t.i].gates.length) {
+      w.trialsDone[t.i] = true; w.trial = null; w.tokens += T.trial.tokens; w.meter = Math.min(100, w.meter + 40);
+      score(w, 800); emit(w, 'trialWon', p.x, p.y + 1, p.z, T.trial.tokens);
+    }
+  } else if (t.t <= 0) { w.trial = null; emit(w, 'trialLost', p.x, p.y + 1, p.z); }
+}
+
+export const shopPrice = (w: World) => T.shop.price + w.bought * T.shop.step;
+
+function stepShops(w: World) {
+  const p = w.players[0], i = SHOPS.findIndex((s) => Math.hypot(s.x - p.x, s.z - p.z) < 3 && p.y < 1.5);
+  if (i < 0) { w.atShop = -1; return; }
+  if (w.atShop === i || w.phase !== 'city') return;
+  w.atShop = i;
+  if (w.tokens < shopPrice(w)) { emit(w, 'denied', p.x, p.y + 3, p.z, 0, `NEED ${shopPrice(w)} TOKENS`); return; }
+  w.tokens -= shopPrice(w); w.bought++; w.picks++; w.offerT = 0.1; w.bias = 'hero';
+}
+
+export function stepStreet(w: World, dt: number) {
+  stepPickups(w, dt); stepOutposts(w); stepTrials(w, dt); stepShops(w);
+}
+
+/** Spots where traffic can start, one per through road. */
+export const TRAFFIC = [-125, -51, 51, 85].map((x) => ({ route: 2, at: x })).concat([-34, 34].map((z) => ({ route: 1, at: z })));
+export const roomFor = (x: number, z: number) => isOpen(x, z, 0.9);

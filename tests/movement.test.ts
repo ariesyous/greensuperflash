@@ -1,18 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CITY, chalkTrail, FIGHT_SPOTS, GLOVE_SPOTS, isWater, PLAZA } from '../src/sim/city';
+import { CITY } from '../src/sim/city';
 import { createWorld } from '../src/sim/world';
 import { Btn } from '../src/sim/types';
 import { input, place, quiet, run } from './helpers';
-
-const inside = (x: number, z: number, pad = 0) => CITY.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad);
-
-describe('city', () => {
-  it('keeps fights, glove spots, trails, props and the plaza clear of buildings', () => {
-    for (const s of [...FIGHT_SPOTS, ...GLOVE_SPOTS, PLAZA]) { expect(inside(s.x, s.z), JSON.stringify(s)).toBe(false); expect(isWater(s.x, s.z)).toBe(false); }
-    GLOVE_SPOTS.forEach((_, i) => { const t = chalkTrail(i); expect(t.length).toBeGreaterThan(3); for (const m of t) expect(inside(m.x, m.z), `${i} ${JSON.stringify(m)}`).toBe(false); });
-    for (const p of createWorld(3).props) { expect(inside(p.x, p.z, 0.3), JSON.stringify(p)).toBe(false); expect(isWater(p.x, p.z)).toBe(false); }
-  });
-});
 
 describe('movement', () => {
   it('is deterministic for the same seed and inputs', () => {

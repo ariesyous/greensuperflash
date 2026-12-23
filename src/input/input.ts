@@ -1,14 +1,13 @@
-import { toWorld } from '../render/view';
-import { Btn, type InputFrame } from '../sim/types';
+import { BLUEPRINTS, Btn, type InputFrame } from '../sim/types';
 
 export type Device = 'keys' | 'touch' | 'pad';
 
 const KEYS: Record<string, number> = {
-  Space: Btn.Jump, ControlLeft: Btn.Down, KeyC: Btn.Down, KeyQ: Btn.Swap, KeyE: Btn.Merge, KeyF: Btn.Glove, KeyR: Btn.NextBlueprint,
+  Space: Btn.Jump, ControlLeft: Btn.Down, KeyC: Btn.Down, ShiftLeft: Btn.Dodge, ShiftRight: Btn.Dodge, KeyE: Btn.Merge, KeyF: Btn.Glove, KeyR: Btn.NextBlueprint, KeyQ: Btn.NextBlueprint,
   KeyJ: Btn.Attack, KeyK: Btn.Special,
 };
 const PAD: Record<number, number> = {
-  0: Btn.Jump, 1: Btn.Down, 2: Btn.Attack, 3: Btn.Special, 4: Btn.Swap, 5: Btn.Merge, 7: Btn.Glove, 6: Btn.NextBlueprint, 15: Btn.NextBlueprint,
+  0: Btn.Jump, 1: Btn.Dodge, 2: Btn.Attack, 3: Btn.Special, 4: Btn.Down, 5: Btn.Merge, 7: Btn.Glove, 6: Btn.NextBlueprint, 15: Btn.NextBlueprint,
 };
 
 /** Reads keyboard, mouse, touch and gamepad, and turns whichever is in use into one InputFrame. */
@@ -17,9 +16,12 @@ export class Input {
   onDevice: (d: Device) => void = () => {};
   onPause: () => void = () => {};
   private down = new Set<string>(); private held = 0; private latch = 0; private blueprint = -1;
-  private mouse = { x: 0, y: 0, active: false };
-  private stick = { x: 0, y: 0 }; private drag = { x: 0, y: 0 };
-  private padStart = false;
+  /** Camera turn since the last frame, in radians. */
+  private turn = { x: 0, y: 0 };
+  private stick = { x: 0, y: 0 };
+  /** While upgrade cards are up, buttons and number keys choose a card instead. */
+  choosing = false; playing = false; sensitivity = 1;
+  private pick = -1; private padWas = 0;
 
   constructor(canvas: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -28,14 +30,27 @@ export class Input {
       if (e.repeat) return;
       this.use('keys'); this.down.add(e.code);
       if (KEYS[e.code]) this.press(KEYS[e.code]);
-      if (/^Digit[1-4]$/.test(e.code)) this.blueprint = +e.code[5] - 1;
+      if (/^Digit[1-6]$/.test(e.code)) { const n = +e.code[5] - 1; if (this.choosing) { if (n < 3) this.pick = n; } else if (n < BLUEPRINTS.length) this.blueprint = n; }
     });
     window.addEventListener('keyup', (e) => { this.down.delete(e.code); if (KEYS[e.code]) this.release(KEYS[e.code]); });
     window.addEventListener('blur', () => this.clear());
-    window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') this.mouse = { x: e.clientX, y: e.clientY, active: true }; });
+    window.addEventListener('mousemove', (e) => {
+      if (this.device === 'touch' || !this.playing || this.choosing) return;
+      if (document.pointerLockElement !== canvas && e.target !== canvas) return;
+      // Some browsers report one huge jump when the mouse is first captured.
+      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      this.turn.x += e.movementX * 0.0026; this.turn.y += e.movementY * 0.0021;
+    });
+    document.addEventListener('pointerlockchange', () => {
+      const on = document.pointerLockElement === canvas;
+      if (this.locked && !on && !this.letGo && this.playing) this.onPause(); // Esc was pressed
+      this.locked = on; this.letGo = false;
+    });
+    canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse') return;
-      this.use('keys'); this.mouse = { x: e.clientX, y: e.clientY, active: true };
+      this.use('keys');
+      if (this.playing && !this.locked) this.capture(canvas);
       this.press(e.button === 2 ? Btn.Special : Btn.Attack);
     });
     window.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') this.release(e.button === 2 ? Btn.Special : Btn.Attack); });
@@ -47,10 +62,18 @@ export class Input {
   press(b: number) { this.held |= b; this.latch |= b; }
   release(b: number) { this.held &= ~b; }
   select(i: number) { this.blueprint = i; }
-  clear() { this.held = this.latch = 0; this.down.clear(); this.stick = { x: 0, y: 0 }; this.drag = { x: 0, y: 0 }; }
+  choose(i: number) { this.pick = i; }
+  private locked = false; private letGo = false;
+  /** Hide the cursor and give the mouse to the camera. Fails quietly where that is not allowed. */
+  capture(canvas: HTMLElement) {
+    if (this.device !== 'keys') return;
+    try { void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* the camera still turns without it */ }
+  }
+  free() { if (document.pointerLockElement) { this.letGo = true; document.exitPointerLock(); } }
+  clear() { this.held = this.latch = 0; this.down.clear(); this.stick = { x: 0, y: 0 }; this.turn = { x: 0, y: 0 }; this.pick = -1; }
 
   /** Hook up the on-screen stick and buttons. */
-  bindTouch(zone: HTMLElement, base: HTMLElement, knob: HTMLElement, buttons: Iterable<HTMLElement>) {
+  bindTouch(zone: HTMLElement, look: HTMLElement, base: HTMLElement, knob: HTMLElement, buttons: Iterable<HTMLElement>) {
     let id = -1, ox = 0, oy = 0;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
@@ -73,58 +96,63 @@ export class Input {
     });
     zone.addEventListener('pointermove', move); zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
 
+    // Dragging anywhere on the right, buttons included, turns the camera.
+    const drag = (n: HTMLElement) => {
+      let who = -1, x = 0, y = 0;
+      n.addEventListener('pointerdown', (e) => { if (who === -1) { who = e.pointerId; x = e.clientX; y = e.clientY; n.setPointerCapture(who); if (e.pointerType !== 'mouse') this.use('touch'); } });
+      n.addEventListener('pointermove', (e) => { if (e.pointerId !== who) return; this.turn.x += (e.clientX - x) * 0.0062; this.turn.y += (e.clientY - y) * 0.0044; x = e.clientX; y = e.clientY; });
+      const off = (e: PointerEvent) => { if (e.pointerId === who) who = -1; };
+      n.addEventListener('pointerup', off); n.addEventListener('pointercancel', off);
+    };
+    drag(look);
     for (const b of buttons) {
       const bit = Btn[b.dataset.btn as keyof typeof Btn];
-      let start: { x: number; y: number } | null = null;
+      drag(b);
       b.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add('on');
-        if (e.pointerType !== 'mouse') this.use('touch');
-        start = { x: e.clientX, y: e.clientY };
-        // Attack fires on release so it can be dragged to aim; everything else is instant.
-        if (bit !== Btn.Attack) this.press(bit);
+        e.preventDefault(); b.classList.add('on'); this.press(bit);
         if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(8);
       });
-      b.addEventListener('pointermove', (e) => {
-        if (!start || bit !== Btn.Attack) return;
-        const dx = e.clientX - start.x, dy = e.clientY - start.y, d = Math.hypot(dx, dy);
-        this.drag = d > 22 ? { x: dx / d, y: -dy / d } : { x: 0, y: 0 };
-        b.style.setProperty('--aim', d > 22 ? `${Math.atan2(dx, -dy)}rad` : '0rad'); b.classList.toggle('aiming', d > 22);
-      });
-      const up = () => {
-        if (!start) return;
-        start = null; b.classList.remove('on', 'aiming');
-        if (bit === Btn.Attack) { this.latch |= bit; this.fired = this.drag; this.drag = { x: 0, y: 0 }; } else this.release(bit);
-      };
+      const up = () => { b.classList.remove('on'); this.release(bit); };
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
     }
   }
-  private fired = { x: 0, y: 0 };
 
-  /** Build this step's input. `aimFrom` converts the mouse position into a direction from the hero. */
-  sample(aimFrom: (px: number, py: number) => { x: number; z: number }): InputFrame {
-    let sx = 0, sy = 0, buttons = this.held | this.latch, aim = { x: 0, z: 0 };
-    const k = (...c: string[]) => c.some((q) => this.down.has(q));
-    if (k('KeyD', 'ArrowRight')) sx++; if (k('KeyA', 'ArrowLeft')) sx--;
-    if (k('KeyW', 'ArrowUp')) sy++; if (k('KeyS', 'ArrowDown')) sy--;
+  private pad() { return [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.mapping === 'standard') ?? null; }
+
+  /** Camera turn since last asked. Call once per drawn frame. */
+  look(dt: number) {
+    const g = this.pad();
+    let x = this.turn.x * this.sensitivity, y = this.turn.y * this.sensitivity;
+    if (g && Math.hypot(g.axes[2], g.axes[3]) > 0.18) { this.use('pad'); x += g.axes[2] * Math.abs(g.axes[2]) * 3.4 * dt; y += g.axes[3] * Math.abs(g.axes[3]) * 2 * dt; }
+    const k = (c: string) => (this.down.has(c) ? 1 : 0);
+    x += (k('ArrowRight') - k('ArrowLeft')) * 2.4 * dt; y += (k('ArrowDown') - k('ArrowUp')) * 1.4 * dt;
+    this.turn = { x: 0, y: 0 };
+    return { x, y };
+  }
+
+  /** Build this step's input. Movement is relative to where the camera is looking. */
+  sample(yaw: number): InputFrame {
+    let sx = 0, sy = 0, buttons = this.held | this.latch;
+    const k = (c: string) => this.down.has(c);
+    if (k('KeyD')) sx++; if (k('KeyA')) sx--; if (k('KeyW')) sy++; if (k('KeyS')) sy--;
     const l = Math.hypot(sx, sy); if (l > 1) { sx /= l; sy /= l; }
 
-    for (const g of navigator.getGamepads?.() ?? []) {
-      if (!g?.connected || g.mapping !== 'standard') continue;
-      const gx = g.axes[0], gy = -g.axes[1], rx = g.axes[2], ry = -g.axes[3];
+    const g = this.pad();
+    if (g) {
+      const gx = g.axes[0], gy = -g.axes[1]; let now = 0;
       if (Math.hypot(gx, gy) > 0.22) { sx = gx; sy = gy; this.use('pad'); }
-      g.buttons.forEach((b, i) => { if (b.pressed && PAD[i]) { buttons |= PAD[i]; this.use('pad'); } });
-      if (g.buttons[9]?.pressed && !this.padStart) this.onPause();
-      this.padStart = !!g.buttons[9]?.pressed;
-      if (this.device === 'pad' && Math.hypot(rx, ry) > 0.35) aim = toWorld(rx, ry);
-      break;
+      g.buttons.forEach((b, i) => { if (b.pressed) { now |= 1 << i; if (PAD[i]) { buttons |= PAD[i]; this.use('pad'); } } });
+      const hit = now & ~this.padWas; this.padWas = now;
+      if (hit & (1 << 9)) this.onPause();
+      if (this.choosing) [2, 3, 1].forEach((b, i) => { if (hit & (1 << b)) this.pick = i; });
     }
-    if (this.device === 'touch') {
-      if (this.stick.x || this.stick.y) { sx = this.stick.x; sy = this.stick.y; }
-      if (this.latch & Btn.Attack && (this.fired.x || this.fired.y)) aim = toWorld(this.fired.x, this.fired.y);
-    } else if (this.device === 'keys' && this.mouse.active) aim = aimFrom(this.mouse.x, this.mouse.y);
+    if (this.device === 'touch' && (this.stick.x || this.stick.y)) { sx = this.stick.x; sy = this.stick.y; }
 
-    const m = toWorld(sx, sy), out = { mx: m.x, mz: m.z, ax: aim.x, az: aim.z, buttons, blueprint: this.blueprint };
-    this.latch = 0; this.blueprint = -1; this.fired = { x: 0, y: 0 };
+    const s = Math.sin(yaw), c = Math.cos(yaw), mx = sx * c + sy * s, mz = sy * c - sx * s, m = Math.hypot(mx, mz);
+    // Attacks go where you push. Standing still, they go where you look.
+    const aim = m > 0.25 ? { x: mx / m, z: mz / m } : { x: s, z: c };
+    const out = { mx, mz, ax: aim.x, az: aim.z, buttons, blueprint: this.blueprint, pick: this.choosing ? this.pick : -1 };
+    this.latch = 0; this.blueprint = -1; this.pick = -1;
     return out;
   }
 }

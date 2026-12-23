@@ -1,0 +1,85 @@
+import { CITY, SLOPES } from '../sim/city';
+import { toLocal } from '../sim/collision';
+import type { World } from '../sim/types';
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
+
+/** Follows behind the hero's shoulder. Turned by the player, and drifts back behind them when left alone. */
+export class ChaseCam {
+  yaw = 0; pitch = 0.22; fov = 1; roll = 0;
+  x = 0; y = 4; z = -40;
+  /** How strongly it swings behind the hero by itself. Touch players rely on this most. */
+  follow = 1;
+  private idle = 9; private dist = 7; private pivot = { x: 0, y: 2, z: -31 }; private shake = 0; private t = 0;
+
+  look(dx: number, dy: number) {
+    if (!dx && !dy) return;
+    this.yaw = wrap(this.yaw + dx); this.pitch = Math.max(-0.75, Math.min(1.15, this.pitch + dy)); this.idle = 0;
+  }
+  kick(n: number) { this.shake = Math.min(1, Math.max(this.shake, n)); }
+  snap(w: World) { const p = w.players[0]; this.yaw = p.facing; this.pitch = 0.22; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
+
+  /** How close the camera has been squeezed to the hero, in metres. */
+  get gap() { return Math.hypot(this.x - this.pivot.x, this.y - this.pivot.y, this.z - this.pivot.z); }
+
+  update(w: World, k: number, dt: number, title: boolean) {
+    const p = w.players[0], v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep';
+    this.t += dt; this.idle += dt;
+    const hx = lerp(p.px, p.x, k), hy = lerp(p.py, p.y, k), hz = lerp(p.pz, p.z, k);
+    let want = big ? 7.6 : 6.2, side = 0.55, lens = 0.98;
+    if (title) { this.yaw = Math.sin(this.t * 0.25) * 0.4 + 0.25; this.pitch = 0.06; want = 6.4; side = -2.1; lens = 0.85; }
+    else {
+      want += Math.min(2.2, v * 0.05) + (w.boss ? 4.5 : 0) + (p.hero === 'freight' ? 1.6 : 0);
+      lens += Math.min(0.34, Math.max(0, v - 10) * 0.0115); // the street stretches at speed
+      if (this.idle > (this.follow > 1 ? 0.5 : 1.3) && v > 4 && p.atkT <= 0) {
+        const d = wrap(Math.atan2(p.vx, p.vz) - this.yaw);
+        // Ease round for gentle turns. Running straight at the camera should not spin it.
+        this.yaw = wrap(this.yaw + Math.sin(d) * Math.min(1, v / 16) * 1.9 * this.follow * dt);
+        this.pitch = lerp(this.pitch, p.wall ? -0.5 : p.flying ? 0.26 : 0.2, 1 - Math.exp(-dt * 1.3));
+      } else if (p.wall) this.pitch = lerp(this.pitch, -0.45, 1 - Math.exp(-dt * 4));
+    }
+    const m = title ? 1 : 1 - Math.exp(-dt * 15), q = this.pivot;
+    if (Math.hypot(hx - q.x, hz - q.z) > 25) { q.x = hx; q.z = hz; }
+    q.x = lerp(q.x, hx, m); q.z = lerp(q.z, hz, m); q.y = lerp(q.y, hy + (title ? 1.35 : big ? 2.5 : 2), title ? 1 : 1 - Math.exp(-dt * 12));
+    this.fov = lerp(this.fov, lens, 1 - Math.exp(-dt * 4));
+
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const ox = -sy * cp * want + cy * side, oy = sp * want, oz = -cy * cp * want - sy * side;
+    const free = this.clear(q, ox, oy, oz), len = Math.hypot(ox, oy, oz);
+    // Pull in at once so walls never cover the hero; ease back out.
+    this.dist = Math.min(free * len, this.dist + dt * 9);
+    const f = this.dist / len;
+    this.shake = Math.max(0, this.shake - dt * 2.6);
+    const s = this.shake * this.shake * 0.55;
+    this.x = q.x + ox * f + Math.sin(this.t * 71) * s; this.y = Math.max(0.45, q.y + oy * f + Math.cos(this.t * 83) * s); this.z = q.z + oz * f;
+    this.roll = Math.sin(this.t * 63) * s * 0.05;
+  }
+
+  /** Fraction of the way from the hero to the wanted spot before something solid is in the way. */
+  private clear(q: { x: number; y: number; z: number }, ox: number, oy: number, oz: number) {
+    const pad = 0.4; let best = 1;
+    for (const b of CITY) {
+      let t0 = 0, t1 = best;
+      for (const [o, d, lo, hi] of [[q.x, ox, b.x0 - pad, b.x1 + pad], [q.y, oy, b.base - pad, b.top + pad * 0.6], [q.z, oz, b.z0 - pad, b.z1 + pad]] as const) {
+        if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 9; break; } continue; }
+        const a = (lo - o) / d, c = (hi - o) / d; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
+      }
+      if (t0 < t1 && t0 > 0) best = t0;
+    }
+    for (const s of SLOPES) if (Math.hypot(s.x - q.x, s.z - q.z) < 24) for (let t = 0.1; t < best; t += 0.1) {
+      const l = toLocal(s, q.x + ox * t, q.z + oz * t), y = s.top * Math.max(0, Math.min(1, l.u / s.len + 0.5));
+      if (Math.abs(l.u) < s.len / 2 + 0.3 && Math.abs(l.v) < s.wid / 2 + 0.3 && q.y + oy * t < y + 0.3) best = t;
+    }
+    return Math.max(0.12, best);
+  }
+
+  /** World position to a 0..1 screen position. `front` is false for anything behind the camera. */
+  project(x: number, y: number, z: number, aspect: number) {
+    const dx = x - this.x, dy = y - this.y, dz = z - this.z;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    const f = dx * sy * cp - dy * sp + dz * cy * cp, r = dx * cy - dz * sy, u = dx * sy * sp + dy * cp + dz * cy * sp;
+    const d = Math.max(0.1, Math.abs(f)) * Math.tan(this.fov / 2) * 2;
+    return { x: 0.5 + r / d / aspect, y: 0.5 - u / d, front: f > 0.1, depth: f, side: Math.atan2(r, f) };
+  }
+}

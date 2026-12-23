@@ -1,0 +1,61 @@
+import { GLOVE_SPOTS, isWater } from '../src/sim/city';
+import { collide } from '../src/sim/collision';
+import { BLUEPRINTS, Btn, NO_INPUT, type BaseHero, type InputFrame, type World } from '../src/sim/types';
+import { createWorld, step } from '../src/sim/world';
+
+export type Style = 'mash' | 'mixed';
+const near = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
+
+/** An imperfect player. "mash" only ever attacks; "mixed" also dodges, uses its special, jumps and drafts. */
+export function bot(w: World, n: number, style: Style): InputFrame {
+  const p = w.players[0], pulse = (b: number, every: number, at = 0) => ((n + at) % every < 3 ? b : 0), mixed = style === 'mixed';
+  if (w.offer) return { ...NO_INPUT, pick: n % 20 === 0 ? 0 : -1 };
+  const live = w.crimes.filter((q) => q.after <= 0), c = live.find((q) => !q.wait) ?? live.sort((a, b) => near(a, p) - near(b, p))[0];
+  let x = p.x, z = p.z, y = 0, stop = 0, fight = false, buttons = 0;
+  const foe = w.enemies.filter((q) => q.state !== 'down' && near(q, p) < 60 && (!c || q.crime === c.id || near(q, p) < 14)).sort((a, b) => near(a, p) - near(b, p))[0];
+  if (w.boss) {
+    const b = w.boss, i = b.tanks.findIndex((t) => t > 0), a = b.angle + (i * Math.PI * 2) / 3;
+    x = b.x + (i >= 0 ? Math.sin(a) * 4 : 0); z = b.z + (i >= 0 ? Math.cos(a) * 4 : 0); fight = true;
+    if (i < 0) buttons |= pulse(Btn.Merge, 40);
+    if ((b.state === 'sweep' || b.ring > 0) && p.ground && n % 30 < 3) buttons |= Btn.Jump;
+  } else if (!w.gloveFound && w.solved > 0 && mixed) { const g = GLOVE_SPOTS[w.gloveSpot]; x = g.x; z = g.z; stop = 1; }
+  else if (!c) return { ...NO_INPUT };
+  else if (c.wait) { x = c.x; z = c.z; }
+  else if (c.kind === 'tram') { x = c.x + 9; if (Math.abs(p.z) < 3 && p.x < c.x + 7) z = 6; else z = 0; if (p.x > c.x + 7 && Math.abs(p.z) < 1.4 && near(p, { x, z }) < 5) x = c.x + 6; }
+  else if (c.kind === 'van') { x = c.x + Math.sin(c.angle) * 3; z = c.z + Math.cos(c.angle) * 3; fight = near(p, c) < 11; }
+  else if (c.kind === 'blimp') { x = c.x; z = c.z; y = c.y - 1; fight = near(p, c) < 11; }
+  else if (c.kind === 'locks' || c.kind === 'roofs') { const s = c.spots.filter((q) => !q.done).sort((a, b) => near(a, p) - near(b, p))[0]; if (s) { x = s.x; z = s.z; y = s.y; stop = 0.5; fight = c.kind === 'locks' && near(p, s) < 6; } }
+  else if (foe) { x = foe.x; z = foe.z; y = foe.y > 2 ? foe.y - 1 : 0; fight = near(p, foe) < 11; }
+  else { x = c.x; z = c.z; } // knocked a long way off: head back to the job
+  const d = near(p, { x, z });
+  if (fight) {
+    buttons |= pulse(Btn.Attack, 22);
+    if (mixed) {
+      buttons |= pulse(Btn.Special, 200, 60) | pulse(Btn.Glove, 170, 30) | (p.ground && !p.flying ? pulse(Btn.Jump, 75, 8) : 0) | pulse(Btn.Merge, 90);
+      if (w.enemies.some((e) => (e.state === 'windup' && e.t > 0.25 && near(e, p) < 4) || (e.state === 'charge' && near(e, p) < 6))) buttons |= pulse(Btn.Dodge, 6);
+    }
+  }
+  let dx = (x - p.x) / (d || 1), dz = (z - p.z) / (d || 1);
+  if (p.hero === 'tonnage') {
+    const cruise = d > 14 ? 28 : y; // above every rooftop
+    if (p.y < cruise - 0.6) buttons |= p.flying || n % 20 < 10 ? Btn.Jump : 0; else if (p.y > cruise + 1.2 && p.flying) buttons |= Btn.Down;
+  } else if (!p.wall) {
+    const probe = { x: p.x + dx * 4, y: p.y, z: p.z + dz * 4 }, hit = collide(w, probe, 0.7, true);
+    if (hit.hit && Math.hypot(p.vx, p.vz) < 13 && !(y > 2 && d < 12)) { const s = Math.floor(n / 90) % 2 ? 1 : -1; dx = -hit.nz * s; dz = hit.nx * s; }
+    else if (y > 2 && d < 12 && p.y < y - 1 && Math.hypot(p.vx, p.vz) < 13 && n % 240 < 70) { dx = -dx; dz = -dz; } // back up for a run at the wall
+    if (isWater(p.x + dx * 3, p.z + dz * 3) && p.y < 1 && Math.hypot(p.vx, p.vz) < 20 && n % 160 < 80) { dx = -dx; dz = -dz; }
+  }
+  return { ...NO_INPUT, mx: d < stop ? 0 : dx, mz: d < stop ? 0 : dz, buttons, blueprint: mixed ? [0, 1, 2][Math.floor(n / 400) % 3] : BLUEPRINTS.indexOf('planes') };
+}
+
+export function playRun(seed: number, hero: BaseHero, style: Style, minutes = 30) {
+  const w = createWorld(seed, 1, { hero }), log: string[] = [];
+  let kos = 0, bossAt = 0;
+  for (let n = 0; n < 3600 * minutes && w.phase !== 'won'; n++) {
+    step(w, [bot(w, n, style)]);
+    for (const e of w.events) { if (e.k === 'ko') kos++; if (e.k.startsWith('crime')) log.push(`${Math.round(w.time)} ${e.k.slice(5)} ${e.s}`); if (e.k === 'bossStart') bossAt = w.time; }
+    const p = w.players[0];
+    if (!Number.isFinite(p.x + p.y + p.z)) throw new Error(`position broke at step ${n}`);
+  }
+  return { w, kos, bossAt, log, line: `${hero} ${style} seed ${seed}: ${w.phase} ${Math.round(w.time)}s boss ${Math.round(bossAt)}s solved ${w.solved} lost ${w.lost} act ${w.act} kos ${kos} score ${w.score} style ${w.bestStyle} ups ${Object.keys(w.up).length} glove ${w.gloveFound} tokens ${w.tokens}` };
+}

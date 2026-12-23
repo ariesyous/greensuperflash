@@ -1,7 +1,9 @@
 import { T } from '../config/tuning';
 import { isWater } from './city';
 import { TRAM } from './collision';
-import type { Enemy, EventKind, Player, World } from './types';
+import type { Enemy, EventKind, Player, Tag, World } from './types';
+import { lv } from './upgrades';
+import { nextRandom } from './rng';
 
 export function emit(w: World, k: EventKind, x: number, y: number, z: number, n = 0, s = '') {
   w.events.push({ k, x, y, z, n, s });
@@ -11,34 +13,84 @@ export function score(w: World, base: number) {
   w.score += Math.round(base * (1 + Math.min(w.combo, 40) * 0.05));
 }
 
-function landed(w: World, dmg: number) {
+/** 0 to 4: how stylish the current fight is. */
+export const styleRank = (w: World) => T.style.ranks.filter((r) => w.style >= r).length;
+
+const FREE: Tag[] = ['ram', 'draft', 'burn', 'env'];
+/** Repeating one move makes it weaker; a move you have not used lately hits harder. */
+export function freshness(w: World, tag: Tag): number {
+  if (FREE.includes(tag)) return 1;
+  return Math.max(T.style.floor, T.style.fresh - T.style.stale * w.moves.filter((m) => m === tag).length);
+}
+
+function landed(w: World, dmg: number, tag: Tag) {
+  if (tag === 'burn' || tag === 'env') return;
+  const f = freshness(w, tag), rank = styleRank(w);
   w.combo++;
   w.comboT = 3;
   w.bestCombo = Math.max(w.bestCombo, w.combo);
-  if (!w.players.some((p) => p.hero === 'freight')) w.meter = Math.min(100, w.meter + dmg * 0.09);
+  w.style = Math.min(100, w.style + Math.min(40, dmg) * 0.22 * Math.max(0.1, f - 0.35));
+  w.bestStyle = Math.max(w.bestStyle, styleRank(w));
+  if (!w.players.some((p) => p.hero === 'freight')) w.meter = Math.min(100, w.meter + dmg * 0.035 * (1 + rank * 0.3) * (1 + lv(w, 'crowd') * 0.25));
+}
+
+export function dropTokens(w: World, x: number, y: number, z: number, n: number) {
+  n = Math.round(n * (1 + lv(w, 'change') * 0.5));
+  for (let i = 0; i < n; i++) w.pickups.push({ id: w.nextId++, kind: 'token', t: 14, x: x + (nextRandom(w) - 0.5) * 4, y, z: z + (nextRandom(w) - 0.5) * 4 });
+}
+
+/** A crook backed by a clerk nearby shrugs off most damage. */
+export const warded = (w: World, e: Enemy) => e.kind !== 'clerk' && w.enemies.some((c) => c.kind === 'clerk' && c.state !== 'down' && c.state !== 'held' && Math.hypot(c.x - e.x, c.z - e.z) < T.wardRange);
+
+const BREAKS: Tag[] = ['slam', 'throw', 'ram', 'draft', 'counter', 'slip', 'env', 'burn'];
+/** Barriers stop frontal blows. Get behind, hit from above, throw something, or counter. */
+function guarded(e: Enemy, dx: number, dz: number, tag: Tag) {
+  if (BREAKS.includes(tag)) return false;
+  const front = -(dx * Math.sin(e.facing) + dz * Math.cos(e.facing));
+  return (e.kind === 'barrier' && e.state !== 'stun' && front > 0.3) || (e.kind === 'charger' && e.state === 'charge');
 }
 
 /** Anything a hero can hit. */
 export interface Target {
   id: number; x: number; y: number; z: number; r: number; h: number;
-  apply(dmg: number, dx: number, dz: number, kb: number, by: Player | null): void;
+  apply(dmg: number, dx: number, dz: number, kb: number, by: Player | null, tag: Tag): void;
 }
 
-export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: number, kb: number) {
+export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: number, kb: number, tag: Tag = 'env') {
   if (e.state === 'down') return;
+  e.mad = true;
+  if (guarded(e, dx, dz, tag)) {
+    dmg *= 0.08; kb *= 0.15;
+    emit(w, 'block', e.x + Math.sin(e.facing), e.y + 1.3, e.z + Math.cos(e.facing));
+  } else if (e.kind === 'charger' && e.state === 'stun') dmg *= 1.8;
+  if (warded(w, e)) { dmg *= 0.25; emit(w, 'ward', e.x, e.y + 1.4, e.z); }
   e.hp -= dmg;
   e.hurt = 0.15;
-  e.mad = true;
-  const mass = e.kind === 'bruiser' ? 0.45 : 1;
+  if (tag === 'burn' && e.hp > 0) return;
+  const big = e.kind === 'bruiser' || e.kind === 'charger' || e.kind === 'lieutenant';
+  const mass = e.kind === 'lieutenant' ? 0.12 : big ? 0.45 : e.kind === 'barrier' ? 0.6 : 1;
   e.vx = dx * kb * mass; e.vz = dz * kb * mass;
   e.vy = Math.max(e.vy, kb * 0.32 * mass);
   if (e.hp <= 0) {
     e.state = 'down'; e.t = 0;
     e.vx *= 1.5; e.vz *= 1.5; e.vy = Math.max(e.vy, 9);
-    score(w, e.kind === 'bruiser' ? 150 : 60);
-    emit(w, 'down', e.x, e.y + 1.4, e.z, 1, e.kind);
-  } else if (e.state !== 'held' && (e.kind !== 'bruiser' || dmg > 30)) {
+    knockout(w, e);
+  } else if (e.state !== 'held' && e.kind !== 'drone' && e.kind !== 'lieutenant' && e.state !== 'charge' && dmg > 4 && (!big || dmg > 32)) {
     e.state = 'stun'; e.t = 0;
+  }
+}
+
+/** Everything that happens when a crook goes down, however it happened. */
+export function knockout(w: World, e: Enemy) {
+  score(w, e.kind === 'lieutenant' ? 2500 : e.max * 1.1);
+  emit(w, 'down', e.x, e.y + 1.4, e.z, 1, e.kind);
+  dropTokens(w, e.x, e.y, e.z, e.kind === 'lieutenant' ? 16 : e.elite ? 4 : 1);
+  if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
+  const c = w.crimes.find((q) => q.id === e.crime);
+  if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
+    emit(w, 'burst', e.x, e.y + 1, e.z, 4.5);
+    for (const o of w.enemies) if (o !== e && o.state !== 'down' && Math.hypot(o.x - e.x, o.z - e.z) < 4.5) { o.hp -= 30; o.hurt = 0.2; if (o.hp <= 0) { o.state = 'down'; o.t = 0; o.vy = 9; knockout(w, o); } }
+    for (const p of w.players) { const d = Math.hypot(p.x - e.x, p.z - e.z); if (d < 3.4 && Math.abs(p.y - e.y) < 3) hurtPlayer(w, p, 9, (p.x - e.x) / (d + 0.1), (p.z - e.z) / (d + 0.1), 10); }
   }
 }
 
@@ -48,19 +100,26 @@ export function targets(w: World): Target[] {
     if (e.state === 'down' || e.state === 'held') continue;
     out.push({
       id: e.id, x: e.x, y: e.y + 1, z: e.z, r: T.enemies[e.kind].r, h: 1.2,
-      apply: (d, dx, dz, kb) => { hurtEnemy(w, e, d, dx, dz, kb); landed(w, d); },
+      apply: (d, dx, dz, kb, _by, tag) => { landed(w, d, tag); hurtEnemy(w, e, d, dx, dz, kb, tag); },
     });
   }
   for (const c of w.crimes) {
-    if (c.after > 0) continue;
+    if (c.after > 0 || c.wait) continue;
+    if (c.kind === 'blimp') out.push({
+      id: c.id, x: c.x, y: c.y, z: c.z, r: 3, h: 2.4,
+      apply: (d, _dx, _dz, _kb, _by, tag) => { landed(w, d * 0.7, tag); c.hp -= d; c.hurt = 0.15; score(w, d * 0.4); },
+    });
+    if (c.kind === 'locks') c.spots.forEach((s, i) => {
+      if (!s.done) out.push({ id: c.id * 1000 + i, x: s.x, y: s.y + 1, z: s.z, r: 1.3, h: 1.4, apply: () => { s.done = true; } });
+    });
     if (c.kind === 'van') out.push({
       id: c.id, x: c.x, y: 1.3, z: c.z, r: 2, h: 1.6,
-      apply: (d) => { c.hp -= d; c.hurt = 0.15; c.speed *= 0.86; landed(w, d * 0.7); score(w, d * 0.4); },
+      apply: (d, _dx, _dz, _kb, _by, tag) => { landed(w, d * 0.7, tag); c.hp -= d; c.hurt = 0.15; c.speed *= 0.86; score(w, d * 0.4); },
     });
     if (c.kind === 'tram') out.push({
       id: c.id, x: c.x + (TRAM.len / 2 - 1), y: 1.6, z: c.z, r: 2, h: 2,
       // Only blows against its direction of travel slow it down.
-      apply: (d, dx) => { if (dx < 0.35) { c.hp -= d * 0.42; c.hurt = 0.15; landed(w, d * 0.4); } },
+      apply: (d, dx, _dz, _kb, _by, tag) => { if (dx < 0.35) { landed(w, d * 0.4, tag); c.hp -= d * 0.42; c.hurt = 0.15; } },
     });
   }
   const b = w.boss;
@@ -70,18 +129,18 @@ export function targets(w: World): Target[] {
       const a = b.angle + (i * Math.PI * 2) / 3;
       out.push({
         id: b.id * 1000 + i, x: b.x + Math.sin(a) * T.boss.r, y: 3.2, z: b.z + Math.cos(a) * T.boss.r, r: 1.3, h: 2.6,
-        apply: (d) => {
-          b.tanks[i] -= d; b.hurt = 0.12; landed(w, d * 0.6);
+        apply: (d, _dx, _dz, _kb, _by, tag) => {
+          landed(w, d * 0.6, tag); b.tanks[i] -= d; b.hurt = 0.12;
           if (b.tanks[i] <= 0) breakTank(w, i);
         },
       });
     }
     if (b.tanks.every((t) => t <= 0)) out.push({
       id: b.id * 1000 + 9, x: b.x, y: 3, z: b.z, r: 3, h: 4,
-      apply: (d, _dx, _dz, _kb, by) => {
+      apply: (d, _dx, _dz, _kb, by, tag) => {
         const full = by?.hero === 'freight';
         b.core -= full ? d : d * T.boss.resist;
-        b.hurt = 0.12; landed(w, d * 0.8);
+        b.hurt = 0.12; landed(w, d * 0.8, tag);
         if (!full) emit(w, 'denied', b.x, 5, b.z, 0, 'ARMORED');
       },
     });
@@ -102,27 +161,36 @@ function breakTank(w: World, i: number) {
 /** Hit everything within r of a point once per swing. Returns how many targets were struck. */
 export function strike(
   w: World, by: Player | null, x: number, y: number, z: number, r: number, dmg: number, kb: number,
-  dir: { x: number; z: number } | null, hits: number[] | null, vertical = 2.2,
+  dir: { x: number; z: number } | null, hits: number[] | null, vertical = 2.2, tag: Tag = 'env',
 ): number {
   let n = 0;
+  if (by) {
+    dmg *= freshness(w, tag) * (1 + lv(w, 'strong') * 0.12) * (tag === 'draft' ? 1 + lv(w, 'nib') * 0.25 : 1);
+    if (by.focus > 0 && tag !== 'burn') { dmg *= 1.7 + lv(w, 'timing') * 0.4; kb *= 1.4; }
+  }
   for (const t of targets(w)) {
     if (hits?.includes(t.id)) continue;
     const dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz);
     if (d > r + t.r || Math.abs(t.y - (y + 1)) > vertical + t.h) continue;
     const ux = dir ? dir.x : d > 0.01 ? dx / d : 0, uz = dir ? dir.z : d > 0.01 ? dz / d : 1;
     hits?.push(t.id);
-    t.apply(dmg, ux, uz, kb, by);
+    t.apply(dmg, ux, uz, kb, by, tag);
     emit(w, dmg >= 30 ? 'heavy' : 'hit', t.x, t.y, t.z, dmg);
     n++;
+  }
+  if (n && by && !FREE.includes(tag)) {
+    by.focus = 0;
+    w.moves.push(tag);
+    if (w.moves.length > 6) w.moves.shift();
   }
   return n;
 }
 
 /** Radial blast that also throws loose props around. */
-export function blast(w: World, by: Player | null, x: number, y: number, z: number, r: number, dmg: number, kb: number) {
-  strike(w, by, x, y, z, r, dmg, kb, null, null, 3);
+export function blast(w: World, by: Player | null, x: number, y: number, z: number, r: number, dmg: number, kb: number, tag: Tag = 'env') {
+  strike(w, by, x, y, z, r, dmg, kb, null, null, 3, tag);
   for (const p of w.props) {
-    if (p.state !== 'rest') continue;
+    if (p.state !== 'rest' && p.state !== 'drive') continue;
     const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
     if (d > r || Math.abs(p.y - y) > 4) continue;
     const s = p.kind === 'car' ? 0.45 : 1;
@@ -138,9 +206,9 @@ export function aimAt(w: World, p: Player, reach: number): { x: number; z: numbe
   let best: Target | null = null, bs = Infinity, bd = 0;
   for (const t of targets(w)) {
     const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
-    if (d > reach + t.r || Math.abs(t.y - p.y - 1) > 9) continue;
+    if (d > reach + t.r || Math.abs(t.y - p.y - 1) > 9 + d * 0.3) continue;
     const cos = d > 0.01 ? (dx * fx + dz * fz) / d : 1;
-    if (manual && cos < 0.8 && d > 2.2) continue;
+    if (manual && cos < 0.35 && d > 2.6) continue;
     const s = d * (1.6 - cos * 0.6);
     if (s < bs) { bs = s; best = t; bd = d; }
   }
@@ -151,12 +219,15 @@ export function aimAt(w: World, p: Player, reach: number): { x: number; z: numbe
 export function hurtPlayer(w: World, p: Player, dmg: number, dx: number, dz: number, kb: number) {
   if (p.invuln > 0 || p.ko > 0 || p.rider >= 0 || w.phase === 'won') return;
   if (p.hero === 'freight') { dmg *= 0.4; kb *= 0.2; }
-  if (p.hero === 'tonnage') { dmg *= 0.8; kb *= 0.6; }
+  if (p.hero === 'tonnage') { dmg *= 0.75; kb *= 0.6; }
+  dmg *= (1 - lv(w, 'hat') * 0.12) * (1 + w.heat * 0.2);
+  w.style *= 0.6;
   p.hp -= dmg;
   p.hurtT = 0; p.invuln = 0.55;
   p.vx += dx * kb; p.vz += dz * kb;
   if (p.ground) p.vy = kb * 0.3;
   emit(w, 'hurt', p.x, p.y + 1.2, p.z, dmg);
+  if (p.hp <= 0 && p.wind) { p.wind = false; p.hp = 40; p.invuln = 2; emit(w, 'snack', p.x, p.y + 2, p.z, 1, 'SECOND WIND'); return; }
   if (p.hp <= 0) {
     p.hp = 0; p.ko = T.koTime; w.combo = 0;
     w.score = Math.max(0, w.score - 250);

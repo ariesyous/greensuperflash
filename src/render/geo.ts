@@ -103,12 +103,39 @@ export class Geo {
     return this;
   }
 
+  /** Upright rectangle facing along nx,nz. Cheap flat detail for walls. */
+  quad(x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, color: number, glow = false) {
+    const c = [((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255, glow ? 0.75 : 1], n: V = [nx, 0, nz];
+    const a = (u: number, v: number): V => [x + (nz * u * w) / 2, y + (v * h) / 2, z - (nx * u * w) / 2];
+    this.tri(a(-1, -1), a(1, -1), a(1, 1), n, c); this.tri(a(-1, -1), a(1, 1), a(-1, 1), n, c);
+    return this;
+  }
+
+  /** Flat convex polygon in one colour, with optional walls dropping from its edge. */
+  plate(points: [number, number][], y: number, color: number, drop = 0, wall = color) {
+    const rgb = (q: number) => [((q >> 16) & 255) / 255, ((q >> 8) & 255) / 255, (q & 255) / 255, 1], c = rgb(color), d = rgb(wall);
+    const v = points.map(([x, z]): V => [x, y, z]);
+    for (let i = 1; i < v.length - 1; i++) this.tri(v[0], v[i], v[i + 1], [0, 1, 0], c);
+    if (drop) {
+      const mx = points.reduce((s, p) => s + p[0], 0) / points.length, mz = points.reduce((s, p) => s + p[1], 0) / points.length;
+      v.forEach((a, i) => {
+        const b = v[(i + 1) % v.length]; let n = unit([b[2] - a[2], 0, a[0] - b[0]]);
+        if (n[0] * (a[0] - mx) + n[2] * (a[2] - mz) < 0) n = [-n[0], 0, -n[2]];
+        const lo = (q: V): V => [q[0], y - drop, q[2]];
+        this.tri(a, b, lo(b), n, d); this.tri(a, lo(b), lo(a), n, d);
+      });
+    }
+    return this;
+  }
+
   /** Flat convex polygon on the ground. */
   poly(points: [number, number][], y: number) {
     const v = points.map(([x, z]): V => [x, y, z]);
     for (let i = 1; i < v.length - 1; i++) this.tri(v[0], v[i], v[i + 1], [0, 1, 0], [0, 0, 0, 1]);
     return this;
   }
+
+  get empty() { return !this.idx.length; }
 
   build(name: string, scene: Scene): Mesh {
     const m = new Mesh(name, scene), d = new VertexData();

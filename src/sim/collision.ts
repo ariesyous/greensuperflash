@@ -1,4 +1,4 @@
-import { BOUNDS, CITY } from './city';
+import { BOUNDS, CITY, SLOPES, type Slope } from './city';
 import type { Build, World } from './types';
 
 export const STEP = 0.6;
@@ -21,11 +21,18 @@ function rampHeight(b: Build, u: number) {
   return b.y + RAMP.top * b.scale * clamp((u + len / 2) / len, 0, 1);
 }
 
+const slopeHeight = (s: Slope, u: number) => s.top * clamp((u + s.len / 2) / s.len, 0, 1);
+
 /** Highest surface a body at height y can stand on. */
 export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): number {
   let best = 0;
   for (const b of CITY) {
     if (b.top > best && y >= b.top - STEP && x > b.x0 - r * 0.5 && x < b.x1 + r * 0.5 && z > b.z0 - r * 0.5 && z < b.z1 + r * 0.5) best = b.top;
+  }
+  for (const s of SLOPES) {
+    if (Math.abs(x - s.x) > 13 || Math.abs(z - s.z) > 13) continue;
+    const { u, v } = toLocal(s, x, z), h = slopeHeight(s, u);
+    if (Math.abs(u) <= s.len / 2 + 0.2 && Math.abs(v) <= s.wid / 2 && h > best && y >= h - 1.6) best = h;
   }
   for (const b of w.builds) {
     if (!solid(b)) continue;
@@ -39,6 +46,12 @@ export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): num
     if (TRAM.top > best && y >= TRAM.top - STEP && Math.abs(x - c.x) < TRAM.len / 2 && Math.abs(z - c.z) < TRAM.wid / 2) best = TRAM.top;
   }
   return best;
+}
+
+/** Would a small object at this point be inside something solid? */
+export function blocked(w: World, x: number, y: number, z: number): boolean {
+  if (CITY.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < b.top && y > b.base)) return true;
+  return w.builds.some((b) => { if (b.kind !== 'wall') return false; const l = toLocal(b, x, z); return Math.abs(l.u) < (WALL.len * b.scale) / 2 && Math.abs(l.v) < (WALL.wid * b.scale) / 2 && y < b.y + WALL.top * b.scale; });
 }
 
 export interface Contact { hit: boolean; nx: number; nz: number; top: number; build: number }
@@ -66,9 +79,18 @@ function pushBox(p: { x: number; z: number }, r: number, x0: number, x1: number,
 export function collide(w: World, p: { x: number; y: number; z: number }, r: number, ignoreTram = false): Contact {
   const out: Contact = { hit: false, nx: 0, nz: 0, top: 0, build: -1 };
   for (const b of CITY) {
-    if (p.y >= b.top - STEP) continue;
+    if (p.y >= b.top - STEP || p.y < b.base - 2.4) continue;
     if (p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) continue;
     pushBox(p, r, b.x0, b.x1, b.z0, b.z1, out, b.top);
+  }
+  for (const s of SLOPES) {
+    const l = toLocal(s, p.x, p.z), hl = s.len / 2, hw = s.wid / 2;
+    if (Math.abs(l.u) > hl + r || Math.abs(l.v) > hw + r || p.y >= slopeHeight(s, l.u) - 1.6) continue;
+    const q = { x: l.u, z: l.v };
+    if (!pushBox(q, r, -hl, hl, -hw, hw, out, slopeHeight(s, l.u))) continue;
+    const sn = Math.sin(s.angle), cs = Math.cos(s.angle), nu = out.nx, nv = out.nz;
+    p.x = s.x + q.x * sn + q.z * cs; p.z = s.z + q.x * cs - q.z * sn;
+    out.nx = nu * sn + nv * cs; out.nz = nu * cs - nv * sn;
   }
   for (const b of w.builds) {
     if (!solid(b)) continue;

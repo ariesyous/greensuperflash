@@ -1,8 +1,9 @@
 import { T } from '../config/tuning';
 import { GLOVE_SPOTS } from './city';
-import { floorAt } from './collision';
+import { blocked, floorAt, toLocal, WALL } from './collision';
 import { aimAt, blast, emit, hurtPlayer, score, strike, targets } from './combat';
 import { BLUEPRINTS, type Build, type Player, type World } from './types';
+import { lv } from './upgrades';
 import { speedOf } from './heroes/shared';
 
 const G = T.glove;
@@ -22,6 +23,13 @@ export function findGlove(w: World) {
 export function draft(w: World, p: Player) {
   if (!p.glove || p.gloveCd > 0) return;
   const kind = BLUEPRINTS[p.bp], cost = G.cost[kind];
+  if (kind === 'planes') {
+    if (p.ink - cost < G.debtFloor) { emit(w, 'denied', p.x, p.y + 3, p.z, 0, 'OUT OF INK'); return; }
+    const hot = p.ink < cost;
+    p.ink -= cost; p.gloveCd = 0.3;
+    launchPlanes(w, p, hot ? G.planes * 2 : G.planes);
+    return;
+  }
   if (p.ink - cost < G.debtFloor) { emit(w, 'denied', p.x, p.y + 3, p.z, 0, 'OUT OF INK'); return; }
   const over = p.ink < cost;
   p.ink -= cost;
@@ -29,25 +37,52 @@ export function draft(w: World, p: Player) {
   const a = aimAt(w, p, kind === 'hammer' ? 14 : 9), s = speedOf(p), scale = over ? G.overScale : 1;
   const moving = kind === 'ramp' && s > 4;
   const dx = moving ? p.vx / s : a.x, dz = moving ? p.vz / s : a.z;
-  let dist = kind === 'ramp' ? 4.5 * scale + 1.4 + s * 0.14 : kind === 'wall' ? 4.5 + s * 0.16 : kind === 'cannon' ? 3.4 : 7;
+  let dist = kind === 'ramp' ? 4.5 * scale + 1.4 + s * 0.14 : kind === 'wall' ? 4.5 + s * 0.16 : kind === 'cannon' ? 3.4 : kind === 'spring' ? 3 + s * 0.2 : 7;
   if (kind === 'hammer' && a.t) dist = a.d;
   const x = p.x + dx * dist, z = p.z + dz * dist;
-  w.builds.push({
-    id: w.nextId++, kind, x, z, y: floorAt(w, x, z, p.y + 0.5), angle: Math.atan2(dx, dz),
-    scale, over, t: 0, life: G.life[kind] * (over ? 0.75 : 1), cd: 0, hp: 60 * scale, by: p.id,
-  });
+  const copies = lv(w, 'twin') && (kind === 'cannon' || kind === 'hammer') ? [-1, 1] : [0];
+  for (const c of copies) {
+    const u = x + dz * c * 2.4 * scale, v = z - dx * c * 2.4 * scale;
+    w.builds.push({
+      id: w.nextId++, kind, x: u, z: v, y: floorAt(w, u, v, p.y + 0.5), angle: Math.atan2(dx, dz),
+      scale, over, t: 0, life: G.life[kind] * (over ? 0.75 : 1) * (kind === 'hammer' ? 1 : 1 + lv(w, 'nib') * 0.15), cd: 0, hp: 60 * scale, by: p.id,
+    });
+  }
   p.facing = Math.atan2(dx, dz);
   emit(w, 'build', x, p.y + 1, z, over ? 1 : 0, kind);
 }
 
+/** Folded darts that curve toward separate targets. */
+export function launchPlanes(w: World, p: Player, n: number) {
+  for (let k = 0; k < n; k++) {
+    const a = p.facing + (k - (n - 1) / 2) * 0.5, y = p.y + 1.6;
+    w.shots.push({ id: w.nextId++, kind: 'plane', x: p.x, y, z: p.z, px: p.x, py: y, pz: p.z, vx: Math.sin(a) * 20, vy: 6, vz: Math.cos(a) * 20, dmg: G.planeDmg, t: 0, by: p.id });
+  }
+  emit(w, 'build', p.x, p.y + 1.6, p.z, 0, 'planes');
+}
+
+/** Springs fling whoever touches them: heroes up, crooks up and away. */
+function spring(w: World, b: Build) {
+  const reach = 1.7 * b.scale, up = G.springUp * (b.over ? 1.4 : 1);
+  for (const p of w.players) if (p.rider < 0 && p.ko <= 0 && p.vy <= 2 && Math.hypot(p.x - b.x, p.z - b.z) < reach && Math.abs(p.y - b.y) < 1.2) {
+    p.vy = up; p.y = b.y + 1.25; p.ground = false; p.atkT = 0;
+    emit(w, 'spring', b.x, b.y + 0.5, b.z);
+  }
+  for (const e of w.enemies) if (e.state !== 'down' && e.state !== 'held' && e.kind !== 'lieutenant' && Math.hypot(e.x - b.x, e.z - b.z) < reach && Math.abs(e.y - b.y) < 1.2) {
+    e.y = b.y + 1.25; e.vy = up * 0.8; e.state = 'stun'; e.t = 0; e.hp -= 12; e.hurt = 0.2; e.vx = Math.sin(b.angle) * 7; e.vz = Math.cos(b.angle) * 7;
+    emit(w, 'spring', b.x, b.y + 0.5, b.z);
+  }
+}
+
 function burst(w: World, b: Build) {
   const owner = w.players.find((p) => p.id === b.by) ?? null;
-  blast(w, owner, b.x, b.y, b.z, G.burstRadius, G.burstDmg, 18);
-  for (const p of w.players) {
+  const red = lv(w, 'redink'), r = G.burstRadius * (1 + red * 0.3);
+  blast(w, owner, b.x, b.y, b.z, r, G.burstDmg * (1 + red * 0.5), 18, 'draft');
+  if (!red) for (const p of w.players) {
     const d = Math.hypot(p.x - b.x, p.z - b.z);
     if (d < G.burstRadius && Math.abs(p.y - b.y) < 5) hurtPlayer(w, p, 12, (p.x - b.x) / (d + 0.1), (p.z - b.z) / (d + 0.1), 16);
   }
-  emit(w, 'burst', b.x, b.y + 1.5, b.z, G.burstRadius);
+  emit(w, 'burst', b.x, b.y + 1.5, b.z, r);
 }
 
 export function stepBuilds(w: World, dt: number) {
@@ -61,9 +96,10 @@ export function stepBuilds(w: World, dt: number) {
     }
     if (b.kind === 'hammer' && b.cd === 0 && b.t >= G.hammerDelay) {
       b.cd = 1;
-      blast(w, owner, b.x, b.y, b.z, G.hammerRadius * b.scale, G.hammerDmg * (b.over ? 1.6 : 1), 22);
+      blast(w, owner, b.x, b.y, b.z, G.hammerRadius * b.scale, G.hammerDmg * (b.over ? 1.6 : 1), 22, 'draft');
       emit(w, 'shock', b.x, b.y + 0.3, b.z, G.hammerRadius * b.scale);
     }
+    if (b.kind === 'spring') spring(w, b);
     if (b.kind === 'cannon') {
       b.cd -= dt;
       if (b.cd <= 0) {
@@ -90,6 +126,14 @@ export function stepBuilds(w: World, dt: number) {
   w.builds = w.builds.filter((b) => b.t !== Infinity);
 }
 
+function steer(w: World, s: World['shots'][number], dt: number) {
+  const list = targets(w).filter((t) => Math.hypot(t.x - s.x, t.z - s.z) < 28).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z));
+  const t = list[s.id % Math.min(4, Math.max(1, list.length))];
+  if (!t) return;
+  const dx = t.x - s.x, dy = t.y - s.y, dz = t.z - s.z, d = Math.hypot(dx, dy, dz) || 1, k = Math.min(1, dt * 9), v = 32;
+  s.vx += ((dx / d) * v - s.vx) * k; s.vy += ((dy / d) * v - s.vy) * k; s.vz += ((dz / d) * v - s.vz) * k;
+}
+
 export function stepShots(w: World, dt: number) {
   for (const s of w.shots) {
     s.t += dt;
@@ -102,12 +146,17 @@ export function stepShots(w: World, dt: number) {
         hurtPlayer(w, p, s.dmg, s.vx / v, s.vz / v, 8);
         s.t = 99;
       }
-      for (const b of w.builds) if (b.kind === 'wall' && Math.hypot(b.x - s.x, b.z - s.z) < 4) { b.hp -= 6; s.t = 99; }
+      for (const b of w.builds) {
+        if (b.kind !== 'wall') continue;
+        const l = toLocal(b, s.x, s.z);
+        if (Math.abs(l.u) < WALL.len * b.scale && Math.abs(l.v) < (WALL.wid * b.scale) / 2 && s.y < b.y + WALL.top * b.scale) { b.hp -= 6; s.t = 99; }
+      }
     } else {
-      const owner = w.players.find((p) => p.id === s.by) ?? null, v = Math.hypot(s.vx, s.vz) || 1;
-      if (strike(w, owner, s.x, s.y - 1, s.z, 0.6, s.dmg, 7, { x: s.vx / v, z: s.vz / v }, null, 1)) s.t = 99;
+      if (s.kind === 'plane' && s.t > 0.22) steer(w, s, dt);
+      const owner = w.players.find((p) => p.id === s.by) ?? null, v = Math.hypot(s.vx, s.vz) || 1, wave = s.kind === 'wave';
+      if (strike(w, owner, s.x, s.y - 1, s.z, wave ? 2 : 0.7, s.dmg, wave ? 16 : 7, { x: s.vx / v, z: s.vz / v }, null, wave ? 2 : 1, 'draft') && (!wave || s.t > 0.5)) s.t = 99;
     }
-    if (s.y < 0 || floorAt(w, s.x, s.z, 99) > s.y + 0.4) s.t = 99;
+    if (s.y < 0 || (s.kind === 'clamp' || s.kind === 'bolt' ? blocked(w, s.x, s.y, s.z) : false)) s.t = 99;
   }
   w.shots = w.shots.filter((s) => s.t < 2.5);
 }

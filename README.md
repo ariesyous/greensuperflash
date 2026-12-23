@@ -1,39 +1,49 @@
 # Merge Lane
 
-A free 3D superhero game that runs in the browser, on computers and phones. Two original heroes protect the bay city of Port Meridian, and can fuse into one.
+A free 3D superhero game that runs in the browser, on computers and phones. Pick one of two original heroes, clean up the bay city of Port Meridian, and build a different hero every run.
 
 - **Quickstep**, a courier who builds momentum, runs up walls and skims across water
 - **Tonnage**, a dockworker who flies, throws cars and drops like an anvil
-- **Freight Train**, the two of them merged, for 20 seconds at a time
-- **The Drafting Glove**, hidden somewhere in the city, which builds ramps, walls, cannons and hammers out of light
+- **Freight Train**, when a full Merge meter brings your partner in for 20 seconds
+- **The Drafting Glove**, hidden nearby in every run, which drafts planes, hammers, cannons, walls, ramps and springs out of light
 
-Stop ten crimes by the Levy, a gang that charges for everything, and the Toll Collector comes out to settle up.
+## How a run goes
+
+1. Calls come in, usually two at once. Pick one by what it is and what it pays.
+2. Each finished job offers three upgrades. Take one.
+3. After four jobs a lieutenant of the Levy, a gang that charges for everything, calls you out.
+4. After twelve jobs and two lieutenants, the Toll Collector comes to settle up.
+
+Between jobs there are toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks harder Surcharge levels. Progress is saved in your browser.
+
+Repeating one move makes it weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
 
 ## Controls
 
 | | Keyboard and mouse | Gamepad | Touch |
 |---|---|---|---|
 | Move | WASD | Left stick | Left thumb |
-| Attack, grab, throw | Left click or J | X | Hit (drag to aim) |
+| Look | Mouse or arrow keys | Right stick | Drag on the right |
+| Attack, grab, throw | Left click or J | X | Hit |
 | Special | Right click or K | Y | Slip / Drop / Stop |
-| Jump, fly up / down | Space / Ctrl or C | A / B | Jump / Down |
-| Swap hero | Q | Left bumper | Swap |
+| Jump, fly up / down | Space / Ctrl or C | A / Left bumper | Jump / Down |
+| Dodge | Shift | B | Dodge |
 | Merge | E | Right bumper | Merge |
-| Draft / choose blueprint | F / 1 to 4 | Right / left trigger | Draft / tap one |
-| Pause | Esc or P | Start | II |
+| Draft / choose blueprint | F / 1 to 6, Q, R or wheel | Right / left trigger | Draft / tap one |
+| Pause, switch hero | Esc or P | Start | II |
 
 ## Development
 
 ```
 npm install
 npm run dev      # play locally
-npm test         # simulation tests, including a bot that finishes full runs
+npm test         # simulation tests, including bots that finish full runs
 npm run build    # type check and build to dist/
 ```
 
-- `src/config/tuning.ts` holds every speed, damage and timer value.
+- `src/config/tuning.ts` holds the speeds, damage and timers. `src/sim/upgrades.ts` lists the upgrades.
 - `src/sim` is the whole game with no graphics. It runs in fixed steps from one `InputFrame` per player, and the same seed and inputs always give the same result.
-- `src/render`, `src/ui`, `src/audio` and `src/input` draw it, play it and feed it.
+- `src/render` draws a small picture and scales it up with hard pixels. `camera.ts` is the behind-the-hero camera, `city.ts` the buildings and streets.
 - `src/net/transport.ts` is where co-op will plug in. The simulation already supports two players, including the shared merge.
 
 All art is built in code and all sound is synthesised, so there are no asset files.
