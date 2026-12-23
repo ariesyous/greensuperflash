@@ -5,20 +5,24 @@ import type { World } from '../sim/types';
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
 
+interface Settable { set(x: number, y: number, z: number): unknown }
+
 /** Follows behind the hero's shoulder. Turned by the player, and drifts back behind them when left alone. */
 export class ChaseCam {
-  yaw = 0; pitch = 0.22; fov = 1; roll = 0;
+  /** There is no roll on purpose: the horizon always stays level. `pitch` is the player's aim plus the wall-run tilt. */
+  yaw = 0; pitch = 0.22; fov = 1;
   x = 0; y = 4; z = -40;
   /** How strongly it swings behind the hero by itself. Touch players rely on this most. */
   follow = 1;
+  private aim = 0.22; private lift = 0;
   private idle = 9; private dist = 7; private pivot = { x: 0, y: 2, z: -31 }; private shake = 0; private t = 0;
 
   look(dx: number, dy: number) {
     if (!dx && !dy) return;
-    this.yaw = wrap(this.yaw + dx); this.pitch = Math.max(-0.75, Math.min(1.15, this.pitch + dy)); this.idle = 0;
+    this.yaw = wrap(this.yaw + dx); this.aim = Math.max(-0.75, Math.min(1.15, this.aim + dy)); this.idle = 0;
   }
   kick(n: number) { this.shake = Math.min(1, Math.max(this.shake, n)); }
-  snap(w: World) { const p = w.players[0]; this.yaw = p.facing; this.pitch = 0.22; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
+  snap(w: World) { const p = w.players[0]; this.yaw = p.facing; this.pitch = this.aim = 0.22; this.lift = 0; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
 
   /** How close the camera has been squeezed to the hero, in metres. */
   get gap() { return Math.hypot(this.x - this.pivot.x, this.y - this.pivot.y, this.z - this.pivot.z); }
@@ -28,7 +32,7 @@ export class ChaseCam {
     this.t += dt; this.idle += dt;
     const hx = lerp(p.px, p.x, k), hy = lerp(p.py, p.y, k), hz = lerp(p.pz, p.z, k);
     let want = big ? 7.6 : 6.2, side = 0.55, lens = 0.98;
-    if (title) { this.yaw = Math.sin(this.t * 0.25) * 0.4 + 0.25; this.pitch = 0.06; want = 6.4; side = -2.1; lens = 0.85; }
+    if (title) { this.yaw = Math.sin(this.t * 0.25) * 0.4 + 0.25; this.aim = 0.06; want = 6.4; side = -2.1; lens = 0.85; }
     else {
       want += Math.min(2.2, v * 0.05) + (w.boss ? 4.5 : 0) + (p.hero === 'freight' ? 1.6 : 0);
       lens += Math.min(0.34, Math.max(0, v - 10) * 0.0115); // the street stretches at speed
@@ -36,9 +40,12 @@ export class ChaseCam {
         const d = wrap(Math.atan2(p.vx, p.vz) - this.yaw);
         // Ease round for gentle turns. Running straight at the camera should not spin it.
         this.yaw = wrap(this.yaw + Math.sin(d) * Math.min(1, v / 16) * 1.9 * this.follow * dt);
-        this.pitch = lerp(this.pitch, p.wall ? -0.5 : p.flying ? 0.26 : 0.2, 1 - Math.exp(-dt * 1.3));
-      } else if (p.wall) this.pitch = lerp(this.pitch, -0.45, 1 - Math.exp(-dt * 4));
+        this.aim = lerp(this.aim, p.flying ? 0.26 : 0.2, 1 - Math.exp(-dt * 1.3));
+      }
     }
+    // Look up the wall while running up it, then always come back to where the player was aiming.
+    this.lift = lerp(this.lift, p.wall && !title ? -0.6 : 0, 1 - Math.exp(-dt * (p.wall ? 4 : 5)));
+    this.pitch = Math.max(-0.75, this.aim + this.lift);
     const m = title ? 1 : 1 - Math.exp(-dt * 15), q = this.pivot;
     if (Math.hypot(hx - q.x, hz - q.z) > 25) { q.x = hx; q.z = hz; }
     q.x = lerp(q.x, hx, m); q.z = lerp(q.z, hz, m); q.y = lerp(q.y, hy + (title ? 1.35 : big ? 2.5 : 2), title ? 1 : 1 - Math.exp(-dt * 12));
@@ -53,7 +60,11 @@ export class ChaseCam {
     this.shake = Math.max(0, this.shake - dt * 2.6);
     const s = this.shake * this.shake * 0.55;
     this.x = q.x + ox * f + Math.sin(this.t * 71) * s; this.y = Math.max(0.45, q.y + oy * f + Math.cos(this.t * 83) * s); this.z = q.z + oz * f;
-    this.roll = Math.sin(this.t * 63) * s * 0.05;
+  }
+
+  /** Point a Babylon camera the same way. Roll stays at zero: changing it leaves Babylon's up vector stale, which tilts every later turn. */
+  aimAt(cam: { position: Settable; rotation: Settable; fov: number }) {
+    cam.position.set(this.x, this.y, this.z); cam.rotation.set(this.pitch, this.yaw, 0); cam.fov = this.fov;
   }
 
   /** Fraction of the way from the hero to the wanted spot before something solid is in the way. */

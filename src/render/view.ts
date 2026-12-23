@@ -168,7 +168,7 @@ export class View {
     this.fx.update(dt, this.cam);
     this.cam.update(w, k, dt, title);
     const cam = this.camera, q2 = this.cam;
-    cam.position.set(q2.x, q2.y, q2.z); cam.rotation.set(q2.pitch, q2.yaw, q2.roll); cam.fov = q2.fov;
+    q2.aimAt(cam);
     this.sky.position.set(q2.x, q2.y, q2.z);
     const h = w.players[0], eye = q2.project(h.x, h.y + 1.3, h.z, this.aspect), H = this.engine.getRenderHeight();
     this.mats.solid.setVector4('peek', new Vector4(eye.x * this.engine.getRenderWidth(), (1 - eye.y) * H, eye.depth - (h.hero === 'quickstep' ? 1.3 : 1.9), H * 0.27));
