@@ -33,6 +33,8 @@ const SURPRISES: Record<string, [string, string]> = { blackout: ['Blackout!', 'T
 const TOOL_NAMES = { square: 'Set Square', compass: 'Compass', crane: 'Crane' };
 const TWISTS: Record<Twist, string> = { '': '', rush: 'Rush job: less time', drones: 'Drones overhead', volatile: 'Volatile: crooks explode' };
 const PAYS: Record<Reward, string> = { hero: 'Hero upgrade', glove: 'Glove upgrade', tokens: 'Tokens', merge: 'Full Merge meter' };
+/** For phones, where two calls have to fit on two lines. */
+const PAYS_SHORT: Record<Reward, string> = { hero: 'upgrade', glove: 'glove', tokens: 'tokens', merge: 'meter' };
 const TINT = { quickstep: '#4fd0c8', tonnage: '#f6bf26', plumbline: '#b48bff', freight: '#f47b35' };
 const RANKS = ['', 'Brisk', 'Bold', 'Blazing', 'Headline'];
 const KINDS = { quickstep: 'Quickstep', tonnage: 'Tonnage', plumbline: 'Plumbline', any: 'Any hero', glove: 'Drafting Glove', merge: 'Freight Train' };
@@ -84,11 +86,10 @@ export class Hud {
         <div class="foe" data-q="foe" hidden><b data-q="foeT"></b><div class="bar"><i data-q="foeB"></i></div></div></div>
       <div class="score"><div class="n disp" data-q="score">0</div><div class="c disp" data-q="combo"></div><div class="s" data-q="solved"></div></div>
       <div class="style disp" data-q="style" hidden><span data-q="styleT"></span><div class="bar"><i data-q="styleB"></i></div></div>
-      <div class="lines" data-q="lines"></div><div class="slow" data-q="slow"></div><div class="place disp" data-q="place"></div>
+      <div class="lines" data-q="lines"></div><div class="slow" data-q="slow"></div>
       <button class="round mute" data-q="mute" aria-label="Sound on or off">♪</button><button class="round pausebtn" data-q="pause" aria-label="Pause">II</button>
       <canvas class="map" width="304" height="304" data-q="map"></canvas>
       <div class="cross" data-q="cross" hidden><i></i><i></i><i></i><i></i></div>
-      <div class="tip panel" data-q="tip" hidden></div>
       <div class="touch" data-q="touch"><div class="zone" data-q="zone"></div><div class="zone look" data-q="look"></div><div class="stick" data-q="stick" style="left:92px;top:calc(100% - 88px)"><i></i></div>
         <button class="pad big" data-btn="Attack" style="right:22px;bottom:20px" data-q="tAttack">Hit</button>
         <button class="pad" data-btn="Special" style="right:120px;bottom:16px" data-q="tSpecial">Slip</button>
@@ -97,7 +98,8 @@ export class Hud {
         <button class="pad" data-btn="Down" style="right:174px;bottom:82px" data-q="tDown">Down</button>
         <button class="pad" data-btn="Merge" style="right:92px;bottom:158px" data-q="tMerge">Merge</button>
         <button class="pad" data-btn="Glove" style="right:190px;bottom:10px" data-q="tGlove">Draft</button></div>
-      <div class="kit" data-q="kit" hidden></div></div>`);
+      <div class="kit" data-q="kit" hidden></div>
+      <div class="feed" data-q="feed"><div class="tip panel" data-q="tip" hidden></div><div class="place disp" data-q="place"></div></div></div>`);
     this.root.append(this.hud, el('<div class="screen turn"><div class="disp">Turn your phone sideways to play</div></div>'));
     for (const n of this.hud.querySelectorAll<HTMLElement>('[data-q]')) this.q[n.dataset.q!] = n;
     this.kit = BLUEPRINTS.map((b, i) => {
@@ -107,6 +109,9 @@ export class Hud {
       return n;
     });
     this.arrows = [0, 1, 2, 3, 4, 5, 6, 7].map(() => { const n = el('<div class="mark" hidden><i></i><span></span></div>'); this.hud.append(n); return n; });
+    // Callouts, tips and place names. On phones they stack up under the health panel, which grows as heroes gain bars.
+    this.hud.append(this.q.feed);
+    new ResizeObserver(() => { this.q.feed.style.top = `${this.q.hero.offsetTop + this.q.hero.offsetHeight + 10}px`; }).observe(this.q.hero);
     this.q.mute.addEventListener('click', () => { this.q.mute.style.opacity = this.onMute() ? '.45' : '1'; this.q.mute.blur(); });
     this.q.pause.addEventListener('click', () => { this.q.pause.blur(); this.onPause(); });
     input.bindTouch(this.q.zone, this.q.look, this.q.stick, this.q.stick.firstElementChild as HTMLElement, this.hud.querySelectorAll<HTMLElement>('.pad'));
@@ -191,7 +196,7 @@ export class Hud {
   opening() {
     this.hud.querySelectorAll('.shout').forEach((n) => n.remove());
     const n = el('<div class="shout opening disp"><small>The Levy charges for everything</small>Break their stuff</div>');
-    this.hud.append(n); this.tipT = 3.4; this.q.tip.hidden = true; setTimeout(() => n.remove(), 3400);
+    this.q.feed.prepend(n); this.tipT = 3.4; this.q.tip.hidden = true; setTimeout(() => n.remove(), 3400);
   }
 
   /** Three upgrade cards. The city is frozen until one is taken. */
@@ -232,7 +237,7 @@ export class Hud {
     if (!c) {
       const duel = live.find((k) => k.kind === 'duel');
       this.text('jobT', duel ? LTS[w.cast[w.act % 2]] : live.length > 1 ? 'Two calls. Pick one' : w.solved || w.lost ? 'Call coming in' : 'Trouble ahead');
-      this.text('jobD', duel ? 'is waiting for you' : live.length > 1 ? 'Follow a marker to take the job' : 'Follow the gold marker'); this.fill('jobB', 1);
+      this.text('jobD', duel ? 'is waiting for you' : this.input.device === 'touch' ? live.map((k) => (live.length > 1 ? `${JOBS[k.kind][0]}: ${TURF[k.home]}, ${PAYS_SHORT[k.reward]}` : `${this.stake(w, k)}. ${PAYS[k.reward]}`)).join('\n') : live.length > 1 ? 'Follow a marker to take the job' : 'Follow the gold marker'); this.fill('jobB', 1);
       return;
     }
     let d = JOBS[c.kind][1], v = c.hp / c.max;
@@ -277,6 +282,7 @@ export class Hud {
     if (m && m.rider < 0 && p.rider < 0) { const s = { x: m.x, y: m.y + 3.6, z: m.z, label: m.ko > 0 ? 'Partner is down' : m.mergeT > 0 ? 'Wants to merge!' : NAMES[m.hero], tone: m.mergeT > 0 ? 'gold' : 'mate' }; if (dist(s) > 16 || m.ko > 0 || m.mergeT > 0) spots.push(s); }
     spots = spots.sort((a, b) => dist(a) - dist(b)).slice(0, this.arrows.length);
     const taken: { l: number; r: number; t: number; b: number }[] = [], job = this.q.job, jobLow = job.hidden ? 0 : job.offsetTop + job.offsetHeight + 4, jobL = job.hidden ? 0 : job.getBoundingClientRect().left, jobR = jobL + job.offsetWidth;
+    const feed = this.input.device === 'touch' && this.q.feed.querySelector('.shout, .tip:not([hidden])') ? this.q.feed.getBoundingClientRect() : null;
     this.arrows.forEach((n, i) => {
       const s = spots[i];
       n.hidden = !s;
@@ -292,6 +298,7 @@ export class Hud {
       // The nearest goal keeps its place. Anything that would cover it moves up, out of the way.
       const [wide, high] = this.sizes.get(m) ?? [80, 34], box = () => (off ? { l: x - wide / 2, r: x + wide / 2, t: y - 14, b: y + 19 + high } : { l: x - wide / 2, r: x + wide / 2, t: y - 19 - high, b: y + 14 });
       const b0 = box(); if (b0.t < jobLow && b0.r > jobL && b0.l < jobR) y += jobLow - b0.t; // keep clear of the job panel
+      const b1 = box(); if (feed && b1.l < feed.right && b1.t < feed.bottom && b1.b > feed.top) x += feed.right + 6 - b1.l; // and of the callouts
       for (let k = 0; k < taken.length; k++) {
         const a2 = box(), hit = taken.find((q) => a2.l < q.r && a2.r > q.l && a2.t < q.b && a2.b > q.t);
         if (!hit) break;
@@ -306,8 +313,11 @@ export class Hud {
   /** What a waiting call is, which district it decides, what it pays, and how long it will wait. */
   private call(w: World, c: World['crimes'][number]) {
     const left = Math.ceil(patience(w, c)), late = left <= 25 && w.solved > 0;
-    return `${JOBS[c.kind][0]}<br>${w.free.includes(c.home) ? 'Defends' : 'Frees'} ${TURF[c.home]}<br>${late ? `<b>Gone in ${Math.max(0, left)}s</b>` : PAYS[c.reward]}${c.twist ? `<br>${TWISTS[c.twist]}` : ''}`;
+    if (this.input.device === 'touch') return `${JOBS[c.kind][0]}${late ? `<br><b>Gone in ${Math.max(0, left)}s</b>` : ''}`; // the job panel has the rest
+    return `${JOBS[c.kind][0]}<br>${this.stake(w, c)}<br>${late ? `<b>Gone in ${Math.max(0, left)}s</b>` : PAYS[c.reward]}${c.twist ? `<br>${TWISTS[c.twist]}` : ''}`;
   }
+
+  private stake(w: World, c: World['crimes'][number]) { return `${w.free.includes(c.home) ? 'Defends' : 'Frees'} ${TURF[c.home]}`; }
 
   private sizes = new Map<HTMLElement, [number, number]>();
 
@@ -351,6 +361,7 @@ export class Hud {
 
   /** One-time hints, shown when they become relevant. */
   private tips(w: World, dt: number) {
+    if (this.input.device === 'touch' && this.q.feed.querySelector('.shout')) return; // the callout has the space, so the tip waits its turn
     this.tipT -= dt;
     if (this.tipT > 0) return;
     this.q.tip.hidden = true;
@@ -404,11 +415,13 @@ export class Hud {
     this.hud.querySelectorAll('.shout').forEach((n) => n.remove());
     const n = el('<div class="shout disp"></div>'); n.textContent = big;
     if (small) { const s = document.createElement('small'); s.textContent = small; n.append(s); }
-    this.hud.append(n); setTimeout(() => n.remove(), 1900);
+    this.q.feed.prepend(n); setTimeout(() => n.remove(), 1900);
   }
 
   private pow(e: GameEvent, text: string, color: string, size: number) {
-    if (this.pows.length > 9) this.pows.shift()!.remove();
+    const touch = this.input.device === 'touch'; // small screens get smaller words, and fewer at once
+    if (touch) size = Math.max(13, size * 0.45);
+    if (this.pows.length > (touch ? 2 : 9)) this.pows.shift()!.remove();
     const s = this.view.project(e.x, e.y + 1.2, e.z); if (!s.front) return;
     const n = el('<div class="pow disp"></div>');
     n.textContent = text; n.style.cssText = `left:${s.x}px;top:${s.y}px;color:${color};font-size:${size}px;--r:${Math.random() * 24 - 12}deg`;
