@@ -249,7 +249,7 @@ export class View {
     } else if (p.hero === 'plumbline') { // stands on the sheet and leans into the wind; never walks
       lean = run * 0.42; roll = 0.16; legL = 0.12 + run * 0.35; legR = -0.18 + run * 0.35; armL = 0.25 + run * 0.7; armR = -0.35;
       body.position.y = 0.34 + Math.sin(this.time * 2.4) * 0.07;
-      if (p.beam) { armR = -1.5; armL = 0.5; lean = 0.08; roll = 0.1; } else if (p.atkT > 0) { armL = armR = -2.4; roll = 0.5; lean = -0.1; }
+      if (p.beam) { armR = -1.5 - Math.atan2(p.by - y - 1.5, Math.hypot(p.bx - x, p.bz - z)); armL = 0.5; lean = 0.08; roll = 0.1; } else if (p.atkT > 0) { armL = armR = -2.4; roll = 0.5; lean = -0.1; }
       q.sheet.position.y = -0.1; q.sheet.rotation.x = run * 0.1; q.sheet.scaling.setAll(1 + (p.flying ? 0.12 : 0) + Math.sin(this.time * 6) * 0.02);
       if (Math.random() < dt * (6 + v * 0.8)) this.fx.puff('violet', x + (Math.random() - 0.5) * 1.4, y + 0.1, z + (Math.random() - 0.5) * 1.2, 0.16, -2);
     } else if (p.atkT > 0) { lean = 0.9; armL = armR = p.hero === 'freight' ? -0.7 : 0.9; roll = 0.25; }
@@ -490,7 +490,8 @@ export class View {
     let n = 0;
     for (const p of w.players) if (p.beam && p.hero === 'plumbline' && p.rider < 0) {
       const rig = this.actors.get(p.id)?.rig.root.position; if (!rig) continue;
-      const s = Math.sin(p.facing), c = Math.cos(p.facing), x = rig.x + s * 1.2 + c * 0.45, y = rig.y + 1.85, z = rig.z + c * 1.2 - s * 0.45, wide = (0.2 + lv(w, 'bold') * 0.07) * (0.85 + Math.sin(this.time * 60) * 0.15);
+      const s = Math.sin(p.facing), c = Math.cos(p.facing), sx = rig.x + c * 0.45 + s * 0.2, sy = rig.y + 1.75, sz = rig.z - s * 0.45 + c * 0.2, far = Math.hypot(p.bx - sx, p.by - sy, p.bz - sz) || 1, arm = Math.min(1, 0.9 / far),
+        x = sx + (p.bx - sx) * arm, y = sy + (p.by - sy) * arm, z = sz + (p.bz - sz) * arm, wide = (0.2 + lv(w, 'bold') * 0.07) * (0.85 + Math.sin(this.time * 60) * 0.15);
       this.ray(this.rays[n * 2], x, y, z, p.bx, p.by, p.bz, wide * 2.1); this.ray(this.rays[n * 2 + 1], x, y, z, p.bx, p.by, p.bz, wide * 0.8); n++;
       if (Math.random() < dt * 50) this.fx.burst('violet', p.bx, p.by, p.bz, 2, 8, 0.24, 10, 0.4);
     }

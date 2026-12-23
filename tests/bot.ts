@@ -51,7 +51,14 @@ export function bot(w: World, n: number, style: Style): InputFrame {
     else if (y > 2 && d < 12 && p.y < y - 1 && Math.hypot(p.vx, p.vz) < 13 && n % 240 < 70) { dx = -dx; dz = -dz; } // back up for a run at the wall
     if (isWater(p.x + dx * 3, p.z + dz * 3) && p.y < 1 && Math.hypot(p.vx, p.vz) < 20 && n % 160 < 80) { dx = -dx; dz = -dz; }
   }
-  return { ...NO_INPUT, mx: d < stop ? 0 : dx, mz: d < stop ? 0 : dz, buttons, blueprint: mixed ? [0, 1, 2][Math.floor(n / 400) % 3] : BLUEPRINTS.indexOf('planes') };
+  // Plumbline aims with a crosshair: look past their shoulder at whatever is being fought.
+  let look: InputFrame['look'];
+  if (p.hero === 'plumbline') {
+    const foeUp = !w.boss && foe && x === foe.x && z === foe.z, ty = w.boss ? 3 : foeUp ? foe.y + 1 : Math.max(1.3, y + 1), l = Math.max(0.1, near(p, { x, z }));
+    const ex = p.x - ((x - p.x) / l) * 7, ey = p.y + 4, ez = p.z - ((z - p.z) / l) * 7, r = Math.hypot(x - ex, ty - ey, z - ez);
+    look = { x: ex, y: ey, z: ez, dx: (x - ex) / r, dy: (ty - ey) / r, dz: (z - ez) / r, ease: 0.03 };
+  }
+  return { ...NO_INPUT, look, mx: d < stop ? 0 : dx, mz: d < stop ? 0 : dz, buttons, blueprint: mixed ? [0, 1, 2][Math.floor(n / 400) % 3] : BLUEPRINTS.indexOf('planes') };
 }
 
 export function playRun(seed: number, hero: BaseHero, style: Style, minutes = 30) {

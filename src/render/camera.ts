@@ -1,6 +1,6 @@
 import { CITY, SLOPES } from '../sim/city';
 import { toLocal } from '../sim/collision';
-import type { World } from '../sim/types';
+import type { Look, World } from '../sim/types';
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
@@ -15,20 +15,29 @@ export class ChaseCam {
   /** How strongly it swings behind the hero by itself. Touch players rely on this most. */
   follow = 1;
   private aim = 0.22; private lift = 0;
+  /** How far up and down the player may look. Wider for a hero with a crosshair, who shoots from the sky. */
+  private up = -0.75; private low = 1.15;
   private idle = 9; private dist = 7; private hold = 0; private pivot = { x: 0, y: 2, z: -31 }; private shake = 0; private t = 0;
 
   look(dx: number, dy: number) {
     if (!dx && !dy) return;
-    this.yaw = wrap(this.yaw + dx); this.aim = Math.max(-0.75, Math.min(1.15, this.aim + dy)); this.idle = 0;
+    this.yaw = wrap(this.yaw + dx); this.aim = Math.max(this.up, Math.min(this.low, this.aim + dy)); this.idle = 0;
   }
   kick(n: number) { this.shake = Math.min(1, Math.max(this.shake, n)); }
   snap(w: World) { const p = w.players[0]; this.yaw = p.facing; this.pitch = this.aim = 0.22; this.lift = 0; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
+
+  /** The line through the middle of the screen. */
+  sight(): Omit<Look, 'ease'> {
+    const c = Math.cos(this.pitch);
+    return { x: this.x, y: this.y, z: this.z, dx: Math.sin(this.yaw) * c, dy: -Math.sin(this.pitch), dz: Math.cos(this.yaw) * c };
+  }
 
   /** How close the camera has been squeezed to the hero, in metres. */
   get gap() { return Math.hypot(this.x - this.pivot.x, this.y - this.pivot.y, this.z - this.pivot.z); }
 
   update(w: World, k: number, dt: number, title: boolean) {
-    const p = w.players[0], v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep';
+    const p = w.players[0], v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep', aims = p.hero === 'plumbline' && !title;
+    this.up = aims ? -1.05 : -0.75; this.low = aims ? 1.4 : 1.15; this.aim = Math.max(this.up, Math.min(this.low, this.aim));
     this.t += dt; this.idle += dt;
     const hx = lerp(p.px, p.x, k), hy = lerp(p.py, p.y, k), hz = lerp(p.pz, p.z, k);
     let want = big ? 7.6 : 6.2, side = 0.55, lens = 0.98;
@@ -36,19 +45,21 @@ export class ChaseCam {
     else {
       want += Math.min(2.2, v * 0.05) + (w.boss ? 4.5 : 0) + (p.hero === 'freight' ? 1.6 : 0);
       lens += Math.min(0.34, Math.max(0, v - 10) * 0.0115); // the street stretches at speed
-      if (this.idle > (this.follow > 1 ? 0.5 : 1.3) && v > 4 && p.atkT <= 0) {
+      if (aims) side = 1.5; // hero to the left, clear view of the crosshair
+      // With a mouse and a crosshair, the view only ever goes where the player puts it.
+      if (this.idle > (this.follow > 1 ? (aims ? 1.2 : 0.5) : 1.3) && v > 4 && p.atkT <= 0 && (!aims || this.follow > 1)) {
         const d = wrap(Math.atan2(p.vx, p.vz) - this.yaw);
         // Ease round for gentle turns. Running straight at the camera should not spin it.
         this.yaw = wrap(this.yaw + Math.sin(d) * Math.min(1, v / 16) * 1.9 * this.follow * dt);
-        this.aim = lerp(this.aim, p.flying ? 0.26 : 0.2, 1 - Math.exp(-dt * 1.3));
+        if (!aims) this.aim = lerp(this.aim, p.flying ? 0.26 : 0.2, 1 - Math.exp(-dt * 1.3));
       }
     }
     // Look up the wall while running up it, then always come back to where the player was aiming.
     this.lift = lerp(this.lift, p.wall && !title ? -0.6 : 0, 1 - Math.exp(-dt * (p.wall ? 4 : 5)));
-    this.pitch = Math.max(-0.75, this.aim + this.lift);
+    this.pitch = Math.max(this.up, this.aim + this.lift);
     const m = title ? 1 : 1 - Math.exp(-dt * 15), q = this.pivot;
     if (Math.hypot(hx - q.x, hz - q.z) > 25) { q.x = hx; q.z = hz; }
-    q.x = lerp(q.x, hx, m); q.z = lerp(q.z, hz, m); q.y = lerp(q.y, hy + (title ? 1.35 : big ? 2.5 : 2), title ? 1 : 1 - Math.exp(-dt * 12));
+    q.x = lerp(q.x, hx, m); q.z = lerp(q.z, hz, m); q.y = lerp(q.y, hy + (title ? 1.35 : aims ? 2.9 : big ? 2.5 : 2), title ? 1 : 1 - Math.exp(-dt * 12));
     this.fov = lerp(this.fov, lens, 1 - Math.exp(-dt * 4));
 
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);

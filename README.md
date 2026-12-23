@@ -4,7 +4,7 @@ A free 3D superhero game that runs in the browser, on computers and phones. Pick
 
 - **Quickstep**, a courier who builds momentum, runs up walls and skims across water
 - **Tonnage**, a dockworker who flies, throws cars and drops like an anvil
-- **Plumbline**, a surveyor who hovers on a sheet of light, fires a ruled beam and drafts giant tools as attacks
+- **Plumbline**, a surveyor who hovers on a sheet of light, fires a ruled beam wherever the crosshair points and drafts giant tools as attacks
 - **Freight Train**, when a full Merge meter fuses the crew for 20 seconds
 - **The Drafting Glove**, hidden nearby in every run, which drafts planes, hammers, cannons, walls, ramps and springs out of light
 

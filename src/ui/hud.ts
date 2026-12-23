@@ -58,6 +58,7 @@ export class Hud {
       <div class="lines" data-q="lines"></div><div class="slow" data-q="slow"></div><div class="place disp" data-q="place"></div>
       <button class="round mute" data-q="mute" aria-label="Sound on or off">♪</button><button class="round pausebtn" data-q="pause" aria-label="Pause">II</button>
       <canvas class="map" width="304" height="304" data-q="map"></canvas>
+      <div class="cross" data-q="cross" hidden><i></i><i></i><i></i><i></i></div>
       <div class="tip panel" data-q="tip" hidden></div>
       <div class="touch" data-q="touch"><div class="zone" data-q="zone"></div><div class="zone look" data-q="look"></div><div class="stick" data-q="stick" style="left:92px;top:calc(100% - 88px)"><i></i></div>
         <button class="pad big" data-btn="Attack" style="right:22px;bottom:20px" data-q="tAttack">Hit</button>
@@ -104,6 +105,7 @@ export class Hud {
     this.text('name', NAMES[p.hero]);
     this.text('special', p.hero === 'plumbline' ? `Next: ${TOOL_NAMES[TOOLS[p.tool]]}` : p.spCd > 0 ? `Special ${Math.ceil(p.spCd)}` : 'Special ready');
     q.penBar.hidden = p.hero !== 'plumbline'; this.fill('pen', p.pen); q.penBar.classList.toggle('debt', p.dry); this.text('penL', p.dry ? 'PEN DRY. HIT WITH A TOOL' : 'PEN');
+    q.cross.hidden = p.hero !== 'plumbline' || p.ko > 0 || !!w.offer; q.cross.classList.toggle('on', p.lock >= 0); q.cross.classList.toggle('dry', p.dry);
     this.fill('hp', p.hp / T.playerHp);
     this.fill('merge', p.hero === 'freight' ? p.fuseT / (T.freight.time + lv(w, 'carriage') * 5) : w.meter / 100);
     const full = w.meter >= 100 && p.hero !== 'freight';
@@ -261,12 +263,12 @@ export class Hud {
     };
     const near = (kind: string) => w.enemies.some((e) => e.kind === kind && e.state !== 'down' && Math.hypot(e.x - p.x, e.z - p.z) < 22), quick = p.base === 'quickstep', line = p.base === 'plumbline', hit = key('Click', 'Hit', 'X'), dodge = key('Shift', 'Dodge', 'B');
     void (say('move', w.time > 0.5 && quick, `Keep moving to build speed. At a sprint you can run up walls and across water. ${hit} dashes into enemies.`)
-      || say('hover', w.time > 0.5 && line, `Hold ${hit} for the beam. ${key('Right click', 'Square', 'Y')} drafts a giant tool, and landing one refills your pen.`)
-      || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'A')} to rise. You hover over anything, even water.`)
+      || say('hover', w.time > 0.5 && line, `Aim with the crosshair and hold ${hit} for the beam. ${key('Right click', 'Square', 'Y')} drafts a giant tool, and landing one refills your pen.`)
+      || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'A')} to rise. Look down and you can fire from the sky.`)
       || say('fly', w.time > 0.5 && !quick && !line, `Hold ${key('Space', 'Jump', 'A')} to fly. ${hit} next to a car picks it up, then throws it.`)
       || say('dodge', w.combo > 1, `${dodge} dodges. Time it as a crook swings and everything slows but you.`)
       || say('mix', w.combo > 7, 'Repeating one move makes it weaker. Mix them up to raise your style and fill the Merge meter faster.')
-      || say('barrier', near('barrier'), quick ? 'Barrier crooks block from the front. Get behind, strike from the air, or drag them with Slipstream.' : line ? 'Barrier crooks block the beam. Use a tool, or get behind them.' : 'Barrier crooks block from the front. Throw something, or drop on them from above.')
+      || say('barrier', near('barrier'), quick ? 'Barrier crooks block from the front. Get behind, strike from the air, or drag them with Slipstream.' : line ? 'Barrier crooks block the beam. Fire down on them from above, or use a tool.' : 'Barrier crooks block from the front. Throw something, or drop on them from above.')
       || say('drone', near('drone'), quick ? `${hit} aims upward by itself, so you can leap at drones.` : 'Fly up to drones, or throw something at them.')
       || say('charger', near('charger'), `Chargers run in a straight line. ${dodge} aside and let them hit a wall.`)
       || say('clerk', near('clerk'), 'The clerk in green protects the crew. Catch the clerk first.')
@@ -383,7 +385,7 @@ export class Hud {
     this.open(`<div class="screen"><div class="card panel"><h2 class="disp">How to play</h2><div class="how">
       <div><h3 class="disp" style="color:var(--teal)">Quickstep</h3><p>Fast. Speed makes every hit stronger. Special: Slipstream drags a crowd behind you, then flings it.</p></div>
       <div><h3 class="disp" style="color:#a87800">Tonnage</h3><p>Flies, punches, throws cars. Special: Drop Load, a slam that grows with height.</p></div>
-      <div><h3 class="disp" style="color:#6a48c8">Plumbline</h3><p>Hovers over anything. Hold attack for a beam of light. Special drafts a set square, a compass, then a crane. Landing one refills the pen.</p></div>
+      <div><h3 class="disp" style="color:#6a48c8">Plumbline</h3><p>Hovers over anything. Aim with the crosshair, up or down, and hold attack for a beam of light. Special drafts a set square, a compass, then a crane. Landing one refills the pen.</p></div>
       <div><h3 class="disp" style="color:#c2521a">Freight Train</h3><p>A full meter fuses you with the crew for ${T.freight.time} seconds. Runs through nearly anything. Special: Full Stop shockwave.</p></div>
       <div><h3 class="disp" style="color:#6a3fd0">Drafting Glove</h3><p>Hidden nearby in every run. Follow the violet chalk, then draft planes, hammers, cannons, walls, ramps and springs out of light.</p></div></div>
       ${this.input.device === 'touch' ? '<p style="font-size:14px">Left thumb moves. Drag on the right to look around. Hits go where you push the stick.</p>' : `<table class="keys">${KEY_ROWS}</table>`}

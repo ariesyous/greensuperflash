@@ -25,7 +25,7 @@ export const T = {
   plumbline: {
     max: 15, accel: 60, grip: 8, brake: 70, friction: 40, airMax: 24, airAccel: 44, rise: 15, sink: 18, ceiling: 34,
     // The ruled line: hits per second, reach, and how long the pen lasts before it runs dry.
-    beamEvery: 0.1, beamDmg: 6.2, beamReach: 27, beamWidth: 0.75, beamKb: 3, penUse: 0.36, penFill: 0.5, penDry: 0.35,
+    beamEvery: 0.1, beamDmg: 6.2, beamReach: 27, aimReach: 60, squareReach: 24, beamWidth: 0.75, beamKb: 3, penUse: 0.36, penFill: 0.5, penDry: 0.35,
     toolCd: 1.9, squareDmg: 40, squareR: 5.6, squareKb: 24, compassDmg: 13, compassR: 5.4, compassEvery: 0.26, craneDmg: 58, craneR: 4.8, craneReach: 22,
     life: { square: 0.42, compass: 3, crane: 1.15 },
   },

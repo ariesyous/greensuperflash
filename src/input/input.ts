@@ -1,4 +1,4 @@
-import { BLUEPRINTS, Btn, type InputFrame } from '../sim/types';
+import { BLUEPRINTS, Btn, type InputFrame, type Look } from '../sim/types';
 
 export type Device = 'keys' | 'touch' | 'pad';
 
@@ -10,6 +10,9 @@ const KEYS: Record<string, number> = {
 const PAD: Record<number, number> = {
   0: Btn.Jump, 1: Btn.Dodge, 2: Btn.Attack, 3: Btn.Special, 4: Btn.Down, 5: Btn.Merge, 7: Btn.Glove, 6: Btn.NextBlueprint, 15: Btn.NextBlueprint,
 };
+
+/** How forgiving the crosshair is, in radians. Thumbs need more help than a mouse. */
+const EASE: Record<Device, number> = { keys: 0.012, pad: 0.045, touch: 0.07 };
 
 /** Reads keyboard, mouse, touch and gamepad, and turns whichever is in use into one InputFrame. */
 export class Input {
@@ -132,8 +135,8 @@ export class Input {
     return { x, y };
   }
 
-  /** Build this step's input. Movement is relative to where the camera is looking. */
-  sample(yaw: number): InputFrame {
+  /** Build this step's input. Movement is relative to where the camera is looking. Pass `look` for a hero who aims with a crosshair. */
+  sample(yaw: number, look?: Omit<Look, 'ease'>): InputFrame {
     let sx = 0, sy = 0, buttons = this.held | this.latch;
     const k = (c: string) => this.down.has(c);
     if (k('KeyD')) sx++; if (k('KeyA')) sx--; if (k('KeyW')) sy++; if (k('KeyS')) sy--;
@@ -152,8 +155,9 @@ export class Input {
 
     const s = Math.sin(yaw), c = Math.cos(yaw), mx = sx * c + sy * s, mz = sy * c - sx * s, m = Math.hypot(mx, mz);
     // Attacks go where you push. Standing still, they go where you look.
-    const aim = m > 0.25 ? { x: mx / m, z: mz / m } : { x: s, z: c };
-    const out = { mx, mz, ax: aim.x, az: aim.z, buttons, blueprint: this.blueprint, pick: this.choosing ? this.pick : -1 };
+    const aim = m > 0.25 && !look ? { x: mx / m, z: mz / m } : { x: s, z: c };
+    const out: InputFrame = { mx, mz, ax: aim.x, az: aim.z, buttons, blueprint: this.blueprint, pick: this.choosing ? this.pick : -1 };
+    if (look) out.look = { ...look, ease: EASE[this.device] };
     this.latch = 0; this.blueprint = -1; this.pick = -1;
     return out;
   }

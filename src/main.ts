@@ -63,7 +63,7 @@ function advance(dt: number) {
     bank -= T.dt;
     const had = !!world.offer;
     input.choosing = had;
-    step(world, net.collect(input.sample(view.cam.yaw)));
+    step(world, net.collect(input.sample(view.cam.yaw, world.players[0].hero === 'plumbline' ? view.cam.sight() : undefined)));
     if (world.events.length) {
       view.events(world.events); hud.events(world.events); sound.events(world.events);
       if (world.events.some((e) => HEAVY.has(e.k))) freeze = 0.045;

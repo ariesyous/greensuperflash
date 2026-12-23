@@ -34,7 +34,7 @@ function makePlayer(w: World, slot: number, hero: BaseHero): Player {
     facing: 0, aimX: 0, aimZ: 0, hp: T.playerHp, hurtT: 99, invuln: 0, ko: 0, ground: true, flying: false, wall: false, wallSpeed: 0,
     safeX: x, safeZ: z, prev: 0, atkT: 0, atkCd: 0, chain: 0, chainT: 0, keepSpeed: 0, move: 'dash', dodgeT: 0, dodgeCd: 0, focus: 0, echoT: 0, echoR: 0, spT: 0, spCd: 0, slam: 0, slamY: 0,
     hits: [], ramT: 0, held: -1, swapCd: 0, mergeT: 0, fuseT: 0, rider: -1, glove: false, ink: 0, bp: 0, gloveCd: 0, autoT: 4, wind: false,
-    beam: false, bx: x, by: 1, bz: z, pen: 1, dry: false, tool: 0,
+    beam: false, bx: x, by: 1, bz: z, pen: 1, dry: false, tool: 0, lock: -1,
   };
 }
 

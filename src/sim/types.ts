@@ -13,11 +13,16 @@ export const Btn = {
 } as const;
 
 /** One player's intent for one simulation step. The only thing a remote player needs to send. */
+/** Where the player is looking: a line from the camera through the crosshair. `ease` is how far off, in radians, still counts as on target. */
+export interface Look { x: number; y: number; z: number; dx: number; dy: number; dz: number; ease: number }
+
 export interface InputFrame {
   /** Desired movement on the ground plane, length 0..1. */
   mx: number; mz: number;
   /** Aim direction, or 0,0 to let the game pick a target. */
   ax: number; az: number;
+  /** Full 3D aim, for heroes with a crosshair. */
+  look?: Look;
   buttons: number;
   /** Blueprint index to select, or -1 for no change. */
   blueprint: number;
@@ -53,6 +58,8 @@ export interface Player extends Body {
   glove: boolean; ink: number; bp: number; gloveCd: number; autoT: number; wind: boolean;
   /** Plumbline: whether the ruled line is on, where it ends, how hot the pen is, and which tool comes next. */
   beam: boolean; bx: number; by: number; bz: number; pen: number; dry: boolean; tool: number;
+  /** Plumbline: id of whatever the crosshair is on, or -1. */
+  lock: number;
 }
 
 /** What kind of move landed a hit. Repeating one makes it weaker, mixing them makes them stronger. */
@@ -100,7 +107,7 @@ export interface Truck { id: number; x: number; z: number; px: number; pz: numbe
 export interface Build {
   id: number; kind: Blueprint | Tool; x: number; y: number; z: number; angle: number;
   scale: number; over: boolean; t: number; life: number; cd: number; hp: number; by: number;
-  /** Whoever a crane has hooked. */
+  /** Whoever a crane has hooked, or whoever a set square was drafted on. */
   hook: number;
 }
 

@@ -54,6 +54,28 @@ export function blocked(w: World, x: number, y: number, z: number): boolean {
   return w.builds.some((b) => { if (b.kind !== 'wall') return false; const l = toLocal(b, x, z); return Math.abs(l.u) < (WALL.len * b.scale) / 2 && Math.abs(l.v) < (WALL.wid * b.scale) / 2 && y < b.y + WALL.top * b.scale; });
 }
 
+/** How far a straight line gets before the ground, a building or a drafted wall stops it. The direction must have length 1. */
+export function raycast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
+  let best = dy < 0 && oy > 0 ? Math.min(max, -oy / dy) : max;
+  const slab = (o: number[], d: number[], lo: number[], hi: number[]) => {
+    let t0 = -1e9, t1 = best;
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(d[i]) < 1e-9) { if (o[i] < lo[i] || o[i] > hi[i]) return; continue; }
+      const a = (lo[i] - o[i]) / d[i], b = (hi[i] - o[i]) / d[i];
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      if (t0 > t1) return;
+    }
+    if (t0 > 0) best = t0;
+  };
+  const o = [ox, oy, oz], d = [dx, dy, dz];
+  for (const b of CITY) slab(o, d, [b.x0, b.base, b.z0], [b.x1, b.top, b.z1]);
+  for (const b of w.builds) if (b.kind === 'wall') {
+    const l = toLocal(b, ox, oz), s = Math.sin(b.angle), c = Math.cos(b.angle), u = (WALL.len * b.scale) / 2, v = (WALL.wid * b.scale) / 2;
+    slab([l.u, oy, l.v], [dx * s + dz * c, dy, dx * c - dz * s], [-u, b.y, -v], [u, b.y + WALL.top * b.scale, v]);
+  }
+  return best;
+}
+
 export interface Contact { hit: boolean; nx: number; nz: number; top: number; build: number }
 
 function pushBox(p: { x: number; z: number }, r: number, x0: number, x1: number, z0: number, z1: number, out: Contact, top: number): boolean {
