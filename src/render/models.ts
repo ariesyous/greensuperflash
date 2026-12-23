@@ -127,6 +127,10 @@ export const MODELS: Record<string, () => Record<string, Part>> = {
   cone: () => ({ torso: { geo: G(0.04).box(0, 0.05, 0, 0.7, 0.1, 0.7, COAL).cyl(0, 0.5, 0, 0.27, 0.05, 0.85, 7, ORANGE).cyl(0, 0.5, 0, 0.2, 0.15, 0.2, 7, CREAM, { ink: 0 }) } }),
   van: () => ({ torso: { geo: wheels(G(0.07).box(0, 1.6, -0.5, 2.2, 2.1, 3.8, 0xf1ead8).box(0, 1.25, 2.05, 2.1, 1.4, 1.3, 0xa23b3b).box(0, 1.65, 2.5, 1.8, 0.6, 0.5, 0x2c3e55).box(0, 1.5, -0.5, 2.26, 0.4, 3.84, 0xa23b3b, { ink: 0 }).box(0.5, 2.95, -1, 1, 0.7, 1, 0xc8a24a).ball(-0.4, 3, -0.2, 0.55, 0.6, 0.55, 0xc8a24a), 1.1, 1.5) } }),
   tram: () => ({ torso: { geo: tram() } }),
+  ship: () => ({ torso: { geo: freighter() } }),
+  boiler: () => ({ torso: { geo: G(0.07).cyl(0, 0.2, 0, 1.45, 1.45, 0.4, 9, COAL).cyl(0, 1.3, 0, 1.15, 1.15, 2, 9, 0xd3423a).cyl(0, 1.3, 0, 1.2, 1.2, 0.3, 9, YELLOW, { ink: 0 }).box(0, 1.1, 1.05, 0.9, 0.8, 0.3, COAL).box(0, 1.1, 1.18, 0.6, 0.5, 0.12, 0xffa03a, { ink: 0, glow: true }).cyl(0, 2.9, 0, 0.5, 0.42, 1.3, 8, CREAM).cyl(0, 3.4, 0, 0.52, 0.52, 0.3, 8, COAL) } }),
+  boilerOff: () => ({ torso: { geo: G(0.07).cyl(0, 0.2, 0, 1.45, 1.45, 0.4, 9, COAL).cyl(0, 0.75, 0, 1.1, 1.3, 0.9, 7, 0x5a3b3a, { rz: 0.12 }).cyl(1.1, 0.35, 0.8, 0.45, 0.42, 1.3, 8, 0x8b8577, { rz: 1.4, ry: 0.6 }) } }),
+  cargo: () => { const g = G(0.08).box(0, 0, 0, 2.3, 2.3, 4.6, 0xd95d39); for (let k = -2; k < 3; k++) g.box(0, 0, k * 0.9, 2.42, 2, 0.35, 0xa8432a, { ink: 0 }); return { torso: { geo: g.box(0, 1.2, 0, 2.4, 0.16, 4.7, COAL, { ink: 0 }).box(0, -1.14, 0, 2.4, 0.16, 4.7, COAL, { ink: 0 }).box(0, 1.6, 0, 0.5, 0.7, 0.9, YELLOW) } }; },
   clamp: () => ({ torso: { geo: G().box(0, 0, 0, 0.75, 0.2, 0.75, YELLOW).box(0, 0, 0.3, 0.3, 0.34, 0.3, COAL) } }),
   bolt: () => ({ torso: { geo: G(0.04).box(0, 0, 0, 0.26, 0.26, 0.9, 0xc9a4ff, { glow: true }) } }),
   // Artist's glove lying open, fingers spread, with a drafting-compass clasp.
@@ -146,6 +150,14 @@ function levy(s: number, khaki = 0xb9a36b, cap = 0xa23b3b): Record<string, Part>
     armL: { geo: arm(), at: [-0.43 * s, 1.46 * s, 0] }, armR: { geo: armR, at: [0.43 * s, 1.46 * s, 0] },
     legL: { geo: leg(), at: [-0.17 * s, 0.76 * s, 0] }, legR: { geo: leg(), at: [0.17 * s, 0.76 * s, 0] },
   };
+}
+
+/** The smuggler's ship: a flat deck to fight on, with nothing on it that looks solid but is not. */
+function freighter(): Geo {
+  const g = G(0.1).box(0, 0.6, 0, 9, 3.1, 26, 0x3a4a5e).wedge(0, -0.9, 15.4, 8.6, 3, 5, 0x3a4a5e, { ry: Math.PI }).box(0, -0.4, 0, 9.1, 0.7, 26.1, 0xa23b3b, { ink: 0 }).box(0, 2.16, 0, 8.7, 0.1, 25.7, 0xb08b63, { ink: 0 });
+  for (let z = -12; z < 13; z += 1.6) g.box(0, 2.215, z, 8.7, 0.02, 0.1, 0x8a6a48, { ink: 0 });
+  for (const s of [-1, 1]) { g.box(s * 4.45, 2.28, 0, 0.16, 0.18, 26, YELLOW, { ink: 0.03 }); for (let z = -10; z < 12; z += 4) g.cyl(s * 4.56, 1.1, z, 0.4, 0.4, 0.12, 8, 0x9fd3d6, { rz: Math.PI / 2, ink: 0.04 }); }
+  return g.box(0, 1.2, -13.06, 5, 0.8, 0.08, CREAM, { ink: 0 }).box(0, 2.27, 4.5, 2.4, 0.06, 2.4, YELLOW, { ink: 0 }).box(0, 2.29, 4.5, 1.7, 0.06, 1.7, 0xb08b63, { ink: 0 });
 }
 
 function hoop(c: number): Record<string, Part> {

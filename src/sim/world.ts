@@ -16,6 +16,7 @@ import { speedOf } from './heroes/shared';
 import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
 import { rivalSettled, stepRival } from './rival';
 import { chip, nearProperty, spoils, stepProperty } from './grip';
+import { nearCargo, newCranes, stepBounce, stepCranes } from './rigging';
 import { nextRandom } from './rng';
 import { stepMines } from './mines';
 import { layPickups, roomFor, stepStreet, TRAFFIC } from './street';
@@ -78,7 +79,7 @@ export interface RunOptions { hero?: BaseHero; /** The second player's pick, in 
 export function createWorld(seed: number, players = 1, o: RunOptions = {}): World {
   const w: World = {
     seed, rng: seed | 0, tick: 0, time: 0, nextId: 1, phase: 'city', players: [], enemies: [], props: [], builds: [], shots: [], civs: [], zones: [], pickups: [],
-    crimes: [], boss: null, gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
+    crimes: [], boss: null, cranes: [], gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
     meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: [], bossT: 0,
     slow: 0, tokens: 0, bought: 0, atShop: -1, up: {}, pool: o.pool ?? [...START_POOL], picks: 0, offerT: 0, bias: 'tokens', offer: null,
     outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, grip: 100, havoc: 0, free: [], swept: false, notices: 0, final: false, chances: -1, broken: FIXTURES.map(() => false), events: [],
@@ -87,7 +88,7 @@ export function createWorld(seed: number, players = 1, o: RunOptions = {}): Worl
   };
   w.gloveSpot = Math.floor(nextRandom(w) * GLOVE_SPOTS.length);
   for (let i = 0; i < players; i++) w.players.push(makePlayer(w, i, i === 0 ? o.hero ?? 'quickstep' : o.mate ?? (o.hero === 'tonnage' ? 'quickstep' : 'tonnage')));
-  addProps(w); layPickups(w); addFolk(w);
+  addProps(w); layPickups(w); addFolk(w); w.cranes = newCranes(w);
   w.bag = ['shakedown', ...shuffled(w).filter((k) => k !== 'shakedown')]; // everyone starts with a plain fight
   return w;
 }
@@ -115,6 +116,8 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepBuilds(w, dt);
   stepEnemies(w, edt);
   stepProps(w, dt);
+  stepBounce(w);
+  stepCranes(w, edt);
   stepShots(w, edt);
   stepCrimes(w, edt);
   stepZones(w, dt);
@@ -354,7 +357,7 @@ function stepProps(w: World, dt: number) {
     const fast = Math.hypot(o.vx, o.vz) > 9;
     if (!towed) threading(w, o);
     let hit = c.hit && fast;
-    if (!hit && fast && !towed && o.by >= 0) hit = strike(w, null, o.x, o.y - 0.4, o.z, spec.r, 1, 4, null, null, 1.4) > 0 || nearProperty(w, o.x, o.y, o.z, spec.r);
+    if (!hit && fast && !towed && o.by >= 0) hit = strike(w, null, o.x, o.y - 0.4, o.z, spec.r, 1, 4, null, null, 1.4) > 0 || nearProperty(w, o.x, o.y, o.z, spec.r) || nearCargo(w, o.x, o.y, o.z, spec.r);
     if (hit && !towed && (o.bounce ?? 0) > 0) { // Wrecking Ball: on to the next crook
       o.bounce!--;
       const s = PROP[o.kind], next = w.enemies.filter((e) => e.state !== 'down' && Math.hypot(e.x - o.x, e.z - o.z) > 2.4 && Math.hypot(e.x - o.x, e.z - o.z) < 26).sort((a, b) => Math.hypot(a.x - o.x, a.z - o.z) - Math.hypot(b.x - o.x, b.z - o.z))[0];

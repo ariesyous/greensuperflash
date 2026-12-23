@@ -245,3 +245,37 @@ function putUp(): Fixture[] {
   return out;
 }
 export const FIXTURES: Fixture[] = putUp();
+
+/** Gantry cranes along the quay. Each one swings a box between the street and the water. */
+export const CRANES = [-66, -27, 30, 70].map((x) => ({ x, z: -75 }));
+
+/** The middle of the Canal Quarter. */
+export const CANAL_QUARTER = { x: -108, z: 75 };
+/** Rooftops of the Canal Quarter, and which others are within a leap of each. */
+export const ROOFS = CITY.filter((b) => !b.base && (b.kind === 'house' || b.kind === 'brick') && districtAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2) === 'oldtown')
+  .map((b) => ({ x: (b.x0 + b.x1) / 2, y: b.top, z: (b.z0 + b.z1) / 2, hw: (b.x1 - b.x0) / 2, hd: (b.z1 - b.z0) / 2, near: [] as number[] }));
+ROOFS.forEach((r) => { r.near = ROOFS.flatMap((q, i) => (q !== r && Math.hypot(q.x - r.x, q.z - r.z) < 21 ? [i] : [])); });
+
+/** Cloth that throws people back up: awnings over the pavement, and washing strung across streets and canals. `a` points out from the wall, or along the rope. */
+export interface Bouncer { kind: 'awning' | 'line'; x: number; y: number; z: number; a: number; /** Half its size along `a`, and across it. */ long: number; wide: number }
+
+function hangOut(): Bouncer[] {
+  const r = { rng: 1887 }, out: Bouncer[] = [], keep = [...SHOPS, ...OUTPOSTS, ...GLOVE_SPOTS];
+  const near = (list: number[], v: number) => Math.min(...list.map((q) => Math.abs(q - v)));
+  for (const h of ROOFS) for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const edge = nx ? h.hw : h.hd, x = h.x + nx * (edge + 1.2), z = h.z + nz * (edge + 1.2);
+    if (nextRandom(r) > 0.62 || near(nx ? ROADS_X : ROADS_Z, nx ? x : z) > 8 || !isOpen(x + nx * 1.4, z + nz * 1.4, 0.3) || keep.some((q) => Math.hypot(q.x - x, q.z - z) < 5)) continue;
+    out.push({ kind: 'awning', x, y: 2.9, z, a: Math.atan2(nx, nz), long: 1.4, wide: 2.3 });
+  }
+  for (const p of ROOFS) for (const q of ROOFS) {
+    const alongX = Math.abs(p.z - q.z) < 1.5 && q.x > p.x, alongZ = Math.abs(p.x - q.x) < 1.5 && q.z > p.z;
+    if (!alongX && !alongZ) continue;
+    const from = alongX ? p.x + p.hw : p.z + p.hd, to = alongX ? q.x - q.hw : q.z - q.hd, gap = to - from, x = alongX ? (from + to) / 2 : (p.x + q.x) / 2, z = alongX ? (p.z + q.z) / 2 : (from + to) / 2;
+    if (gap < 9 || gap > 17 || nextRandom(r) > 0.6) continue;
+    if (CITY.some((b) => b.top > 3 && x + (alongX ? gap / 2 - 0.3 : 1.2) > b.x0 && x - (alongX ? gap / 2 - 0.3 : 1.2) < b.x1 && z + (alongX ? 1.2 : gap / 2 - 0.3) > b.z0 && z - (alongX ? 1.2 : gap / 2 - 0.3) < b.z1)) continue; // something in the way
+    if (SLOPES.some((s) => Math.abs(s.x - x) < 13 && Math.abs(s.z - z) < 13)) continue;
+    out.push({ kind: 'line', x, y: Math.max(4, Math.min(6.4, Math.min(p.y, q.y) - 0.5)), z, a: alongX ? Math.PI / 2 : 0, long: gap / 2 - 0.4, wide: 1.3 });
+  }
+  return out;
+}
+export const BOUNCERS: Bouncer[] = hangOut();

@@ -5,6 +5,7 @@ import { canHurtCore, isOpenCore, weakSpot } from './weak';
 import type { Enemy, EventKind, Player, Tag, World } from './types';
 import { lv } from './upgrades';
 import { smashAround, temptation, tighten } from './grip';
+import { cutLoose } from './rigging';
 import { nextRandom } from './rng';
 
 export function emit(w: World, k: EventKind, x: number, y: number, z: number, n = 0, s = '') {
@@ -108,7 +109,7 @@ export function knockout(w: World, e: Enemy) {
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
   // The last crook standing after a proper fight. Reinforcements still to come do not count as over.
-  if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && c?.kind !== 'party' && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
+  if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && c?.kind !== 'party' && c?.kind !== 'ship' && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
   if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
     emit(w, 'burst', e.x, e.y + 1, e.z, 4.5);
     for (const o of w.enemies) if (o !== e && o.state !== 'down' && Math.hypot(o.x - e.x, o.z - e.z) < 4.5) { o.hp -= 30; o.hurt = 0.2; if (o.hp <= 0) { o.state = 'down'; o.t = 0; o.vy = 9; knockout(w, o); } }
@@ -133,6 +134,19 @@ export function targets(w: World): Target[] {
     });
     if (c.kind === 'locks') c.spots.forEach((s, i) => {
       if (!s.done) out.push({ id: c.id * 1000 + i, x: s.x, y: s.y + 1, z: s.z, r: 1.3, h: 1.4, apply: () => { s.done = true; } });
+    });
+    if (c.kind === 'ship') c.spots.forEach((s, i) => {
+      if (!s.done) out.push({
+        id: c.id * 1000 + i, x: s.x, y: s.y + 1.3, z: s.z, r: 1.6, h: 1.7,
+        apply: (d, _dx, _dz, _kb, _by, tag) => {
+          landed(w, d * 0.7, tag); s.hp = (s.hp ?? 0) - d; c.hurt = 0.15; score(w, d * 0.4);
+          if (s.hp <= 0) { s.done = true; c.speed = 0; score(w, 300); w.style = Math.min(100, w.style + 8); emit(w, 'engine', s.x, s.y + 1.5, s.z, c.spots.filter((q) => !q.done).length); }
+        },
+      });
+    });
+    if (c.kind === 'chase' && c.cd <= 0) out.push({
+      id: c.id, x: c.x, y: c.y + 1, z: c.z, r: 0.8, h: 1.3,
+      apply: (d, _dx, _dz, _kb, _by, tag) => { landed(w, d * 0.8, tag); c.hp -= d; c.hurt = 0.15; if (tag !== 'beam') c.stall = T.crimes.chase.stall; score(w, d * 0.4); },
     });
     if (c.kind === 'van') out.push({
       id: c.id, x: c.x, y: 1.3, z: c.z, r: 2, h: 1.6,
@@ -200,7 +214,7 @@ export function strike(
     if (tag !== 'beam' || w.tick % 24 < 6) emit(w, dmg >= 30 ? 'heavy' : 'hit', t.x, t.y, t.z, dmg);
     n++;
   }
-  if (by && tag !== 'burn') smashAround(w, x, y, z, r, vertical);
+  if (by && tag !== 'burn') { smashAround(w, x, y, z, r, vertical); cutLoose(w, by, x, y + 1, z, r, vertical); }
   if (n && by && tag !== 'ram' && tag !== 'burn' && tag !== 'env') w.used[tag] = (w.used[tag] ?? 0) + (tag === 'beam' ? 0.2 : 1);
   if (n && by && tag === 'beam' && w.moves[w.moves.length - 1] === 'beam') by.focus = Math.max(0, by.focus);
   else if (n && by && !FREE.includes(tag)) {

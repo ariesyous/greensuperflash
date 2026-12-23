@@ -1,6 +1,8 @@
 import { T } from '../../config/tuning';
-import { canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, PLAZA, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
-import { TRAM, toLocal, WALL } from '../collision';
+import { CANAL_QUARTER, canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, PLAZA, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { SHIP, TRAM, toLocal, WALL } from '../collision';
+import { hide, stepChase } from './chase';
+import { afterShip, boardCrew, moor, stepShip } from './ship';
 import { dropTokens, emit, forfeit, heal, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { surpriseIn } from '../surprise';
@@ -23,7 +25,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
   const c: Crime = {
     id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
     hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
-    twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, ['rush', 'drones', 'volatile'] as Twist[]) : '',
+    twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, (kind === 'chase' ? ['rush', 'drones'] : ['rush', 'drones', 'volatile']) as Twist[]) : '',
     reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, surprise: -1, carrier: -1, home: 'downtown',
   };
   if (kind === 'van') {
@@ -85,7 +87,9 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
       c.spots.push({ x: q.x, y: 0, z: q.z, done: false });
       c.limit = C.parcel.time + Math.hypot(q.x - s.x, q.z - s.z) * 0.08;
     }
-  } else if (kind === 'duel') {
+  } else if (kind === 'ship') moor(c, grow(w));
+  else if (kind === 'chase') hide(w, c, lead, grow(w));
+  else if (kind === 'duel') {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.limit = 1e9;
     const e = spawnEnemy(w, 'lieutenant', s.x, s.z, c.id);
@@ -111,6 +115,8 @@ function begin(w: World, c: Crime) {
   c.wait = false; c.t = 0;
   if (c.kind !== 'duel') c.surprise = surpriseIn(w);
   if (c.kind === 'parcel') crew(w, c, 4, 0);
+  if (c.kind === 'ship') boardCrew(w, c);
+  if (c.kind === 'chase') c.idle = 2;
   for (const p of w.players) p.wind = !!w.up.wind;
   if (c.twist === 'drones') for (let n = 0; n < 3; n++) spawnEnemy(w, 'drone', c.x + n * 3 - 3, c.z + 4, c.id, 7).mad = true;
   if (c.kind === 'roofs' && w.solved >= 3) for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', c.x + n * 4, c.z, c.id, 9).mad = true;
@@ -165,7 +171,7 @@ export const patience = (w: World, c: Crime) => (rule(w, RUSH) ? T.surcharge.exp
 export function stepCrimes(w: World, dt: number) {
   for (const c of w.crimes) {
     c.hurt -= dt;
-    if (c.after > 0) { c.after += dt; continue; }
+    if (c.after > 0) { c.after += dt; if (c.kind === 'ship') afterShip(w, c, dt); continue; }
     if (c.wait) {
       c.idle += dt;
       const near = w.players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < C.answer);
@@ -182,6 +188,10 @@ export function stepCrimes(w: World, dt: number) {
     else if (c.kind === 'duel') duel(w, c);
     else if (c.kind === 'party') party(w, c, dt);
     else if (c.kind === 'parcel') parcel(w, c);
+    else if (c.kind === 'ship' || c.kind === 'chase') {
+      const end = c.kind === 'ship' ? stepShip(w, c, dt) : stepChase(w, c, dt);
+      if (end) { finish(w, c, end === 'won'); clearOut(w, c); }
+    }
     else shakedown(w, c, dt);
   }
   w.crimes = w.crimes.filter((c) => c.after < 6);
@@ -200,7 +210,7 @@ export function stepCrimes(w: World, dt: number) {
     if (!w.bag.length) {
       w.bag = shuffled(w);
     }
-    const next = w.bag.findIndex((k) => !live.some((c) => c.kind === k));
+    const spare = w.bag.map((k) => !w.crimes.some((c) => c.kind === k)), close = w.bag.findIndex((k, i) => spare[i] && !tooFar(w, k)), next = close >= 0 ? close : spare.indexOf(true);
     if (next >= 0) startCrime(w, w.bag.splice(next, 1)[0], true); else w.bag = [];
     w.crimeT = 1;
   }
@@ -212,9 +222,15 @@ function drop(w: World, c: Crime) {
   w.enemies = w.enemies.filter((e) => e.crime !== c.id); w.civs = w.civs.filter((v) => v.crime !== c.id);
 }
 
+/** The ship and the burglar each have a home. Nobody is sent across the whole map for them if something else will do. */
+function tooFar(w: World, k: CrimeKind) {
+  const at = k === 'ship' ? SHIP : k === 'chase' ? CANAL_QUARTER : null, p = anyHero(w);
+  return !!at && Math.hypot(at.x - p.x, at.z - p.z) > C.trek;
+}
+
 /** Every kind of job once, in a new order. */
 export function shuffled(w: World): CrimeKind[] {
-  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel'];
+  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel', 'ship', 'chase'];
   for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
   return bag;
 }

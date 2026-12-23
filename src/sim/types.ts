@@ -1,4 +1,5 @@
 import type { District } from './city';
+import type { Crane } from './rigging';
 
 export type BaseHero = 'quickstep' | 'tonnage' | 'plumbline';
 export type HeroKind = BaseHero | 'freight';
@@ -127,7 +128,7 @@ export interface Zone { x: number; y: number; z: number; r: number; t: number; l
 }
 export interface Pickup { id: number; x: number; y: number; z: number; kind: 'token' | 'snack'; t: number }
 
-export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel';
+export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase';
 export type Twist = '' | 'rush' | 'drones' | 'volatile';
 export type Reward = 'hero' | 'glove' | 'tokens' | 'merge';
 export interface Crime {
@@ -146,7 +147,8 @@ export interface Crime {
   carrier: number;
   /** The district it began in, which is what is at stake. */
   home: District;
-  spots: { x: number; y: number; z: number; done: boolean }[];
+  /** What is left to reach or break. Only a ship's engines have `hp`. */
+  spots: { x: number; y: number; z: number; done: boolean; hp?: number }[];
 }
 
 export type BossKind = 'toll' | 'impound';
@@ -167,7 +169,8 @@ export type EventKind =
   | 'backup' | 'shoot' | 'slip' | 'denied' | 'boost' | 'dodge' | 'perfect' | 'block' | 'ward' | 'token' | 'snack'
   | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call'
   | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'smash' | 'wreck' | 'mine' | 'hook' | 'surge'
-  | 'freed' | 'retake' | 'final' | 'beaten' | 'bargain'| 'join' | 'leave';
+  | 'freed' | 'retake' | 'final' | 'beaten' | 'bargain' | 'join' | 'leave'
+  | 'creak' | 'cargo' | 'bounce' | 'horn' | 'engine' | 'giveslip';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
@@ -177,7 +180,7 @@ export interface World {
   zones: Zone[]; pickups: Pickup[]; folk: Folk[];
   /** How many passers-by are filming or cheering nearby. A crowd fills the Merge meter faster. */
   fans: number;
-  crimes: Crime[]; boss: Boss | null;
+  crimes: Crime[]; boss: Boss | null; cranes: Crane[];
   gloveSpot: number; gloveFound: boolean;
   score: number; combo: number; comboT: number; bestCombo: number;
   style: number; moves: Tag[]; bestStyle: number;

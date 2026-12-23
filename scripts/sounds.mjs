@@ -54,6 +54,12 @@ const CLIPS = {
   hook: { ask: 0.7, keep: 0.5, level: -24, text: 'One tow winch hook shot out on a steel cable, zipping line and a clank.' },
   surge: { ask: 1.1, keep: 0.85, level: -23, text: 'An electromagnet charging up, rising electric hum with crackling sparks.' },
   finale: { ask: 1.6, keep: 1.3, level: -11, text: 'Loud powerful superhero finishing punch, hard bright bone-crunching crack, then a ringing metallic shockwave.' },
+  creak: { ask: 1, keep: 0.85, level: -21, text: 'A dockside crane hook slipping, rattling chain and groaning steel, then two short warning beeps.' },
+  cargo: { ask: 1.4, keep: 1.1, level: -12, text: 'One steel shipping container dropped from a height onto a concrete dock, huge hollow metal crash with a rattle.' },
+  bounce: { takes: 2, ask: 0.6, keep: 0.4, level: -25, text: 'One person bouncing off a tight canvas shop awning, springy fabric boing and a cloth flap.' },
+  horn: { ask: 2, keep: 1.8, level: -20, text: 'One deep steam ship horn blast across a harbour as a freighter leaves the dock.' },
+  engine: { ask: 1.5, keep: 1.2, level: -14, text: 'One ship boiler bursting, metal clang, small explosion and a long hiss of escaping steam.' },
+  giveslip: { ask: 1, keep: 0.75, level: -22, text: 'One smoke bomb popping, quick puff and fluttering cloak, a thief darting away.' },
 };
 const TRACKS = {
   city: { bpm: 112, bars: [32, 28, 24], ms: 78000, prompt: 'Instrumental funk jazz for a colourful superhero video game set in a sunny bay city. 112 BPM, 4/4, A minor. Walking electric bass, tight dry breakbeat drums, clavinet and Rhodes, short muted brass stabs. Playful, cheeky, confident caper energy. Full groove from the very first beat, constant energy and tempo throughout, no intro, no breakdown, no ending, no fade out, no vocals.' },

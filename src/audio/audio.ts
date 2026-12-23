@@ -9,7 +9,7 @@ const SONGS = { city: cityUrl, boss: bossUrl, freight: freightUrl };
 type Song = keyof typeof SONGS;
 interface Track { data: AudioBuffer | null; level: GainNode; from: AudioBufferSourceNode | null }
 /** Recordings with a tune or a long shape, which sound wrong when their pitch wanders. */
-const STEADY = new Set(['merge', 'bossStart', 'bossDead', 'ko', 'perfect', 'finale']);
+const STEADY = new Set(['merge', 'bossStart', 'bossDead', 'ko', 'perfect', 'finale', 'horn']);
 
 /** Impacts, machines, crowds and the music are recordings. Short tunes are synthesised so they stay in key, and synthesised versions of the rest stand in until the recordings arrive. */
 export class Sound {
@@ -189,6 +189,12 @@ export class Sound {
         case 'final': this.tune([-12, -11, -12, -11, -6], 0.17, 'sawtooth', 0.16); this.tone('sine', 90, 34, 1.2, 0.5); break;
         case 'beaten': this.tune([7, 3, 0, -5, -12], 0.22, 'sawtooth', 0.13); break;
         case 'bargain': this.tune([0, 1, 6, 12], 0.09, 'sawtooth', 0.12); break;
+        case 'creak': this.tone('sawtooth', 190, 120, 0.4, 0.13); this.tone('square', 740, 740, 0.1, 0.09, now + 0.1); this.tone('square', 740, 740, 0.1, 0.09, now + 0.3); break;
+        case 'cargo': this.tone('sine', 120, 28, 0.6, 0.8); this.hiss(2800, 140, 0.5, 0.6); this.tone('square', 310, 90, 0.3, 0.16); break;
+        case 'bounce': this.tone('triangle', 170 * v, 520, 0.2, 0.26); this.hiss(500, 1500, 0.12, 0.16); break;
+        case 'horn': this.tone('sawtooth', 110, 108, 1.3, 0.2); this.tone('sawtooth', 138, 136, 1.3, 0.16); break;
+        case 'engine': this.tone('sine', 140, 30, 0.6, 0.7); this.hiss(3600, 300, 0.9, 0.55); break;
+        case 'giveslip': this.hiss(2600, 400, 0.45, 0.35); this.tune([12, 11, 16], 0.08, 'square', 0.1); break;
         case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
       }
     }

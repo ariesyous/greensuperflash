@@ -31,6 +31,8 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   else if (c.kind === 'parcel') { const s = c.carrier >= 0 ? c.spots[0] : c; x = s.x; z = s.z; fight = c.carrier < 0 && near(p, c) < 9; }
   else if (c.kind === 'van') { x = c.x + Math.sin(c.angle) * 3; z = c.z + Math.cos(c.angle) * 3; fight = near(p, c) < 11; }
   else if (c.kind === 'blimp') { x = c.x; z = c.z; y = c.y - 1; fight = near(p, c) < 11; }
+  else if (c.kind === 'ship') { const s = c.spots.filter((q) => !q.done).sort((a, b) => near(a, p) - near(b, p))[0]; if (s) { x = s.x; z = s.z; y = s.y; fight = near(p, s) < 10 && p.y < 14; } }
+  else if (c.kind === 'chase') { x = c.x; z = c.z; y = c.y; fight = near(p, c) < 11; }
   else if (c.kind === 'locks' || c.kind === 'roofs') { const s = c.spots.filter((q) => !q.done).sort((a, b) => near(a, p) - near(b, p))[0]; if (s) { x = s.x; z = s.z; y = s.y; stop = 0.5; fight = c.kind === 'locks' && near(p, s) < 6; } }
   else if (foe) { x = foe.x; z = foe.z; y = foe.y > 2 ? foe.y - 1 : 0; fight = near(p, foe) < 11; }
   else { x = c.x; z = c.z; } // knocked a long way off: head back to the job

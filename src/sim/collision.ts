@@ -5,6 +5,8 @@ export const STEP = 0.6;
 export const RAMP = { len: 9, wid: 6, top: 4.4 };
 export const WALL = { len: 1.3, wid: 9, top: 4.6 };
 export const TRAM = { len: 13, wid: 3.4, top: 3.6 };
+/** The smuggler's freighter lies along z, bow out to sea. This is where it is moored. */
+export const SHIP = { len: 26, wid: 9, top: 2.2, x: -27, z: -91.5 };
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
@@ -42,6 +44,7 @@ export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): num
     if (h > best && y >= h - (b.kind === 'ramp' ? 1.6 : STEP)) best = h;
   }
   for (const c of w.crimes) {
+    if (c.kind === 'ship' && c.after < 3 && SHIP.top > best && y >= SHIP.top - STEP && Math.abs(x - c.x) < SHIP.wid / 2 && Math.abs(z - c.z) < SHIP.len / 2) best = SHIP.top;
     if (c.kind !== 'tram' || c.after > 0) continue;
     if (TRAM.top > best && y >= TRAM.top - STEP && Math.abs(x - c.x) < TRAM.len / 2 && Math.abs(z - c.z) < TRAM.wid / 2) best = TRAM.top;
   }
@@ -125,6 +128,11 @@ export function collide(w: World, p: { x: number; y: number; z: number }, r: num
     const sn = Math.sin(b.angle), cs = Math.cos(b.angle), nu = out.nx, nv = out.nz;
     p.x = b.x + q.x * sn + q.z * cs; p.z = b.z + q.x * cs - q.z * sn;
     out.nx = nu * sn + nv * cs; out.nz = nu * cs - nv * sn; out.build = b.id;
+  }
+  for (const c of w.crimes) {
+    if (c.kind !== 'ship' || c.after >= 3) continue;
+    if (p.y < SHIP.top - STEP) pushBox(p, r, c.x - SHIP.wid / 2, c.x + SHIP.wid / 2, c.z - SHIP.len / 2, c.z + SHIP.len / 2, out, SHIP.top);
+    else if (p.y < SHIP.top + 2) for (const s of c.spots) if (!s.done) pushBox(p, r, s.x - 1, s.x + 1, s.z - 1, s.z + 1, out, SHIP.top + 2.3);
   }
   if (!ignoreTram) for (const c of w.crimes) {
     if (c.kind !== 'tram' || c.after > 0 || p.y >= TRAM.top - STEP) continue;

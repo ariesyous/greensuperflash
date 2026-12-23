@@ -22,6 +22,8 @@ The Levy charges Port Meridian for everything, and the bar at the top shows thei
 
 Every job decides one of six districts. Win and it is free: you heal faster there, and each free district weakens the boss. Fail, or leave a call too long, and the Levy moves back in, rebuilds and tightens its grip. Three failed jobs are a Final Notice: the boss comes early, tougher, and three knockouts end the run. Beating a lieutenant clears one notice.
 
+Two districts have their own toys and their own job. At the Docks, cranes drop their box on anyone who lingers underneath, crooks included, and a smuggler's ship has to be boarded and stopped before it leaves the bay. In the Canal Quarter, awnings and washing lines bounce you up to the roofs, where a cat burglar has to be caught three times.
+
 Now and then the third upgrade on offer is a devil's bargain, with a lot of power and a real cost for the rest of the run.
 
 The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode. The city also remembers: burnt-out wrecks and scorch marks stay, and districts come to love or fear you. Nine stunts pay tokens, listed in the pause menu.

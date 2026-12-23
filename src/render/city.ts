@@ -1,7 +1,7 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import {
-  blockRect, type Box, CANALS, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
+  blockRect, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
 } from '../sim/city';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
@@ -189,7 +189,25 @@ function furniture(at: (x: number, z: number) => Geo) {
   const L = at(172, -95);
   for (let k = 0; k < 6; k++) L.cyl(172, 1.4 + k * 2.6, -95, 2.6 - k * 0.24, 2.4 - k * 0.24, 2.6, 9, k % 2 ? 0xf6f1e4 : 0xd3423a);
   L.cyl(172, 17, -95, 1.9, 1.9, 0.5, 9, 0x3c4658).cyl(172, 18.3, -95, 1.1, 1.1, 2.2, 8, 0xffe08a, { glow: true }).cyl(172, 20, -95, 1.6, 0.1, 1.3, 9, 0xd3423a);
-  for (const x of [-66, 30, 70]) { const g = at(x, -78); for (const s of [-1, 1]) g.box(x + s * 2.6, 7, -75, 0.7, 14, 0.7, 0xe3a72f).box(x + s * 2.6, 7, -71.5, 0.5, 14.4, 0.5, 0xe3a72f, { rx: -0.25 }); g.box(x, 14, -80, 1.6, 1.2, 22, 0xe3a72f).box(x, 13, -74, 4.4, 2.4, 3, 0x3c4658).box(x, 10.5, -88, 0.14, 6, 0.14, 0x3c4658).box(x, 7.4, -88, 2.2, 0.5, 5, 0xd95d39); }
+  for (const { x, z } of CRANES) {
+    const g = at(x, z);
+    for (const s of [-1, 1]) g.box(x + s * 2.6, 7, z - 0.6, 0.7, 14, 0.7, 0xe3a72f).box(x + s * 2.6, 7, z + 1.2, 0.5, 14.4, 0.5, 0xe3a72f, { rx: -0.12 }).box(x + s * 2.6, 0.5, z + 0.3, 1.1, 1, 3.2, 0x3c4658);
+    g.box(x - 0.9, 14.4, z, 0.5, 1, 27, 0xe3a72f).box(x + 0.9, 14.4, z, 0.5, 1, 27, 0xe3a72f).box(x, 14, z, 6, 0.6, 0.8, 0xe3a72f).box(x + 3.9, 12.6, z, 2, 2.2, 2.4, 0x3c4658).box(x + 3.9, 12.8, z + 1.22, 1.6, 1.2, 0.1, 0xffe39a, { ink: 0, glow: true });
+    for (const s of [-1, 1]) g.box(x, 14.4, z + s * 13.4, 2.4, 1.2, 0.5, 0xd3423a);
+    for (let k = -8; k <= 8; k += 4) g.slab(x - 1.6, x + 1.6, z + 6.5 + k * 0.25 - 0.18, z + 6.5 + k * 0.25 + 0.18, 0.05, 0xe3a72f); // hatching where the box comes down
+  }
+  // Awnings and washing in the Canal Quarter, all of it springy.
+  for (const [i, b] of BOUNCERS.entries()) {
+    const g = at(b.x, b.z), s = Math.sin(b.a), c = Math.cos(b.a), p = (u: number, v: number): Pt => [b.x + s * u + c * v, b.z + c * u - s * v];
+    if (b.kind === 'awning') {
+      const tint = [0xd3423a, 0x1f9e9a, 0xe3a72f, 0x7a5c99][i % 4], n = 5, w2 = (b.wide * 2) / n;
+      for (let k = 0; k < n; k++) { const [x, z] = p(0, -b.wide + w2 * (k + 0.5)); g.box(x, b.y - 0.02, z, w2, 0.14, b.long * 2, k % 2 ? 0xf6f1e4 : tint, { ry: b.a, rx: 0.16, ink: 0.04 }); const [x2, z2] = p(b.long, -b.wide + w2 * (k + 0.5)); g.box(x2, b.y - 0.42, z2, w2, 0.4, 0.08, k % 2 ? 0xf6f1e4 : tint, { ry: b.a, ink: 0.03 }); }
+      for (const v of [-1, 1]) { const [x, z] = p(0.1, v * (b.wide - 0.15)); g.box(x, b.y - 0.75, z, 0.1, 0.1, 2.6, 0x3c4658, { ry: b.a, rx: -0.42, ink: 0 }); }
+    } else {
+      for (const v of [-0.55, 0.55]) { const [x, z] = p(0, v); g.box(x, b.y, z, 0.07, 0.07, b.long * 2 + 0.8, 0xf6f1e4, { ry: b.a, ink: 0.02 }); }
+      for (let u = -b.long + 1, k = i; u < b.long - 0.6; u += 1.7, k++) { const [x, z] = p(u, k % 2 ? 0.55 : -0.55), h = [1, 1.35, 0.7][k % 3]; g.box(x, b.y - h / 2, z, 0.06, h, 1.25, [0xf6f1e4, 0xe85d75, 0x4fb8c4, 0xf2c14e, 0x9b7fd1][k % 5], { ry: b.a, ink: 0.03, taper: 0.94 }); }
+    }
+  }
   // Closed bridge to the mainland.
   for (const z of [30, 34, 38]) at(-177, z).box(-177.5, 0.7, z, 1, 1.4, 3.4, z === 34 ? 0xf6f1e4 : 0xd3423a);
   for (let x = -256; x < -180; x += 19) for (const z of [29.4, 38.6]) at(x, z).box(x, 7, z, 0.9, 14, 0.9, 0xb0563f).box(x, 0.8, z, 19, 0.3, 0.3, 0xb0563f, { ink: 0 });

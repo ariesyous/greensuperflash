@@ -5,7 +5,7 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
-import { FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { CRANES, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
 import { floorAt, RAMP, WALL } from '../sim/collision';
 import { standing } from '../sim/memory';
 import { nearestHero } from '../sim/who';
@@ -41,6 +41,7 @@ export class View {
   me = 0;
   /** Leftover offsets from co-op corrections, so things ease across instead of jumping. */
   private slide = new Map<number, { x: number; y: number; z: number }>();
+  private rings: Mesh[] = []; private ropes: Mesh[] = [];
   private wires: Mesh[] = []; private snaps: { x: number; y: number; z: number; tx: number; ty: number; tz: number; t: number }[] = []; private scars: Mesh[] = []; private scar = 0;
 
   constructor(canvas: HTMLCanvasElement, quality: number) {
@@ -93,6 +94,7 @@ export class View {
     for (let k = 0; k < 18; k++) { const m = beam.clone('ray' + k); m.material = k % 2 ? core : outer; m.alphaIndex = k % 2 ? 60 : 59; m.setEnabled(false); this.rays.push(m); }
     const sight = flat(s, 1, 0.25, 0.2, 0.5), rope = flat(s, 0.16, 0.14, 0.2, 1);
     for (let k = 0; k < 8; k++) { const m = beam.clone('wire' + k); m.material = k < 5 ? sight : rope; m.setEnabled(false); this.wires.push(m); }
+    for (let k = 0; k < CRANES.length; k++) { const m = beam.clone('rope' + k); m.material = rope; m.setEnabled(false); this.ropes.push(m); const r = this.shadowSrc.clone('drop' + k); r.isVisible = true; r.material = flat(s, 0.95, 0.2, 0.15, 0.41); r.setEnabled(false); this.rings.push(r); }
     this.lane = new Geo(0).poly([[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]], 0).build('lane', s); this.lane.material = flat(s, 0.95, 0.2, 0.15, 0.42); this.lane.setEnabled(false);
     this.floor = this.shadowSrc.clone('floor'); this.floor.isVisible = true; this.floor.material = flat(s, 1, 0.75, 0.3, 0.34); this.floor.setEnabled(false);
     const star = new Geo(0), pts2: [number, number][] = []; // a jagged scorch mark
@@ -188,6 +190,10 @@ export class View {
       case 'rivalDown': case 'fused': f.burst('violet', e.x, e.y, e.z, 50, 18, 0.4, 8, 1.3); f.burst('coin', e.x, e.y, e.z, 40, 16, 0.36, 12, 1.2); f.ring(e.x, 0, e.z, 12, [0.8, 0.6, 1], 0.8); this.kick(0.5); break;
       case 'resist': f.burst('grit', e.x, e.y, e.z, 7, 8, 0.24); break;
       case 'bag': case 'carry': f.burst('coin', e.x, e.y, e.z, 24, 13, 0.32, 16, 1); break;
+      case 'cargo': this.scorch(e.x, e.z, e.y < 1 ? 2.4 : 0); f.burst('grit', e.x, e.y, e.z, 34, 16, 0.6, 14, 1); f.burst('spark', e.x, e.y, e.z, 20, 15, 0.4); f.ring(e.x, Math.max(0, e.y - 0.5), e.z, e.n * 1.2, [1, 0.8, 0.5], 0.45); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 60) this.kick(0.7); break;
+      case 'engine': f.burst('spark', e.x, e.y, e.z, 40, 19, 0.5); f.burst('grit', e.x, e.y, e.z, 26, 13, 0.7, 6, 1); f.ring(e.x, e.y - 1, e.z, 7, [1, 0.6, 0.25], 0.5); this.kick(0.6); break;
+      case 'bounce': f.burst(e.n ? 'dust' : 'teal', e.x, e.y, e.z, 9, 8, 0.24, 5); f.ring(e.x, e.y + 0.1, e.z, 2.6, [1, 0.97, 0.85], 0.3); break;
+      case 'giveslip': f.burst('grit', e.x, e.y, e.z, 40, 9, 0.7, 2, 1.1); f.burst('coin', e.x, e.y, e.z, 20, 13, 0.3, 14); break;
       case 'spring': f.burst('violet', e.x, e.y, e.z, 16, 13, 0.26, 6); f.ring(e.x, e.y, e.z, 4, [0.7, 0.45, 1], 0.35); break;
     }
   }
@@ -370,7 +376,10 @@ export class View {
       a.shadow.position.set(c.x, c.y + 0.11, c.z);
       q.armL.rotation.x = q.armR.rotation.x = c.safe ? -2.9 : -2.3 + Math.sin(c.t * 13) * 0.12;
     }
+    this.docks(w, dt);
     for (const c of w.crimes) {
+      if (c.kind === 'ship') this.ship(w, c, k, dt);
+      if (c.kind === 'chase') this.burglar(w, c, k, dt);
       if (c.kind === 'locks') for (const [i, o] of c.spots.entries()) this.place(c.id + 0.01 * (i + 1), o.done ? 'meterOff' : 'meter', o.x, o.y, o.z, i, 0.5);
       if (c.kind === 'roofs') for (const [i, o] of c.spots.entries()) if (!o.done && Math.random() < dt * 5) this.fx.puff('green', o.x + (i % 2) * 0.4, o.y + 2.6, o.z, 0.34, 5);
       if (c.kind === 'van' || c.kind === 'tram' || c.kind === 'blimp') {
@@ -389,6 +398,44 @@ export class View {
         if (c.hp < c.max * 0.5 && c.kind !== 'tram' && Math.random() < dt * 14) this.fx.puff('grit', x, c.kind === 'blimp' ? c.y + 2 : 2, z, 0.5, 5);
       }
     }
+  }
+
+  /** The boxes swinging from the dock cranes, and a red ring under any that is about to come down. */
+  private docks(w: World, dt: number) {
+    w.cranes.forEach((c, i) => {
+      const x = CRANES[i].x, up = c.state === 'hoist' ? T.crane.hoist - c.t : 0, warn = c.state === 'warn' || c.state === 'fall', seen = !this.far(x, c.z) && up < 1.6;
+      this.rings[i].setEnabled(seen && warn); this.ropes[i].setEnabled(seen && c.state !== 'fall'); if (!seen) return;
+      const f = floorAt(w, x, c.z, c.state === 'fall' ? c.y : 8, 1), y = c.y + (c.state === 'hoist' ? T.crane.y - c.y + up * 1.6 : 0), shake = c.state === 'warn' ? Math.sin(this.time * 55) * 0.12 : 0, r = this.place(-700 - i, 'cargo', x + shake, y, c.z, 0, 2);
+      if (r) { this.actors.get(-700 - i)!.shadow.position.set(x, f + 0.11, c.z); r.root.rotation.z = c.state === 'hang' ? Math.sin(this.time * 1.1 + i) * 0.03 : 0; }
+      if (c.state !== 'fall') this.ray(this.ropes[i], x, 14.2, c.z, x, y + 1.9, c.z, 0.12);
+      if (warn) { const q = T.crane.r * (0.86 + Math.sin(this.time * 22) * 0.06); this.rings[i].position.set(x, f + 0.13, c.z); this.rings[i].scaling.set(q, 1, q); }
+      if (c.state === 'warn' && Math.random() < dt * 30) this.fx.puff('spark', x, y + 1.6, c.z, 0.24, -3);
+    });
+  }
+
+  private ship(w: World, c: World['crimes'][number], k: number, dt: number) {
+    const z = lerp(c.pz, c.z, k), sunk = c.state === 'won' ? Math.max(0, c.after - 3) : 0, r = this.place(c.id, 'ship', c.x, -sunk * 1.6 + Math.sin(this.time * 1.1) * 0.04, z, Math.PI, 0.01);
+    if (!r) return;
+    r.root.rotation.z = sunk * 0.09;
+    c.spots.forEach((s, i) => {
+      const o = this.place(c.id + 0.01 * (i + 1), s.done ? 'boilerOff' : 'boiler', s.x, s.y - sunk * 1.6, s.z + z - c.z, Math.PI, 1.5), low = (s.hp ?? 0) < (c.max / c.spots.length) * 0.5;
+      if (o && !s.done) o.root.scaling.setAll(1 + (c.hurt > 0 ? 0.05 : 0) + Math.sin(this.time * 14 + i) * 0.015);
+      if (Math.random() < dt * (s.done ? 7 : low ? 12 : c.wait ? 2 : 5)) this.fx.puff(s.done || low ? 'grit' : 'dust', s.x, s.y + (s.done ? 1.3 : 3.8), s.z, 0.55, 5);
+      if (s.done && Math.random() < dt * 4) this.fx.puff('spark', s.x, s.y + 1, s.z, 0.4, 5);
+    });
+    if (c.speed > 0.2) for (const x of [-4.6, 4.6]) if (Math.random() < dt * 16) this.fx.puff('water', c.x + x, 0.1, z - 12 + Math.random() * 24, 0.4, 3);
+  }
+
+  private burglar(w: World, c: World['crimes'][number], k: number, dt: number) {
+    if (c.after > 0) return;
+    const { root, body, parts: q } = this.actor(c.id, 'thief', 0.7).rig, a = this.actors.get(c.id)!, x = lerp(c.px, c.x, k), z = lerp(c.pz, c.z, k), f = floorAt(w, x, z, c.y + 0.4), air = c.y - f > 0.5, hurt = c.hurt > 0;
+    const p = nearestHero(w, c), idle = c.wait || c.speed < 2; a.phase += dt * (3 + c.speed * 1.3);
+    root.position.set(x, c.y, z); root.rotation.y = idle ? Math.atan2(p.x - x, p.z - z) : c.angle; a.shadow.position.set(x, f + 0.11, z); root.scaling.setAll(hurt ? 1.15 : 1);
+    const s = Math.sin(a.phase) * (idle ? 0 : 1);
+    q.legL.rotation.x = air ? -0.9 : s; q.legR.rotation.x = air ? 0.6 : -s; q.armL.rotation.x = air ? -2.4 : idle ? -2.7 + Math.sin(this.time * 9) * 0.4 : -s; q.armR.rotation.x = air ? -2.4 : s;
+    q.armL.rotation.z = -0.15; q.armR.rotation.z = 0.15; body.rotation.x = hurt ? -0.4 : idle ? 0 : 0.35;
+    const m = this.actor(c.id + 0.5, 'star', 0.01).rig.root; m.position.set(x, c.y + 3, z); m.rotation.y = this.time * 3;
+    if (c.cd > 0) { if (Math.random() < dt * 50) this.fx.puff('grit', x, c.y + 1, z, 0.5, 2); } else if (!idle && Math.random() < dt * 8) this.fx.puff('coin', x, c.y + 1.4, z, 0.2, 3);
   }
 
   private far(x: number, z: number) { return Math.hypot(x - this.cam.x, z - this.cam.z) > HAZE.far; }

@@ -2,6 +2,7 @@ import { T } from '../../config/tuning';
 import { floorAt, raycast } from '../collision';
 import { aimAt, blast, emit, strike, targets, type Target } from '../combat';
 import { smashAlong } from '../grip';
+import { cutAlong } from '../rigging';
 import { Btn, type Build, type InputFrame, type Player, type Tool, TOOLS, type World } from '../types';
 import { lv } from '../upgrades';
 import { drive } from './shared';
@@ -102,7 +103,7 @@ function ruledLine(w: World, p: Player, i: InputFrame, aim: Sight, dt: number) {
     break;
   }
   if (!hit.length) { // nobody there: cut down whatever the Levy left standing
-    const s = smashAlong(w, { x: ox, y: oy, z: oz }, aim, end, 0.4);
+    const box = cutAlong(w, p, { x: ox, y: oy, z: oz }, aim, end), s = box >= 0 ? box : smashAlong(w, { x: ox, y: oy, z: oz }, aim, end, 0.4);
     if (s >= 0) { p.bx = ox + ux * s; p.by = oy + uy * s; p.bz = oz + uz * s; }
     return;
   }

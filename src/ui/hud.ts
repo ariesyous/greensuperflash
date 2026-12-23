@@ -1,9 +1,10 @@
 import { T } from '../config/tuning';
 import type { Device, Input } from '../input/input';
 import type { View } from '../render/view';
-import { BOUNDS, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
+import { BOUNCERS, BOUNDS, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
 import { styleRank } from '../sim/combat';
 import { noticesMax, patience } from '../sim/crimes/crimes';
+import { castingOff, timeLeft } from '../sim/crimes/ship';
 import { havocLeft } from '../sim/grip';
 import { standing } from '../sim/memory';
 import { shopPrice } from '../sim/street';
@@ -21,6 +22,7 @@ const JOBS: Record<CrimeKind, [string, string]> = {
   van: ['Smash-and-grab', 'Stop the getaway van'], shakedown: ['Shakedown', 'Clear the Levy off those citizens'], tram: ['Runaway tram', 'Get in front and push it back'],
   locks: ['Time locks', 'Smash every rigged meter'], roofs: ['Stranded', 'Reach everyone on the rooftops'], blimp: ['Clamp drop', 'Bring down the airship'],
   party: ['Street party', 'Keep the Levy out of the circle'], parcel: ['Ticking parcel', 'Grab it and get it out to sea'], duel: ['Lieutenant', 'Beat them one on one'],
+  ship: ['Smuggler\'s ship', 'Board it and smash the engines'], chase: ['Cat burglar', 'Catch them on the rooftops'],
 };
 const LTS = ['Big Fine', 'Lady Late Fee', 'The Adjuster', 'Surge Price'];
 const BOSSES = { toll: ['The Toll Collector', 'The Levy wants its city back', 'Toll waived!'], impound: ['The Impounder', 'The Levy is towing the whole city', 'Scrapped!'] } as const;
@@ -239,6 +241,8 @@ export class Hud {
     if (c.kind === 'party') d += `. ${left}s of music left`;
     if (c.kind === 'parcel') d = c.carrier < 0 ? `Pick it up. ${left}s left` : `Get it to the gold ring at sea. ${left}s left`;
     if (c.kind === 'shakedown') { const n = w.enemies.filter((e) => e.crime === c.id && e.state !== 'down').length; d += `. ${n} left`; }
+    if (c.kind === 'ship') { const n = c.spots.filter((s) => !s.done).length, tied = castingOff(c); d = `${n} engine${n > 1 ? 's' : ''} to smash. ${tied ? `Casts off in ${Math.ceil(tied)}s` : `Out of the bay in ${Math.ceil(timeLeft(c))}s`}`; }
+    if (c.kind === 'chase') d = `Catch them ${c.waves === T.crimes.chase.catches ? `${c.waves} times` : c.waves > 1 ? `${c.waves} more times` : 'once more'}. ${left}s left`;
     const surge = c.kind === 'duel' && w.enemies.find((e) => e.crime === c.id && e.variant === 3 && e.kind === 'lieutenant');
     if (surge) d = `Going rate ×${surge.rate.toFixed(1)}. Solid hits bring it down`;
     if (c.kind === 'duel') { const boss = w.enemies.find((e) => e.crime === c.id && e.kind === 'lieutenant'); if (boss) v = boss.hp / boss.max; }
@@ -257,9 +261,9 @@ export class Hud {
       const on = w.crimes.find((c) => c.after <= 0 && !c.wait);
       for (const c of w.crimes) {
         if (c.after > 0 || (on && c !== on)) continue;
-        if (!c.wait && (c.kind === 'locks' || c.kind === 'roofs')) spots.push(...c.spots.filter((s) => !s.done).map((s) => ({ x: s.x, y: s.y + 4, z: s.z, label: '', tone: 'gold' })));
+        if (!c.wait && (c.kind === 'locks' || c.kind === 'roofs' || c.kind === 'ship')) spots.push(...c.spots.filter((s) => !s.done && (c.kind !== 'ship' || Math.hypot(s.x - this.self(w).x, s.z - this.self(w).z) > 6)).map((s) => ({ x: s.x, y: s.y + (c.kind === 'ship' ? 2.4 : 4), z: s.z, label: '', tone: 'gold' })));
         else if (!c.wait && c.kind === 'parcel' && c.carrier >= 0) spots.push({ x: c.spots[0].x, y: 7, z: c.spots[0].z, label: 'Drop it here', tone: 'gold' });
-        else spots.push({ x: c.x, y: c.kind === 'blimp' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : this.call(w, c)) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
+        else spots.push({ x: c.x, y: c.kind === 'blimp' || c.kind === 'chase' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : this.call(w, c)) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
       }
       const thief = w.enemies.find((e) => e.bag && e.state !== 'down'); if (thief && !on) spots.push({ x: thief.x, y: thief.y + 4, z: thief.z, label: 'Pickpocket', tone: 'hot' });
       if (!w.gloveFound && !on && w.solved) { const g = GLOVE_SPOTS[w.gloveSpot]; spots.push({ x: g.x, y: 4, z: g.z, label: 'Something violet', tone: 'violet' }); }
@@ -373,6 +377,10 @@ export class Hud {
       || say('drop', !quick && !line && p.flying && p.y > 6, `${key('Right click', 'Drop', 'Y')} in the air drops like an anvil. Higher hits harder.`)
       || say('slip', quick && w.time > 25, `${key('Right click', 'Slip', 'Y')} is Slipstream. Run past a crowd to drag it along, then fling it.`)
       || say('tram', w.crimes.some((c) => c.kind === 'tram' && !c.wait && c.after <= 0), 'Beat the tram to its nose and push the other way.')
+      || say('ship', w.crimes.some((c) => c.kind === 'ship' && !c.wait && c.after <= 0), `Jump aboard and smash the engines. Each one you break slows the ship. ${quick ? 'At a sprint you can cross the water and run up its side.' : 'Knock the crew overboard if they get in the way.'}`)
+      || say('chase', w.crimes.some((c) => c.kind === 'chase' && !c.wait && c.after <= 0), 'Use the awnings and washing lines to get up there. Three catches and the loot is yours.')
+      || say('crane', w.cranes.some((c) => c.state === 'warn' && Math.abs(c.z - p.z) < 12) && districtAt(p.x, p.z) === 'docks', 'Cranes drop their box on anyone who lingers below. Get out of the red ring, and leave the crooks in it.')
+      || say('bounce', BOUNCERS.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 7) && !p.flying && w.time > 12, `Awnings and washing lines are springy. Drop onto one, and hold ${key('Space', 'Jump', 'A')} to go higher.`)
       || say('duo', this.duo && w.time > 16, 'You share the Merge meter and the upgrades. You take turns choosing.')
       || say('merge2', this.duo && w.meter >= 100 && p.hero !== 'freight', `Meter full! Get close to your partner, then both press ${key('E', 'Merge', 'RB')}. Whoever presses first steers. The other aims and attacks.`)
       || say('merge', !this.duo && w.meter >= 100 && p.hero !== 'freight', `Meter full! ${key('E', 'Merge', 'RB')} calls in your partner and fuses you into Freight Train.`)
@@ -473,6 +481,12 @@ export class Hud {
       case 'outpost': this.shout('Toll booth cleared'); break;
       case 'lock': this.pow(e, e.n ? `${e.n} left` : 'All clear!', '#f6bf26', 32); break;
       case 'rescue': this.pow(e, 'Thank you!', '#8dffb0', 28); break;
+      case 'bounce': if (!e.n) this.pow(e, any(['Boing!', 'Sproing!', 'Fwump!']), '#7fe0d8', 26); break;
+      case 'creak': if (!this.theirs(e)) this.pow(e, 'Look up!', '#ff4f7a', 34); break;
+      case 'cargo': this.pow(e, any(['Ka-wham!', 'Special delivery!']), '#ff9a3d', 52); break;
+      case 'engine': if (e.n) this.shout('Engine down!', `${e.n} to go`); else this.pow(e, 'Ka-boom!', '#ff9a3d', 54); break;
+      case 'horn': this.shout('It is casting off!', 'Smash the engines to slow it down'); break;
+      case 'giveslip': this.shout('They slipped away!', e.n > 1 ? `Catch them ${e.n} more times` : 'One more catch'); break;
       case 'spring': this.pow(e, 'Boing!', '#c9a4ff', 30); break;
       case 'crimeLost': this.shout('They got away', `Notice ${e.n} of ${this.world ? noticesMax(this.world) : T.notice.most}${turf && turf.n & 1 ? `. The Levy took ${where}` : ''}`); break;
       case 'backup': this.shout('Backup!', 'The Levy sent more'); break;
