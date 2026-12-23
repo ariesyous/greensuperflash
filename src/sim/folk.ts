@@ -1,6 +1,6 @@
 import { nearestHero } from './who';
 import { T } from '../config/tuning';
-import { hasRoad, isWater, ROADS_X, ROADS_Z } from './city';
+import { hasRoad, isMolten, isWater, ROADS_X, ROADS_Z } from './city';
 import { collide, floorAt } from './collision';
 import { dropTokens, emit } from './combat';
 import { turnTo } from './heroes/shared';
@@ -88,7 +88,7 @@ export function stepFolk(w: World, dt: number) {
       f.x += f.dx * S.run * dt; f.z += f.dz * S.run * dt; turnTo(f, Math.atan2(f.dx, f.dz), 14 * dt);
       const c = collide(w, f, 0.4, true);
       if (c.hit) { const into = f.dx * c.nx + f.dz * c.nz; f.dx -= into * c.nx * 1.6; f.dz -= into * c.nz * 1.6; const m = Math.hypot(f.dx, f.dz) || 1; f.dx /= m; f.dz /= m; }
-      if (isWater(f.x + f.dx, f.z + f.dz)) { f.x = f.px; f.z = f.pz; f.dx *= -1; f.dz *= -1; }
+      if (isWater(f.x + f.dx, f.z + f.dz) || isMolten(f.x + f.dx, f.z + f.dz)) { f.x = f.px; f.z = f.pz; f.dx *= -1; f.dz *= -1; }
       if (f.t <= 0) set(f, d < 30 && nextRandom(w) < 0.5 ? 'gawp' : 'stroll', 2);
     } else if (f.mood !== 'stroll') {
       turnTo(f, Math.atan2(p.x - f.x, p.z - f.z), 8 * dt);

@@ -72,6 +72,10 @@ export const T = {
     /** `moored` is the share of the time limit before it casts off, and `run` how far it has to sail. */
     ship: { limit: 85, moored: 0.2, run: 37, engine: 240 },
     chase: { limit: 95, hp: 130, catches: 3, speed: 12.5, dash: 24, slip: 1.5, gloat: 36, stall: 0.32, every: 2.6, dmg: 8 },
+    /** A stroke of the press is `open`, then `warn`, then `shut`. Every stoker nearby adds `stoke` of the normal pressure on top. */
+    press: { limit: 78, hp: 700, open: 2.3, warn: 0.7, shut: 1.3, closed: 0.15, stoke: 0.3, near: 16, relief: 15, r: 8.5, dmg: 18, hurt: 13, blast: 18, blastHurt: 30, coins: 24 },
+    /** `drill` is percent of the vault a second, and `limit` how long the van needs to get away. */
+    heist: { limit: 70, drill: 4.2, near: 14, van: 470, speed: 22 },
     /** Jobs that only happen in one place are left for later when the heroes are further away than this. */
     trek: 150,
   },
@@ -110,6 +114,10 @@ export const T = {
   /** Dock cranes and the cloth of the Canal Quarter. */
   crane: { y: 10.5, swing: 0.45, reach: 9, trip: 2.7, warn: 0.95, hoist: 8, r: 4.4, dmg: 75, hurt: 22 },
   bounce: { up: 20, high: 26, push: 1.15, top: 40, style: 4 },
+  /** Molten metal in the Foundry: `up` is how high it makes anyone jump. */
+  molten: { dmg: 110, big: 45, hurt: 11, up: 15, out: 17, fling: 8 },
+  /** Traffic. Downtown is in more of a hurry and does not brake for crooks. */
+  traffic: { speed: 9, city: 15, panic: 19, ram: 34, bump: 9, near: 45 },
   mine: { most: 12, life: 14, trip: 2.6, fuse: 0.55, r: 3.7, dmg: 34, hurt: 13 },
   /** Extra toughness when two heroes play. */
   duo: { hp: 1.35, boss: 1.55 },

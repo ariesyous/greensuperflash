@@ -106,6 +106,8 @@ export function stepStreet(w: World, dt: number) {
   stepPickups(w, dt); stepOutposts(w); stepTrials(w, dt); stepShops(w);
 }
 
+/** Where traffic turns round on the two streets that run into the Gardens. */
+export const SHORT = 58;
 /** Spots where traffic can start, one per through road. */
-export const TRAFFIC = [-125, -51, 51, 85].map((x) => ({ route: 2, at: x })).concat([-34, 34].map((z) => ({ route: 1, at: z })));
+export const TRAFFIC = [-125, -51, -17, 17, 51, 85].map((x) => ({ route: 2, at: x })).concat([-34, 34].map((z) => ({ route: 1, at: z })));
 export const roomFor = (x: number, z: number) => isOpen(x, z, 0.9);

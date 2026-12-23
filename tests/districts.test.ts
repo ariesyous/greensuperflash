@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { T } from '../src/config/tuning';
-import { BOUNCERS, CANAL_QUARTER, CITY, CRANES, districtAt, FIGHT_SPOTS, isWater, ROOFS } from '../src/sim/city';
+import { BANK, BOUNCERS, CANAL_QUARTER, CITY, CRANES, districtAt, FIGHT_SPOTS, isMolten, isOpen, isWater, MOLTEN, PRESS, ROADS_X, ROADS_Z, ROOFS } from '../src/sim/city';
 import { floorAt, SHIP } from '../src/sim/collision';
 import { strike } from '../src/sim/combat';
 import { startCrime } from '../src/sim/crimes/crimes';
+import { furnaceOpen, stoking } from '../src/sim/crimes/press';
 import { castingOff, timeLeft } from '../src/sim/crimes/ship';
 import { spawnEnemy } from '../src/sim/enemies/levy';
 import { Btn, type CrimeKind, type World } from '../src/sim/types';
@@ -87,6 +88,73 @@ describe('rooftop chase', () => {
     expect(slips).toBe(2); expect(c.state).toBe('won'); expect(w.free).toContain('oldtown');
   });
   it('is lost when the time runs out', () => { const { w, c } = job('chase'); place(w, 0, 17); c.limit = 1; run(w, 1.2); expect(c.state).toBe('lost'); });
+});
+
+describe('molten metal', () => {
+  const pool = MOLTEN[0], mid = { x: (pool.x0 + pool.x1) / 2, z: (pool.z0 + pool.z1) / 2 };
+  it('lies in the Foundry, clear of streets and buildings', () => {
+    for (const m of MOLTEN) for (const x of [m.x0, m.x1]) for (const z of [m.z0, m.z1]) {
+      expect(districtAt(x, z)).toBe('foundry'); expect(CITY.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1), JSON.stringify(m)).toBe(false);
+      expect(Math.min(...ROADS_X.map((r) => Math.abs(r - x)), ...ROADS_Z.map((r) => Math.abs(r - z)))).toBeGreaterThan(6);
+    }
+  });
+  it('burns a hero once and throws them clear', () => {
+    const w = still(), p = place(w, mid.x, mid.z); w.players[0].hero = w.players[0].base = 'tonnage'; const seen = run(w, 2);
+    expect(seen.filter((e) => e.k === 'sizzle').length).toBeLessThanOrEqual(2); expect(isMolten(p.x, p.z)).toBe(false); expect(p.hp).toBeLessThan(T.playerHp); expect(p.hp).toBeGreaterThan(70);
+  });
+  it('lets a sprint skim across', () => {
+    const w = still(), p = place(w, mid.x, pool.z0 - 1); p.vz = 38; const seen = run(w, 0.5, () => input({ mz: 1 })); expect(p.z).toBeGreaterThan(pool.z0 + 8); expect(seen.some((e) => e.k === 'sizzle')).toBe(false); expect(p.hp).toBe(T.playerHp);
+  });
+  it('finishes off an ordinary crook, and a walking one goes round', () => {
+    const w = still(); place(w, 0, 17); const e = spawnEnemy(w, 'attendant', mid.x, mid.z, -1, 2); e.state = 'stun'; e.t = -5; expect(run(w, 1).some((q) => q.k === 'down')).toBe(true);
+    const v = still(), p = place(v, pool.x1 + 3, mid.z); p.invuln = 1e9; const o = spawnEnemy(v, 'attendant', pool.x0 - 3, mid.z, -1); o.mad = true; expect(run(v, 4).some((q) => q.k === 'sizzle')).toBe(false); expect(o.hp).toBe(o.max);
+  });
+});
+
+describe('coin press', () => {
+  const hit = (w: World, d = 9999) => strike(w, w.players[0], PRESS.x, 0.8, PRESS.front - 0.6, 1, d, 0, null, null);
+  it('blows if it is left alone, sooner with stokers', () => {
+    const a = job('press'); a.w.players[0].invuln = 1e9; expect(a.c.home).toBe('foundry'); expect(stoking(a.w, a.c)).toBeGreaterThan(2); place(a.w, 0, 17); run(a.w, 90, undefined, () => a.c.after > 0); expect(a.c.state).toBe('lost'); expect(a.w.notices).toBe(1);
+    const b = job('press'); b.w.enemies = []; place(b.w, 0, 17); run(b.w, 120, undefined, () => b.c.after > 0); expect(b.c.state).toBe('lost'); expect(b.c.t).toBeGreaterThan(a.c.t * 1.5); expect(b.c.t).toBeCloseTo(T.crimes.press.limit, 0);
+  });
+  it('is only soft while the furnace is open', () => {
+    const { w, c } = job('press'); w.enemies = []; place(w, 0, 17); const was = c.hp; hit(w, 50); const open = was - c.hp; c.stall = T.crimes.press.open + T.crimes.press.warn + 0.1; expect(furnaceOpen(c)).toBe(false); const mid = c.hp; hit(w, 50); expect(mid - c.hp).toBeLessThan(open * 0.3);
+  });
+  it('vents twice, bringing stokers, then pays out', () => {
+    const { w, c } = job('press'); w.enemies = []; place(w, 0, 17); c.gauge = 40; c.hp = c.max * 0.6; const seen = run(w, 0.05); expect(seen.some((e) => e.k === 'steam')).toBe(true); expect(c.gauge).toBeLessThan(30); expect(w.enemies.length).toBeGreaterThan(2);
+    for (const e of w.enemies) expect(isMolten(e.x, e.z)).toBe(false);
+    c.hp = c.max * 0.3; run(w, 0.05); expect(c.waves).toBe(0); hit(w); run(w, 0.05); expect(c.state).toBe('won'); expect(w.free).toContain('foundry'); expect(w.pickups.filter((k) => Math.hypot(k.x - PRESS.x, k.z - PRESS.front) < 9).length).toBeGreaterThan(15);
+  });
+  it('shakes anyone standing by, but not those in the air', () => {
+    const go = (y: number) => { const { w, c } = job('press'); w.enemies = []; const p = place(w, PRESS.x, PRESS.front - 5, y); c.stall = T.crimes.press.open + T.crimes.press.warn - 0.02; run(w, 0.1); return p.hp; };
+    expect(go(0)).toBeLessThan(T.playerHp); expect(go(2.5)).toBe(T.playerHp);
+  });
+});
+
+describe('bank heist', () => {
+  it('opens onto a clear street, with the van parked across it', () => { const { c } = job('heist'); expect(c.home).toBe('downtown'); expect(isOpen(c.x, c.z, 2)).toBe(true); expect(isOpen(BANK.x, BANK.z - 3, 1)).toBe(true); });
+  it('turns into a chase when the crew is down, and a quick one means a weaker van', () => {
+    const go = (g: number) => { const { w, c } = job('heist'); place(w, 0, 17); w.enemies = []; c.gauge = g; const seen = run(w, 0.05); expect(seen.some((e) => e.k === 'getaway')).toBe(true); expect(c.waves).toBe(0); expect(c.after).toBe(0); return { w, c }; };
+    const a = go(5), b = go(90); expect(a.c.max).toBeLessThan(b.c.max * 0.75);
+    run(a.w, 3); expect(Math.hypot(a.c.x - BANK.x, a.c.z + 34)).toBeGreaterThan(15); a.c.hp = 0; run(a.w, 0.05); expect(a.c.state).toBe('won'); expect(a.w.free).toContain('downtown');
+    run(b.w, T.crimes.heist.limit + 1, undefined, () => b.c.after > 0); expect(b.c.state).toBe('lost');
+  });
+  it('leaves by itself once the vault gives, and the crew stays to fight', () => { const { w, c } = job('heist'); place(w, 120, 140); const seen = run(w, 45, undefined, () => !c.waves); expect(c.waves).toBe(0); expect(seen.find((e) => e.k === 'getaway')?.n).toBe(1); expect(w.enemies.length).toBeGreaterThan(2); });
+  it('cannot be cut short by wrecking the parked van', () => { const { w, c } = job('heist'), p = place(w, 0, 17); w.enemies.forEach((e) => { e.z = -200; }); expect(strike(w, p, c.x, 0.5, c.z, 2, 500, 0, null, null)).toBe(0); });
+});
+
+describe('downtown traffic', () => {
+  const car = (x: number) => { const w = createWorld(1); w.crimeT = w.bagT = 1e9; const o = w.props.find((q) => q.state === 'drive' && q.route === 2)!; w.props = [o]; o.x = x + o.dir * 1.7; o.z = 0; o.vx = o.vz = 0; return { w, o }; };
+  it('is faster than elsewhere, and does not brake for crooks', () => {
+    const a = car(51), b = car(-125); place(a.w, 30, 0); place(b.w, -110, 0); run(a.w, 2); run(b.w, 2); expect(Math.abs(a.o.vz)).toBeGreaterThan(Math.abs(b.o.vz) * 1.3);
+    const { w, o } = car(51); place(w, 30, 0); o.vz = o.dir * 14; const e = spawnEnemy(w, 'attendant', o.x, o.dir * 9, -1); e.state = 'stun'; e.t = -9; const was = e.hp; run(w, 1); expect(e.hp).toBeLessThan(was);
+  });
+  it('still stops for a hero who is standing there', () => { const { w, o } = car(51), p = place(w, o.x, o.dir * 16); o.vz = o.dir * 14; run(w, 2); expect(p.hp).toBe(T.playerHp); });
+  it('turns round before it reaches the Gardens', () => { const w = createWorld(2); w.crimeT = w.bagT = 1e9; w.props = w.props.filter((q) => q.state === 'drive' && q.route === 2 && Math.abs(q.homeX) < 25); expect(w.props.length).toBe(8); place(w, 0, 17); w.players[0].invuln = 1e9; run(w, 25, () => { for (const o of w.props) expect(o.z).toBeLessThan(62); return input(); }); });
+});
+
+it('rooftop rescues never put anyone inside a taller building', () => {
+  for (let s = 1; s < 60; s++) { const w = createWorld(s), c = startCrime(w, 'roofs'); expect(c.spots.length).toBeGreaterThan(2); for (const q of c.spots) expect(CITY.some((b) => b.top > q.y + 0.1 && q.x > b.x0 && q.x < b.x1 && q.z > b.z0 && q.z < b.z1), JSON.stringify(q)).toBe(false); }
 });
 
 it('offers each new job only when it is not across the map', () => {

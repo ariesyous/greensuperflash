@@ -22,7 +22,7 @@ The Levy charges Port Meridian for everything, and the bar at the top shows thei
 
 Every job decides one of six districts. Win and it is free: you heal faster there, and each free district weakens the boss. Fail, or leave a call too long, and the Levy moves back in, rebuilds and tightens its grip. Three failed jobs are a Final Notice: the boss comes early, tougher, and three knockouts end the run. Beating a lieutenant clears one notice.
 
-Two districts have their own toys and their own job. At the Docks, cranes drop their box on anyone who lingers underneath, crooks included, and a smuggler's ship has to be boarded and stopped before it leaves the bay. In the Canal Quarter, awnings and washing lines bounce you up to the roofs, where a cat burglar has to be caught three times.
+Four of the districts have their own toys and their own job. At the Docks, cranes drop their box on anyone who lingers underneath, crooks included, and a smuggler's ship has to be boarded and stopped before it leaves the bay. In the Canal Quarter, awnings and washing lines bounce you up to the roofs, where a cat burglar has to be caught three times. The Foundry has troughs of molten metal to knock crooks into, and a coin press to shut down before the pressure blows it. Downtown has traffic that does not brake for crooks, and a bank heist that turns into a van chase.
 
 Now and then the third upgrade on offer is a devil's bargain, with a lot of power and a real cost for the rest of the run.
 

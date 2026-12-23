@@ -1,7 +1,8 @@
 import { T } from '../config/tuning';
-import { BOUNCERS, type Bouncer, CRANES, isWater } from './city';
+import { BOUNCERS, type Bouncer, CRANES, isMolten, isWater, MOLTEN } from './city';
 import { floorAt, toLocal } from './collision';
-import { blast, emit, hurtPlayer } from './combat';
+import { blast, emit, hurtEnemy, hurtPlayer } from './combat';
+import { speedOf } from './heroes/shared';
 import { nextRandom } from './rng';
 import { Btn, type Player, type World } from './types';
 
@@ -54,6 +55,32 @@ export function cutAlong(w: World, by: Player, o: { x: number; y: number; z: num
     c.state = 'fall'; c.t = 0; c.by = by.id; return s;
   }
   return -1;
+}
+
+/** The quickest way out of a trough, as a direction. */
+function wayOut(x: number, z: number) {
+  const m = MOLTEN.find((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1)!;
+  return [{ x: -1, z: 0, d: x - m.x0 }, { x: 1, z: 0, d: m.x1 - x }, { x: 0, z: -1, d: z - m.z0 }, { x: 0, z: 1, d: m.z1 - z }].sort((a, b) => a.d - b.d)[0];
+}
+
+/** Molten metal. Whoever touches it comes straight back up, smoking. A sprint skims over the top, and Plumbline hovers. */
+export function stepMolten(w: World) {
+  const M = T.molten;
+  for (const p of w.players) {
+    if (p.ko > 0 || p.rider >= 0 || p.flying || p.wall || p.y > 0.1 || p.hero === 'plumbline' || !isMolten(p.x, p.z)) continue;
+    if (p.hero !== 'tonnage' && speedOf(p) > T.quickstep.waterMin) continue;
+    const o = wayOut(p.x, p.z);
+    hurtPlayer(w, p, M.hurt, 0, 0, 0);
+    p.vy = M.up; p.vx = o.x * M.out; p.vz = o.z * M.out; p.ground = false; p.slam = 0;
+    emit(w, 'sizzle', p.x, 0.2, p.z);
+  }
+  for (const e of w.enemies) {
+    if (e.y > 0.1 || e.vy > 0 || e.state === 'down' || e.state === 'held' || e.kind === 'drone' || !isMolten(e.x, e.z)) continue;
+    const o = wayOut(e.x, e.z);
+    hurtEnemy(w, e, e.kind === 'lieutenant' ? M.big : M.dmg, 0, 0, 0);
+    e.vy = M.up; e.vx = o.x * M.fling; e.vz = o.z * M.fling; e.ground = false;
+    emit(w, 'sizzle', e.x, 0.2, e.z, 1);
+  }
 }
 
 const onto = (o: { x: number; y: number; z: number; py: number }): Bouncer | undefined => BOUNCERS.find((b) => {

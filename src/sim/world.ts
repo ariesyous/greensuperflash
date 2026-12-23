@@ -1,8 +1,8 @@
 import { T } from '../config/tuning';
 import { stepBoss, startBoss } from './boss';
-import { FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SEA, TRIALS } from './city';
+import { districtAt, FIXTURES, GLOVE_SPOTS, isMolten, isWater, OUTPOSTS, SEA, TRIALS } from './city';
 import { collide, floorAt, TRAM } from './collision';
-import { blast, dropTokens, emit, heal, hurtEnemy, strike } from './combat';
+import { blast, dropTokens, emit, heal, hurtEnemy, hurtPlayer, strike } from './combat';
 import { shuffled, stepCrimes } from './crimes/crimes';
 import { spawnEnemy, stepEnemies } from './enemies/levy';
 import { addFolk, bail, stepBag, stepFolk } from './folk';
@@ -16,10 +16,10 @@ import { speedOf } from './heroes/shared';
 import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
 import { rivalSettled, stepRival } from './rival';
 import { chip, nearProperty, spoils, stepProperty } from './grip';
-import { nearCargo, newCranes, stepBounce, stepCranes } from './rigging';
+import { nearCargo, newCranes, stepBounce, stepCranes, stepMolten } from './rigging';
 import { nextRandom } from './rng';
 import { stepMines } from './mines';
-import { layPickups, roomFor, stepStreet, TRAFFIC } from './street';
+import { layPickups, roomFor, SHORT, stepStreet, TRAFFIC } from './street';
 import { remember } from './memory';
 import { stepStunts, stunt, threading } from './stunts';
 import { rule, SICK } from './surcharge';
@@ -68,7 +68,7 @@ function addProps(w: World) {
   }
   // Moving traffic. Grab it, kick it or hop over it like anything else.
   for (const t of TRAFFIC) for (let n = 0; n < 4; n++) {
-    const along = -60 + n * 48 + nextRandom(w) * 14, dir = n % 2 ? 1 : -1;
+    const along = -60 + n * (Math.abs(t.at) < 25 ? 28 : 48) + nextRandom(w) * 14, dir = n % 2 ? 1 : -1;
     add('car', t.route === 1 ? along : t.at + dir * 1.7, t.route === 1 ? t.at - dir * 1.7 : along, 0);
     const c = w.props[w.props.length - 1]; c.route = c.lane = t.route; c.dir = dir; c.state = 'drive'; c.driver = true;
   }
@@ -117,6 +117,7 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepEnemies(w, edt);
   stepProps(w, dt);
   stepBounce(w);
+  stepMolten(w);
   stepCranes(w, edt);
   stepShots(w, edt);
   stepCrimes(w, edt);
@@ -277,7 +278,7 @@ function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
       p.x = p.px = p.safeX; p.z = p.pz = p.safeZ; p.y = p.py = 0; p.vx = p.vy = p.vz = 0; p.slam = 0;
       p.invuln = 1; w.combo = 0;
     }
-  } else if (p.ground && p.y < 0.1 && w.tick % 10 === 0) { p.safeX = p.x; p.safeZ = p.z; }
+  } else if (p.ground && p.y < 0.1 && w.tick % 10 === 0 && !isMolten(p.x, p.z)) { p.safeX = p.x; p.safeZ = p.z; }
 }
 
 const dist = (w: World, o: { x: number; z: number }) => Math.min(...w.players.map((p) => Math.hypot(p.x - o.x, p.z - o.z)));
@@ -323,10 +324,15 @@ function stepZones(w: World, dt: number) {
 function drive(w: World, o: Prop, dt: number) {
   const alongX = o.route === 1, ax = alongX ? o.dir : 0, az = alongX ? 0 : o.dir;
   const busy = (q: { x: number; y: number; z: number }) => { const dx = q.x - o.x, dz = q.z - o.z, f = dx * ax + dz * az; return f > 0.5 && f < 7 && Math.abs(dx * az - dz * ax) < 1.9 && q.y < 2; };
+  const R = T.traffic, city = districtAt(o.x, o.z) === 'downtown' && w.players.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < R.near);
   const rush = (o.panic = Math.max(0, (o.panic || 0) - dt)) > 0, me = w.players.some(busy);
-  if (rush) for (const e of w.enemies) if (e.state !== 'down' && e.state !== 'held' && e.y < 2 && Math.hypot(e.x - o.x, e.z - o.z) < 2.6 && Math.hypot(o.vx, o.vz) > 9) { hurtEnemy(w, e, 34, ax, az, 20); emit(w, 'heavy', e.x, e.y + 1, e.z, 34); }
-  const stop = me || (!rush && w.enemies.some(busy)) || w.props.some((q) => q !== o && q.state !== 'gone' && busy(q)) || w.builds.some(busy) || w.crimes.some((c) => c.kind === 'van' && c.after <= 0 && busy({ x: c.x, y: 0, z: c.z }));
-  const v = Math.hypot(o.vx, o.vz), s = v + Math.max(-30 * dt, Math.min(6 * dt, (stop ? 0 : rush ? 19 : 9) - v));
+  if (city) for (const p of w.players) { // stepping out right in front of one is on you
+    const dx = p.x - o.x, dz = p.z - o.z, f = dx * ax + dz * az;
+    if (p.ground && p.y < 1 && f > 0 && f < 2.8 && Math.abs(dx * az - dz * ax) < 1.5 && Math.hypot(o.vx, o.vz) > 8 && speedOf(p) < 15 && p.invuln <= 0 && p.ko <= 0 && p.rider < 0) { hurtPlayer(w, p, R.bump, ax, az, 14); emit(w, 'heavy', p.x, 1, p.z, 10); }
+  }
+  if (rush || city) for (const e of w.enemies) if (e.state !== 'down' && e.state !== 'held' && e.y < 2 && Math.hypot(e.x - o.x, e.z - o.z) < 2.6 && Math.hypot(o.vx, o.vz) > 9) { hurtEnemy(w, e, R.ram, ax, az, 20); emit(w, 'heavy', e.x, e.y + 1, e.z, R.ram); }
+  const stop = me || (!rush && !city && w.enemies.some(busy)) || w.props.some((q) => q !== o && q.state !== 'gone' && busy(q)) || w.builds.some(busy) || w.crimes.some((c) => (c.kind === 'van' || c.kind === 'heist') && c.after <= 0 && busy({ x: c.x, y: 0, z: c.z }));
+  const v = Math.hypot(o.vx, o.vz), s = v + Math.max(-30 * dt, Math.min(6 * dt, (stop ? 0 : rush ? R.panic : city ? R.city : R.speed) - v));
   // Stuck behind a hero: lean on the horn, then give up and turn round.
   if (me && v < 1) {
     const was = o.stuck; o.stuck += dt;
@@ -338,7 +344,7 @@ function drive(w: World, o: Prop, dt: number) {
   } else o.stuck = 0;
   o.vx = ax * s; o.vz = az * s; o.x += o.vx * dt; o.z += o.vz * dt; o.y = 0;
   o.angle = Math.atan2(ax, az);
-  const u = alongX ? o.x : o.z, lo = alongX ? -165 : -66, hi = alongX ? 122 : 148;
+  const u = alongX ? o.x : o.z, lo = alongX ? -165 : -66, hi = alongX ? 122 : Math.abs(o.x) < 25 ? SHORT : 148; // the Gardens cut two streets short
   if ((u > hi && o.dir > 0) || (u < lo && o.dir < 0)) { o.dir *= -1; if (alongX) o.z += o.dir * -3.4; else o.x += o.dir * 3.4; o.px = o.x; o.pz = o.z; o.vx = o.vz = 0; }
 }
 
@@ -372,6 +378,7 @@ function stepProps(w: World, dt: number) {
     }
     const f = floorAt(w, o.x, o.z, o.y + 0.4, spec.r);
     if (o.y <= f) {
+      if (f === 0 && isMolten(o.x, o.z)) { emit(w, 'sizzle', o.x, 0.2, o.z, 1); o.hp = 0; continue; }
       if (f === 0 && isWater(o.x, o.z)) { emit(w, 'splash', o.x, 0, o.z, 1); o.hp = 0; continue; }
       o.y = f;
       if (o.kind === 'barrel' && !towed && o.vy < -12) { smash(w, o, o.x, o.y, o.z); continue; }

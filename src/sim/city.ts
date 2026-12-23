@@ -1,6 +1,6 @@
 import { nextRandom } from './rng';
 
-export type BoxKind = 'tower' | 'office' | 'brick' | 'house' | 'shop' | 'warehouse' | 'container' | 'silo' | 'stack' | 'shed' | 'arcade' | 'hedge' | 'dome' | 'deck' | 'ship' | 'clock';
+export type BoxKind = 'tower' | 'office' | 'brick' | 'house' | 'shop' | 'warehouse' | 'container' | 'silo' | 'stack' | 'shed' | 'arcade' | 'hedge' | 'dome' | 'deck' | 'ship' | 'clock' | 'press';
 export type District = 'downtown' | 'docks' | 'boardwalk' | 'oldtown' | 'foundry' | 'gardens';
 export interface Box { x0: number; x1: number; z0: number; z1: number; top: number; base: number; kind: BoxKind; color: number }
 type Pt = [number, number];
@@ -33,6 +33,17 @@ export const LAND: { kind: 'city' | 'plank' | 'sand' | 'grass' | 'rock'; pts: Pt
   { kind: 'rock', pts: [[164, -103], [161, -96], [164, -88], [172, -85], [180, -89], [182, -97], [177, -104], [170, -106]] },
   { kind: 'grass', pts: [[-203, 82], [-206, 92], [-200, 101], [-192, 101], [-188, 93], [-192, 83]] },
 ];
+/** Troughs of molten metal in the Foundry. Crooks who land in one leave it in a hurry, and so do heroes. */
+export const MOLTEN = [
+  { x0: -152, x1: -148.4, z0: -26, z1: -10 }, { x0: -135.8, x1: -132.4, z0: -26, z1: -10 }, // either side of the casting yard
+  { x0: -142.6, x1: -139.2, z0: -59, z1: -43 }, { x0: -108, x1: -95, z0: -56.8, z1: -53.8 }, { x0: -102.5, x1: -99.3, z0: -25, z1: -9 }, { x0: -118, x1: -112.6, z0: -43, z1: -40.4 },
+];
+export const isMolten = (x: number, z: number) => MOLTEN.some((m) => x > m.x0 && x < m.x1 && z > m.z0 && z < m.z1);
+/** The coin press in the casting yard, and the line its furnace door sits on. */
+export const PRESS = { x: -141, z: -13.5, front: -16 };
+/** The way into the bank, on the main street through Downtown. */
+export const BANK = { x: -40.1, z: -27.5 };
+
 export const CANALS = [{ x0: -108.5, x1: -101.5, z0: 5, z1: 190 }, { x0: -200, x1: -101.5, z0: 88.5, z1: 95.5 }];
 
 function inside(pts: Pt[], x: number, z: number): boolean {
@@ -114,7 +125,7 @@ const PALETTE: Record<BoxKind, number[]> = {
   tower: [0x6fa8c9, 0x8d9fc4, 0x5f8fa8, 0x7fb0a8], office: [0xd9c7a3, 0xc9a58b, 0xb7c4b1], brick: [0xc46a4a, 0xb0563f, 0xd08a5b],
   house: [0xe8b86d, 0xe59a86, 0x9cc6a5, 0xf0d9a0, 0xa9c4dd, 0xe7a9b4], shop: [0xf2c14e, 0xf08a5d, 0x6cc4a1, 0xe6d5b8, 0x7fc8d8], warehouse: [0x7d8b99, 0xa35d4c, 0x5f7f86],
   container: [0xd95d39, 0x2f7f86, 0xe3a72f, 0x4c6a92, 0x8a9a5b], silo: [0xcfd4d8, 0xb9a88f, 0x9fb0b8], stack: [0x9a5a45, 0x8b6a5c], shed: [0x8b6f5c, 0x6f7a80, 0xa0705a],
-  arcade: [0xe85d75, 0x4fb8c4, 0xf2a03d, 0x9b7fd1], hedge: [0x5d9a48, 0x6aa84f], dome: [0xe9e2d0], deck: [0xaab0ba], ship: [0x34506b], clock: [0xd8b48a],
+  arcade: [0xe85d75, 0x4fb8c4, 0xf2a03d, 0x9b7fd1], hedge: [0x5d9a48, 0x6aa84f], dome: [0xe9e2d0], deck: [0xaab0ba], ship: [0x34506b], clock: [0xd8b48a], press: [0x4b5263],
 };
 export const TRAM_START = -88;
 export const TRAM_END = 88;
@@ -174,7 +185,10 @@ function buildCity(): Box[] {
   boxes.push({ x0: 74, x1: 112, z0: -92, z1: -80, top: 4.5, base: -2, kind: 'ship', color: 0x34506b });
   add(104, -86, 9, 9, 11, 'office');
   for (let k = 0; k < 3; k++) add(80 + k * 7, -86, 6, 3, 7.5, 'container');
-  return boxes;
+  // One block of the Foundry is cleared for the casting yard. It is done last, so the rest of the city stays where it was.
+  const yard = blockRect(0, 1), out = boxes.filter((b) => b.kind === 'stack' || b.x0 < yard.x0 || b.x1 > yard.x1 || b.z0 < yard.z0 || b.z1 > yard.z1);
+  out.push({ x0: PRESS.x - 3.5, x1: PRESS.x + 3.5, z0: PRESS.front, z1: PRESS.front + 5, top: 9, base: 0, kind: 'press', color: PALETTE.press[0] });
+  return out;
 }
 export const CITY: Box[] = buildCity();
 
@@ -185,6 +199,7 @@ export function isOpen(x: number, z: number, pad: number): boolean {
     const side = Math.abs(Math.sin(s.angle)) > 0.5;
     return Math.abs(x - s.x) < (side ? s.len : s.wid) / 2 + pad && Math.abs(z - s.z) < (side ? s.wid : s.len) / 2 + pad;
   })) return false;
+  if (MOLTEN.some((m) => x > m.x0 - pad && x < m.x1 + pad && z > m.z0 - pad && z < m.z1 + pad)) return false;
   return !isWater(x, z) && !isWater(x + pad, z) && !isWater(x - pad, z) && !isWater(x, z + pad) && !isWater(x, z - pad);
 }
 
@@ -234,7 +249,7 @@ function putUp(): Fixture[] {
   }
   // Billboards on low roofs, facing the nearest street. A reason to go up.
   for (const b of CITY) {
-    if (b.base || b.top < 4 || b.top > 15 || b.kind === 'dome' || b.kind === 'silo' || b.kind === 'stack' || nextRandom(r) > 0.6) continue;
+    if (b.base || b.top < 4 || b.top > 15 || b.kind === 'dome' || b.kind === 'silo' || b.kind === 'stack' || b.kind === 'press' || nextRandom(r) > 0.6) continue;
     const gap = (list: number[], v: number) => Math.min(...list.map((q) => Math.abs(q - v))), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
     const [side] = [
       { d: gap(ROADS_X, b.x0), x: b.x0 + 0.9, z: cz, a: -Math.PI / 2, wide: b.z1 - b.z0 }, { d: gap(ROADS_X, b.x1), x: b.x1 - 0.9, z: cz, a: Math.PI / 2, wide: b.z1 - b.z0 },

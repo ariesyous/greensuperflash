@@ -1,5 +1,5 @@
 import { T } from '../../config/tuning';
-import { isOpen, isWater } from '../city';
+import { isMolten, isOpen, isWater } from '../city';
 import { collide, floorAt } from '../collision';
 import { emit, hurtEnemy, hurtPlayer, knockout, strike, warded } from '../combat';
 import { nearestHero } from '../who';
@@ -141,7 +141,7 @@ function think(w: World, e: Enemy, dt: number) {
     if (q < 3.2 && q > 0.001) { mx += dx / q; mz += dz / q; }
   }
   const m = Math.hypot(mx, mz), s = m > 1 ? spec.speed / m : spec.speed, k = Math.min(1, 10 * dt);
-  if (isWater(e.x + mx * 1.5, e.z + mz * 1.5) && e.y < 0.5) { mx = 0; mz = 0; }
+  if ((isWater(e.x + mx * 1.5, e.z + mz * 1.5) || isMolten(e.x + mx * 1.5, e.z + mz * 1.5)) && e.y < 0.5) { mx = 0; mz = 0; }
   e.vx += (mx * s - e.vx) * k; e.vz += (mz * s - e.vz) * k;
   // Out of reach overhead? Then things get thrown.
   if (hero && e.kind !== 'booter' && ty - e.y > 3.4 && d < 22 && e.t > 2.6) { e.next = 9; e.state = 'windup'; e.t = 0; return; }

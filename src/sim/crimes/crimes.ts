@@ -1,7 +1,9 @@
 import { T } from '../../config/tuning';
-import { CANAL_QUARTER, canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, PLAZA, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { BANK, CANAL_QUARTER, canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, PLAZA, PRESS, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
 import { SHIP, TRAM, toLocal, WALL } from '../collision';
 import { hide, stepChase } from './chase';
+import { caseJoint, robbers, stepBank } from './heist';
+import { fire, stepPress, stokers } from './press';
 import { afterShip, boardCrew, moor, stepShip } from './ship';
 import { dropTokens, emit, forfeit, heal, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
@@ -26,7 +28,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
     hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
     twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, (kind === 'chase' ? ['rush', 'drones'] : ['rush', 'drones', 'volatile']) as Twist[]) : '',
-    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, surprise: -1, carrier: -1, home: 'downtown',
+    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, gauge: 0, surprise: -1, carrier: -1, home: 'downtown',
   };
   if (kind === 'van') {
     let best = -1;
@@ -61,6 +63,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
       const roofs = CITY.filter((b) => b.base === 0 && b.top >= 4 && b.top <= 13 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && Math.hypot((b.x0 + b.x1) / 2 - s.x, (b.z0 + b.z1) / 2 - s.z) < 60);
       for (let k = 0; k < 200 && c.spots.length < C.roofs.count && roofs.length; k++) {
         const b = pick(w, roofs), x = (b.x0 + b.x1) / 2 - 1, z = (b.z0 + b.z1) / 2 - 1;
+        if (CITY.some((q) => q.top > b.top && x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) continue; // a tower stands on this one
         if (c.spots.every((q) => Math.hypot(q.x - x, q.z - z) > 8)) c.spots.push({ x, y: b.top, z, done: false });
       }
       for (const q of c.spots) w.civs.push({ id: w.nextId++, x: q.x, y: q.y, z: q.z, crime: c.id, t: nextRandom(w) * 3, safe: false });
@@ -89,6 +92,8 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     }
   } else if (kind === 'ship') moor(c, grow(w));
   else if (kind === 'chase') hide(w, c, lead, grow(w));
+  else if (kind === 'press') fire(c, grow(w));
+  else if (kind === 'heist') caseJoint(c);
   else if (kind === 'duel') {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.limit = 1e9;
@@ -99,7 +104,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     c.x = TRAM_START; c.z = 0; c.angle = Math.PI / 2; c.hp = C.tram.momentum;
     c.limit = C.tram.warn;
   }
-  c.px = c.x; c.pz = c.z; c.home = districtAt(c.x, c.z);
+  c.px = c.x; c.pz = c.z; c.home = kind === 'heist' ? districtAt(BANK.x, BANK.z) : districtAt(c.x, c.z); // the van is parked right on the border
   w.crimes.push(c);
   if (c.twist === 'rush' && c.limit < 1e8) c.limit *= 0.75;
   if (rule(w, RUSH) && c.limit < 1e8 && kind !== 'party' && kind !== 'tram') c.limit *= T.surcharge.time; // a party's clock is one you want to run out, and the tram's is short enough
@@ -117,6 +122,8 @@ function begin(w: World, c: Crime) {
   if (c.kind === 'parcel') crew(w, c, 4, 0);
   if (c.kind === 'ship') boardCrew(w, c);
   if (c.kind === 'chase') c.idle = 2;
+  if (c.kind === 'press') stokers(w, c);
+  if (c.kind === 'heist') robbers(w, c);
   for (const p of w.players) p.wind = !!w.up.wind;
   if (c.twist === 'drones') for (let n = 0; n < 3; n++) spawnEnemy(w, 'drone', c.x + n * 3 - 3, c.z + 4, c.id, 7).mad = true;
   if (c.kind === 'roofs' && w.solved >= 3) for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', c.x + n * 4, c.z, c.id, 9).mad = true;
@@ -188,8 +195,9 @@ export function stepCrimes(w: World, dt: number) {
     else if (c.kind === 'duel') duel(w, c);
     else if (c.kind === 'party') party(w, c, dt);
     else if (c.kind === 'parcel') parcel(w, c);
-    else if (c.kind === 'ship' || c.kind === 'chase') {
-      const end = c.kind === 'ship' ? stepShip(w, c, dt) : stepChase(w, c, dt);
+    else if (c.kind === 'heist') { if (c.waves) stepBank(w, c, grow(w), dt); else van(w, c, dt); }
+    else if (c.kind === 'ship' || c.kind === 'chase' || c.kind === 'press') {
+      const end = c.kind === 'ship' ? stepShip(w, c, dt) : c.kind === 'chase' ? stepChase(w, c, dt) : stepPress(w, c, dt);
       if (end) { finish(w, c, end === 'won'); clearOut(w, c); }
     }
     else shakedown(w, c, dt);
@@ -222,15 +230,16 @@ function drop(w: World, c: Crime) {
   w.enemies = w.enemies.filter((e) => e.crime !== c.id); w.civs = w.civs.filter((v) => v.crime !== c.id);
 }
 
-/** The ship and the burglar each have a home. Nobody is sent across the whole map for them if something else will do. */
+/** Jobs with a home of their own. Nobody is sent across the whole map for one if something else will do. */
+const HOMES: Partial<Record<CrimeKind, { x: number; z: number }>> = { ship: SHIP, chase: CANAL_QUARTER, press: PRESS, heist: BANK };
 function tooFar(w: World, k: CrimeKind) {
-  const at = k === 'ship' ? SHIP : k === 'chase' ? CANAL_QUARTER : null, p = anyHero(w);
+  const at = HOMES[k], p = anyHero(w);
   return !!at && Math.hypot(at.x - p.x, at.z - p.z) > C.trek;
 }
 
 /** Every kind of job once, in a new order. */
 export function shuffled(w: World): CrimeKind[] {
-  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel', 'ship', 'chase'];
+  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel', 'ship', 'chase', 'press', 'heist'];
   for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
   return bag;
 }
@@ -356,11 +365,12 @@ function van(w: World, c: Crime, dt: number) {
       e.state = 'down'; e.t = 0; e.vx = Math.sin(a) * 9; e.vz = Math.cos(a) * 9; e.vy = 11;
     }
     emit(w, 'crash', c.x, 1.5, c.z, 1);
+    if (c.kind === 'heist') { dropTokens(w, c.x, 0, c.z, 16); clearOut(w, c); }
     return finish(w, c, true);
   }
   if (c.t > c.limit) return finish(w, c, false);
   c.stall -= dt;
-  const top = c.stall > 0 ? 0 : C.van.speed * (0.72 + 0.28 * (c.hp / c.max));
+  const top = c.stall > 0 ? 0 : (c.kind === 'heist' ? C.heist.speed : C.van.speed) * (0.72 + 0.28 * (c.hp / c.max));
   c.speed += Math.max(-40 * dt, Math.min(11 * dt, top - c.speed));
 
   const tx = ROADS_X[c.toI], tz = ROADS_Z[c.toJ], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz), go = c.speed * dt;

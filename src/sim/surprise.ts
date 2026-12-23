@@ -21,7 +21,7 @@ export function stepSurprise(w: World, dt: number) {
 }
 
 function happen(w: World, c: Crime) {
-  const air = c.kind === 'roofs' || c.kind === 'blimp' || c.kind === 'parcel' || c.kind === 'van' || c.kind === 'ship' || c.kind === 'chase';
+  const air = c.kind === 'roofs' || c.kind === 'blimp' || c.kind === 'parcel' || c.kind === 'van' || c.kind === 'ship' || c.kind === 'chase' || c.kind === 'heist';
   const list = (air ? ['blackout', 'spill', 'truck'] : ['blackout', 'rivals', 'truck', 'spill']) as Surprise[];
   let s = pick(w, list.filter((q) => q !== w.lastSurprise));
   if (s === 'truck' && !truck(w)) s = 'spill';

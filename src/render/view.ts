@@ -5,7 +5,8 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
-import { CRANES, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { BANK, CRANES, MOLTEN, PRESS, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { ramShaking } from '../sim/crimes/press';
 import { floorAt, RAMP, WALL } from '../sim/collision';
 import { standing } from '../sim/memory';
 import { nearestHero } from '../sim/who';
@@ -192,6 +193,10 @@ export class View {
       case 'bag': case 'carry': f.burst('coin', e.x, e.y, e.z, 24, 13, 0.32, 16, 1); break;
       case 'cargo': this.scorch(e.x, e.z, e.y < 1 ? 2.4 : 0); f.burst('grit', e.x, e.y, e.z, 34, 16, 0.6, 14, 1); f.burst('spark', e.x, e.y, e.z, 20, 15, 0.4); f.ring(e.x, Math.max(0, e.y - 0.5), e.z, e.n * 1.2, [1, 0.8, 0.5], 0.45); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 60) this.kick(0.7); break;
       case 'engine': f.burst('spark', e.x, e.y, e.z, 40, 19, 0.5); f.burst('grit', e.x, e.y, e.z, 26, 13, 0.7, 6, 1); f.ring(e.x, e.y - 1, e.z, 7, [1, 0.6, 0.25], 0.5); this.kick(0.6); break;
+      case 'sizzle': f.burst('spark', e.x, e.y, e.z, 22, 13, 0.4, 14); f.burst('dust', e.x, e.y + 0.4, e.z, 10, 5, 0.6, -2); break;
+      case 'press': f.ring(e.x, 0, e.z, e.n * 1.15, [1, 0.75, 0.35], 0.4); f.burst('spark', e.x, 1.2, e.z, 26, 15, 0.4, 8); f.burst('dust', e.x, 0.3, e.z, 18, 14, 0.5, 3); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 40) this.kick(0.5); break;
+      case 'steam': for (const s of [-3.6, 3.6]) f.burst('dust', e.x + s, e.y, e.z, 26, 15, 0.9, 1, 1); if (!e.n) { f.burst('coin', e.x, 6, e.z, 70, 22, 0.4, 16, 1.2); f.burst('spark', e.x, 5, e.z, 30, 18, 0.5); this.kick(0.7); } break;
+      case 'getaway': f.burst('dust', e.x, 0.4, e.z, 26, 11, 0.7, 4); f.burst('coin', e.x, 2.4, e.z, 16, 10, 0.3, 14); break;
       case 'bounce': f.burst(e.n ? 'dust' : 'teal', e.x, e.y, e.z, 9, 8, 0.24, 5); f.ring(e.x, e.y + 0.1, e.z, 2.6, [1, 0.97, 0.85], 0.3); break;
       case 'giveslip': f.burst('grit', e.x, e.y, e.z, 40, 9, 0.7, 2, 1.1); f.burst('coin', e.x, e.y, e.z, 20, 13, 0.3, 14); break;
       case 'spring': f.burst('violet', e.x, e.y, e.z, 16, 13, 0.26, 6); f.ring(e.x, e.y, e.z, 4, [0.7, 0.45, 1], 0.35); break;
@@ -377,24 +382,27 @@ export class View {
       q.armL.rotation.x = q.armR.rotation.x = c.safe ? -2.9 : -2.3 + Math.sin(c.t * 13) * 0.12;
     }
     this.docks(w, dt);
+    this.foundry(w, dt);
     for (const c of w.crimes) {
       if (c.kind === 'ship') this.ship(w, c, k, dt);
       if (c.kind === 'chase') this.burglar(w, c, k, dt);
+      if (c.kind === 'heist' && c.waves && !c.wait && c.after <= 0 && Math.random() < dt * 26) this.fx.puff('spark', BANK.x + Math.random() - 0.5, 2.3 + Math.random() * 0.6, BANK.z - 1, 0.26, 4);
       if (c.kind === 'locks') for (const [i, o] of c.spots.entries()) this.place(c.id + 0.01 * (i + 1), o.done ? 'meterOff' : 'meter', o.x, o.y, o.z, i, 0.5);
       if (c.kind === 'roofs') for (const [i, o] of c.spots.entries()) if (!o.done && Math.random() < dt * 5) this.fx.puff('green', o.x + (i % 2) * 0.4, o.y + 2.6, o.z, 0.34, 5);
-      if (c.kind === 'van' || c.kind === 'tram' || c.kind === 'blimp') {
+      if (c.kind === 'van' || c.kind === 'heist' || c.kind === 'tram' || c.kind === 'blimp') {
+        const van = c.kind === 'van' || c.kind === 'heist';
         if (c.kind === 'blimp' && c.state === 'won' && c.after > 0.1) { if (c.after < 0.4) this.fx.burst('spark', c.x, c.y, c.z, 6, 16, 0.6); continue; }
-        const a = this.actor(c.id, c.kind, c.kind === 'blimp' ? 3 : 0.01), x = lerp(c.px, c.x, k), z = lerp(c.pz, c.z, k), r = a.rig.root;
+        const a = this.actor(c.id, van ? 'van' : c.kind, c.kind === 'blimp' ? 3 : 0.01), x = lerp(c.px, c.x, k), z = lerp(c.pz, c.z, k), r = a.rig.root;
         const wob = c.hurt > 0 ? Math.sin(this.time * 70) * 0.07 : 0;
-        r.position.set(x + wob, c.kind === 'blimp' ? c.y + Math.sin(this.time * 1.3) * 0.3 : c.kind === 'van' ? Math.abs(Math.sin(this.time * 17)) * 0.05 * Math.min(1, c.speed / 5) : 0, z + wob);
+        r.position.set(x + wob, c.kind === 'blimp' ? c.y + Math.sin(this.time * 1.3) * 0.3 : van ? Math.abs(Math.sin(this.time * 17)) * 0.05 * Math.min(1, c.speed / 5) : 0, z + wob);
         a.shadow.position.set(x, 0.12, z);
         let d = (c.angle - r.rotation.y) % 6.2832; if (d > 3.1416) d -= 6.2832; if (d < -3.1416) d += 6.2832;
         r.rotation.y += a.phase ? d * Math.min(1, dt * 11) : d; a.phase = 1;
         if (a.rig.parts.prop) a.rig.parts.prop.rotation.z = this.time * 20;
-        if (c.state === 'won' && c.kind === 'van') a.rig.body.rotation.z = Math.min(0.32, c.after);
+        if (c.state === 'won' && van) a.rig.body.rotation.z = Math.min(0.32, c.after);
         if (c.wait || c.after > 0) continue;
         if (c.kind !== 'blimp' && c.speed > 4 && Math.random() < dt * 20) this.fx.puff(c.kind === 'tram' ? 'spark' : 'dust', x - Math.sin(c.angle) * (c.kind === 'tram' ? 6 : 2.6), 0.3, z - Math.cos(c.angle) * (c.kind === 'tram' ? 6 : 2.6) + Math.random() - 0.5, 0.3, 2);
-        if (c.kind === 'van' && Math.random() < dt * 4) this.fx.burst('coin', x, 2.8, z, 1, 6, 0.22);
+        if (van && !(c.kind === 'heist' && c.waves) && Math.random() < dt * (c.kind === 'heist' ? 12 : 4)) this.fx.burst('coin', x, 2.8, z, 1, 6, 0.22);
         if (c.hp < c.max * 0.5 && c.kind !== 'tram' && Math.random() < dt * 14) this.fx.puff('grit', x, c.kind === 'blimp' ? c.y + 2 : 2, z, 0.5, 5);
       }
     }
@@ -411,6 +419,23 @@ export class View {
       if (warn) { const q = T.crane.r * (0.86 + Math.sin(this.time * 22) * 0.06); this.rings[i].position.set(x, f + 0.13, c.z); this.rings[i].scaling.set(q, 1, q); }
       if (c.state === 'warn' && Math.random() < dt * 30) this.fx.puff('spark', x, y + 1.6, c.z, 0.24, -3);
     });
+  }
+
+  /** The coin press and the troughs of metal, and the bank's vault while we are at it: they stand there whether or not there is a job on. */
+  private foundry(w: World, dt: number) {
+    const c = w.crimes.find((q) => q.kind === 'press' && !q.wait && q.after <= 0), t = c?.stall ?? 0, P = T.crimes.press, hot = c ? c.gauge / 100 : 0;
+    // Up while the furnace is open, a shudder, then down in a blink and slowly back.
+    const lift = !c ? 1 : t < P.open + P.warn ? Math.min(1, t * 2.2) : Math.max(0, 1 - (t - P.open - P.warn) * 14), shake = c && ramShaking(c) ? Math.sin(this.time * 60) * 0.09 : 0;
+    this.place(-3000, 'ram', PRESS.x + shake, 1 + lift * 2.9, PRESS.front + 1.9, 0, 0.01);
+    const door = this.place(-3001, 'furnace', PRESS.x, 1.4, PRESS.front + 0.1, 0, 0.01);
+    if (door) door.root.scaling.y = c ? Math.max(0.02, lift * (1.5 + (c.hurt > 0 ? 0.5 : 0))) : 0.35;
+    if (!this.far(PRESS.x, PRESS.front)) {
+      if (Math.random() < dt * (c ? 8 + hot * 30 : 2)) this.fx.puff(hot > 0.6 ? 'grit' : 'dust', PRESS.x + (Math.random() < 0.5 ? -2.2 : 2.2), 11.4, PRESS.front + 3.7, 0.5 + hot * 0.5, 6);
+      if (hot > 0.75 && Math.random() < dt * 24) this.fx.puff('spark', PRESS.x + (Math.random() - 0.5) * 7, 2 + Math.random() * 6, PRESS.front - 0.3, 0.4, 5);
+    }
+    for (const m of MOLTEN) { const x = m.x0 + Math.random() * (m.x1 - m.x0), z = m.z0 + Math.random() * (m.z1 - m.z0); if (!this.far(x, z) && Math.random() < dt * 4) this.fx.puff('spark', x, 0.2, z, 0.3, 4); }
+    const h = w.crimes.find((q) => q.kind === 'heist' && !q.waves), v = this.place(-3002, h && h.gauge >= 100 ? 'vaultOff' : 'vault', BANK.x, 2.2, BANK.z - 0.4, Math.PI, 0.01);
+    if (v) v.root.position.x += w.crimes.some((q) => q.kind === 'heist' && !q.wait && q.waves && q.after <= 0) ? Math.sin(this.time * 80) * 0.03 : 0;
   }
 
   private ship(w: World, c: World['crimes'][number], k: number, dt: number) {

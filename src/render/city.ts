@@ -1,7 +1,7 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import {
-  blockRect, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
+  BANK, blockRect, MOLTEN, PRESS, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
 } from '../sim/city';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
@@ -156,7 +156,7 @@ function furniture(at: (x: number, z: number) => Geo) {
     let n = 0;
     const kerb = (x: number, z: number, along: boolean) => {
       const k = r(n++);
-      if (isWater(x, z) || isWater(x + 1, z) || isWater(x, z + 1) || (z > DECK.z0 - 3 && z < DECK.z1 + 3)) return;
+      if (isWater(x, z) || isWater(x + 1, z) || isWater(x, z + 1) || (z > DECK.z0 - 3 && z < DECK.z1 + 3) || (Math.abs(x - BANK.x) < 6 && Math.abs(z - BANK.z) < 3)) return;
       if (n % 3 === 1) { lamp(x, z, zone === 'oldtown' ? 0x2f5a4a : 0x3c4658); return; }
       const g = at(x, z);
       if (zone === 'foundry' || zone === 'docks') { if (k < 0.5) g.cyl(x, 0.45, z, 0.28, 0.24, 0.9, 6, 0xe3a72f).cyl(x, 0.95, z, 0.34, 0.34, 0.16, 6, 0x3c4658); return; }
@@ -196,6 +196,19 @@ function furniture(at: (x: number, z: number) => Geo) {
     for (const s of [-1, 1]) g.box(x, 14.4, z + s * 13.4, 2.4, 1.2, 0.5, 0xd3423a);
     for (let k = -8; k <= 8; k += 4) g.slab(x - 1.6, x + 1.6, z + 6.5 + k * 0.25 - 0.18, z + 6.5 + k * 0.25 + 0.18, 0.05, 0xe3a72f); // hatching where the box comes down
   }
+  // The Foundry's troughs: a glowing slab with a low lip, so the edge is easy to read.
+  for (const m of MOLTEN) {
+    const x = (m.x0 + m.x1) / 2, z = (m.z0 + m.z1) / 2, w = m.x1 - m.x0, d = m.z1 - m.z0, g = at(x, z), r = noise(Math.round(x * 7));
+    g.box(x, 0.06, z, w, 0.1, d, 0xff7a24, { ink: 0, glow: true });
+    for (let k = 0; k < (w * d) / 3; k++) g.box(m.x0 + 0.5 + r(k) * (w - 1), 0.12, m.z0 + 0.5 + r(k + 50) * (d - 1), 0.4 + r(k + 90), 0.02, 0.3 + r(k + 130) * 0.8, k % 3 ? 0xffc14a : 0xa8321e, { ink: 0, glow: k % 3 > 0 });
+    for (const s of [-1, 1]) g.box(x + s * (w / 2 + 0.15), 0.14, z, 0.3, 0.28, d + 0.6, 0x3c4658, { ink: 0.04 }).box(x, 0.14, z + s * (d / 2 + 0.15), w, 0.28, 0.3, 0x3c4658, { ink: 0.04 });
+  }
+  for (let k = 0; k < 7; k++) at(PRESS.x, -24).slab(PRESS.x - 4.4 + k * 1.4, PRESS.x - 3.8 + k * 1.4, -27.4, -26.8, 0.07, 0xe3a72f);
+  // The bank's front: steps, columns, a pediment and a sign. The vault door itself is drawn live.
+  const B = at(BANK.x, BANK.z);
+  B.box(BANK.x, 0.12, BANK.z - 0.7, 9, 0.24, 1.4, 0xd8d0c0, { ink: 0.04 }).box(BANK.x, 2.3, BANK.z - 0.12, 5, 4.4, 0.2, 0x3c4658, { ink: 0.04 }).box(BANK.x, 5, BANK.z - 0.55, 9.2, 0.7, 1.2, 0xf6f1e4).box(BANK.x, 5.75, BANK.z - 0.5, 7, 0.9, 1, 0xf6f1e4, { taper: 0.6 }).cyl(BANK.x, 5.8, BANK.z - 1.05, 0.42, 0.42, 0.16, 10, 0xf6bf26, { rx: Math.PI / 2 });
+  for (const s of [-4, -2.9, 2.9, 4]) B.cyl(BANK.x + s, 2.45, BANK.z - 0.7, 0.36, 0.3, 4.5, 8, 0xf6f1e4);
+  for (let k = -1; k <= 1; k++) B.box(BANK.x + k * 1.5, 7.1, BANK.z - 0.3, 1, 1, 0.3, 0xf6bf26, { glow: true });
   // Awnings and washing in the Canal Quarter, all of it springy.
   for (const [i, b] of BOUNCERS.entries()) {
     const g = at(b.x, b.z), s = Math.sin(b.a), c = Math.cos(b.a), p = (u: number, v: number): Pt => [b.x + s * u + c * v, b.z + c * u - s * v];
@@ -285,6 +298,10 @@ function building(g: Geo, b: Box, seed: number) {
       return;
     case 'ship':
       g.box(x, 1.2, z, w, 6.6, d, b.color, { ink: 0.12 }).box(b.x0 - 3, 1.4, z, 6, 6.4, d * 0.62, b.color, { ink: 0.12, taper: 1.2 }).box(x, 0.2, z, w + 0.1, 0.7, d + 0.1, 0xd3423a, { ink: 0 }).box(x, 4.4, z, w + 0.3, 0.3, d + 0.3, 0xf6f1e4);
+      return;
+    case 'press': // open at the front, with room for the ram to run
+      g.box(x, 0.45, z, w, 0.9, d, b.color, { ink: 0.09 }).box(x, h / 2, b.z1 - 0.5, w, h, 1, dark, { ink: 0.09 }).box(x, h - 1.1, z, w + 0.5, 2.2, d + 0.3, 0xd3423a, { ink: 0.09 }).box(x, h - 1.1, b.z0 - 0.2, w - 1, 1.1, 0.12, 0xf6bf26, { ink: 0.04 });
+      for (const s of [-1, 1]) { g.box(x + s * (w / 2 - 0.55), h / 2, z, 1.1, h, d, b.color, { ink: 0.09 }).cyl(x + s * (w / 2 + 0.35), 5, z, 1.7, 1.7, 0.4, 12, 0x3c4658, { rz: Math.PI / 2 }).cyl(x + s * (w / 2 + 0.6), 5, z, 0.4, 0.4, 0.3, 8, 0xf6bf26, { rz: Math.PI / 2 }).cyl(x + s * 2.2, h + 1.1, z + 1.2, 0.5, 0.42, 2.4, 8, 0x8b97a3); for (let y = 1.6; y < h - 2.4; y += 1) flatOn(faces[0], s * (w / 2 - 0.55), y, 0.8, 0.4, Math.round(y) % 2 ? 0xf6bf26 : 0x20243c); }
       return;
     case 'clock':
       body(); windows(4, 4.4, 3, 1.1, 2); trim();

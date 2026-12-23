@@ -16,7 +16,8 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   const live = w.crimes.filter((q) => q.after <= 0), c = live.find((q) => !q.wait) ?? live.sort((a, b) => near(a, p) - near(b, p))[0];
   let x = p.x, z = p.z, y = 0, stop = 0, fight = false, buttons = 0;
   const rival = w.enemies.find((q) => q.kind === 'lieutenant' && q.variant === 2 && q.state !== 'down');
-  const foe = w.enemies.filter((q) => q.state !== 'down' && !q.bag && near(q, p) < 60 && (!c || q.crime === c.id || near(q, p) < 14)).sort((a, b) => near(a, p) - near(b, p))[0];
+  const under = (q: { x: number; y: number; z: number }) => p.ground && p.y - q.y > 4 && near(q, p) < 5; // through the floor
+  const foe = w.enemies.filter((q) => q.state !== 'down' && !q.bag && !under(q) && near(q, p) < 60 && (!c || q.crime === c.id || near(q, p) < 14)).sort((a, b) => near(a, p) - near(b, p))[0];
   if (w.boss) {
     const b = w.boss, up = b.tanks.map((t, k) => ({ t, k, s: weakSpot(b, k) })).filter((q) => q.t > 0).sort((q, r) => near(q.s, p) - near(r.s, p))[0], i = up ? up.k : -1;
     x = up ? up.s.x : b.x; z = up ? up.s.z : b.z; fight = true;
@@ -29,7 +30,9 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   else if (c.wait) { x = c.x; z = c.z; }
   else if (c.kind === 'tram') { x = c.x + 9; if (Math.abs(p.z) < 3 && p.x < c.x + 7) z = 6; else z = 0; if (p.x > c.x + 7 && Math.abs(p.z) < 1.4 && near(p, { x, z }) < 5) x = c.x + 6; }
   else if (c.kind === 'parcel') { const s = c.carrier >= 0 ? c.spots[0] : c; x = s.x; z = s.z; fight = c.carrier < 0 && near(p, c) < 9; }
-  else if (c.kind === 'van') { x = c.x + Math.sin(c.angle) * 3; z = c.z + Math.cos(c.angle) * 3; fight = near(p, c) < 11; }
+  else if (c.kind === 'press') { const open = c.stall < 2.8; x = c.x; z = c.z - (open || !mixed ? 1 : 10); fight = near(p, c) < 11 && p.y < 7; if (mixed && !open && p.ground && c.stall > 2.75 && n % 12 < 3) buttons |= Btn.Jump; }
+  else if (c.kind === 'heist' && c.waves) { const q = foe ?? c; x = q.x; z = q.z; fight = near(p, q) < 11; }
+  else if (c.kind === 'van' || c.kind === 'heist') { x = c.x + Math.sin(c.angle) * 3; z = c.z + Math.cos(c.angle) * 3; fight = near(p, c) < 11; }
   else if (c.kind === 'blimp') { x = c.x; z = c.z; y = c.y - 1; fight = near(p, c) < 11; }
   else if (c.kind === 'ship') { const s = c.spots.filter((q) => !q.done).sort((a, b) => near(a, p) - near(b, p))[0]; if (s) { x = s.x; z = s.z; y = s.y; fight = near(p, s) < 10 && p.y < 14; } }
   else if (c.kind === 'chase') { x = c.x; z = c.z; y = c.y; fight = near(p, c) < 11; }
@@ -48,8 +51,10 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   if (p.hero === 'plumbline' && fight && !p.dry) buttons |= Btn.Attack; // hold the beam
   if (p.hero === 'plumbline' && fight && mixed) buttons |= pulse(Btn.Special, 130, 20);
   if (p.hero === 'tonnage' || p.hero === 'plumbline') {
-    const cruise = d > 14 ? 28 : y; // above every rooftop
+    const wall = collide(w, { x: p.x + dx * 2, y: p.y, z: p.z + dz * 2 }, 0.7, true).hit && Math.hypot(p.vx, p.vz) < 1;
+    const cruise = d > 14 ? 28 : wall ? p.y + 4 : y; // above every rooftop, and up over whatever is in the way
     if (p.y < cruise - 0.6) buttons |= p.flying || n % 20 < 10 ? Btn.Jump : 0; else if (p.y > cruise + 1.2 && p.flying) buttons |= Btn.Down;
+    if (c?.kind === 'press' && d < 14 && p.y > cruise + 6) dx = dz = 0; // brake and drop, or a charge carries it clean over
   } else if (!p.wall) {
     const probe = { x: p.x + dx * 4, y: p.y, z: p.z + dz * 4 }, hit = collide(w, probe, 0.7, true);
     if (hit.hit && Math.hypot(p.vx, p.vz) < 13 && !(y > 2 && d < 12)) { const s = Math.floor(n / 90) % 2 ? 1 : -1; dx = -hit.nz * s; dz = hit.nx * s; }

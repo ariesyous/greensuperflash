@@ -128,7 +128,7 @@ export interface Zone { x: number; y: number; z: number; r: number; t: number; l
 }
 export interface Pickup { id: number; x: number; y: number; z: number; kind: 'token' | 'snack'; t: number }
 
-export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase';
+export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase' | 'press' | 'heist';
 export type Twist = '' | 'rush' | 'drones' | 'volatile';
 export type Reward = 'hero' | 'glove' | 'tokens' | 'merge';
 export interface Crime {
@@ -140,6 +140,8 @@ export interface Crime {
   fromI: number; fromJ: number; toI: number; toJ: number; stall: number;
   /** Reinforcement waves still to come in a shakedown. */
   waves: number;
+  /** Pressure in the coin press, or how much of the vault is drilled, from 0 to 100. */
+  gauge: number;
   twist: Twist; reward: Reward;
   /** Seconds until something unplanned happens, or -1 when it already has. */
   surprise: number;
@@ -170,7 +172,8 @@ export type EventKind =
   | 'offer' | 'upgrade' | 'gate' | 'trialStart' | 'trialWon' | 'trialLost' | 'outpost' | 'lock' | 'rescue' | 'spring' | 'call'
   | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'smash' | 'wreck' | 'mine' | 'hook' | 'surge'
   | 'freed' | 'retake' | 'final' | 'beaten' | 'bargain' | 'join' | 'leave'
-  | 'creak' | 'cargo' | 'bounce' | 'horn' | 'engine' | 'giveslip';
+  | 'creak' | 'cargo' | 'bounce' | 'horn' | 'engine' | 'giveslip'
+  | 'sizzle' | 'press' | 'steam' | 'alarm' | 'getaway';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {

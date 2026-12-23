@@ -9,7 +9,7 @@ const SONGS = { city: cityUrl, boss: bossUrl, freight: freightUrl };
 type Song = keyof typeof SONGS;
 interface Track { data: AudioBuffer | null; level: GainNode; from: AudioBufferSourceNode | null }
 /** Recordings with a tune or a long shape, which sound wrong when their pitch wanders. */
-const STEADY = new Set(['merge', 'bossStart', 'bossDead', 'ko', 'perfect', 'finale', 'horn']);
+const STEADY = new Set(['merge', 'bossStart', 'bossDead', 'ko', 'perfect', 'finale', 'horn', 'alarm', 'press']);
 
 /** Impacts, machines, crowds and the music are recordings. Short tunes are synthesised so they stay in key, and synthesised versions of the rest stand in until the recordings arrive. */
 export class Sound {
@@ -191,6 +191,11 @@ export class Sound {
         case 'bargain': this.tune([0, 1, 6, 12], 0.09, 'sawtooth', 0.12); break;
         case 'creak': this.tone('sawtooth', 190, 120, 0.4, 0.13); this.tone('square', 740, 740, 0.1, 0.09, now + 0.1); this.tone('square', 740, 740, 0.1, 0.09, now + 0.3); break;
         case 'cargo': this.tone('sine', 120, 28, 0.6, 0.8); this.hiss(2800, 140, 0.5, 0.6); this.tone('square', 310, 90, 0.3, 0.16); break;
+        case 'sizzle': this.hiss(5200, 1400, 0.5, 0.36); this.tone('triangle', 420, 900, 0.16, 0.12); break;
+        case 'press': this.tone('sine', 95, 26, 0.5, 0.75); this.hiss(1800, 200, 0.25, 0.45); this.tone('square', 220, 160, 0.12, 0.12); break;
+        case 'steam': this.hiss(6200, 1800, 1, 0.42); break;
+        case 'alarm': for (let k = 0; k < 6; k++) this.tone('square', k % 2 ? 660 : 880, k % 2 ? 660 : 880, 0.12, 0.09, now + k * 0.13); break;
+        case 'getaway': this.hiss(1500, 2600, 0.7, 0.3); this.tone('sawtooth', 70, 190, 0.9, 0.2); break;
         case 'bounce': this.tone('triangle', 170 * v, 520, 0.2, 0.26); this.hiss(500, 1500, 0.12, 0.16); break;
         case 'horn': this.tone('sawtooth', 110, 108, 1.3, 0.2); this.tone('sawtooth', 138, 136, 1.3, 0.16); break;
         case 'engine': this.tone('sine', 140, 30, 0.6, 0.7); this.hiss(3600, 300, 0.9, 0.55); break;

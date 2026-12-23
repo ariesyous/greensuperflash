@@ -6,6 +6,9 @@ import type { Enemy, EventKind, Player, Tag, World } from './types';
 import { lv } from './upgrades';
 import { smashAround, temptation, tighten } from './grip';
 import { cutLoose } from './rigging';
+import { furnaceOpen } from './crimes/press';
+import { rolling } from './crimes/heist';
+import { PRESS } from './city';
 import { nextRandom } from './rng';
 
 export function emit(w: World, k: EventKind, x: number, y: number, z: number, n = 0, s = '') {
@@ -109,7 +112,8 @@ export function knockout(w: World, e: Enemy) {
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
   // The last crook standing after a proper fight. Reinforcements still to come do not count as over.
-  if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && c?.kind !== 'party' && c?.kind !== 'ship' && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
+  const more = c && ['party', 'ship', 'press', 'heist'].includes(c.kind); // beating the crew does not end these
+  if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && !more && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
   if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
     emit(w, 'burst', e.x, e.y + 1, e.z, 4.5);
     for (const o of w.enemies) if (o !== e && o.state !== 'down' && Math.hypot(o.x - e.x, o.z - e.z) < 4.5) { o.hp -= 30; o.hurt = 0.2; if (o.hp <= 0) { o.state = 'down'; o.t = 0; o.vy = 9; knockout(w, o); } }
@@ -148,7 +152,14 @@ export function targets(w: World): Target[] {
       id: c.id, x: c.x, y: c.y + 1, z: c.z, r: 0.8, h: 1.3,
       apply: (d, _dx, _dz, _kb, _by, tag) => { landed(w, d * 0.8, tag); c.hp -= d; c.hurt = 0.15; if (tag !== 'beam') c.stall = T.crimes.chase.stall; score(w, d * 0.4); },
     });
-    if (c.kind === 'van') out.push({
+    if (c.kind === 'press') out.push({
+      id: c.id, x: c.x, y: 1.8, z: PRESS.front - 0.6, r: 2, h: 1.9,
+      apply: (d, _dx, _dz, _kb, _by, tag) => {
+        if (!furnaceOpen(c)) { if (tag !== 'beam' || w.tick % 24 < 6) emit(w, 'block', c.x, 2, PRESS.front - 0.8); d *= T.crimes.press.closed; }
+        landed(w, d * 0.7, tag); c.hp -= d; c.hurt = 0.15; score(w, d * 0.4);
+      },
+    });
+    if (rolling(c)) out.push({
       id: c.id, x: c.x, y: 1.3, z: c.z, r: 2, h: 1.6,
       apply: (d, _dx, _dz, _kb, _by, tag) => { landed(w, d * 0.7, tag); c.hp -= d; c.hurt = 0.15; c.speed *= 0.86; score(w, d * 0.4); },
     });
