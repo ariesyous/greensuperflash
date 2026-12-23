@@ -76,6 +76,10 @@ export const T = {
     press: { limit: 78, hp: 700, open: 2.3, warn: 0.7, shut: 1.3, closed: 0.15, stoke: 0.3, near: 16, relief: 15, r: 8.5, dmg: 18, hurt: 13, blast: 18, blastHurt: 30, coins: 24 },
     /** `drill` is percent of the vault a second, and `limit` how long the van needs to get away. */
     heist: { limit: 70, drill: 4.2, near: 14, van: 470, speed: 22 },
+    /** Left alone, the big wheel comes loose after `share` of the limit. `slow` and `fast` are radians a second, and `settle` how quickly it calms down with both motors gone. */
+    wheel: { limit: 95, share: 0.45, motor: 260, slow: 0.3, fast: 1.9, settle: 7, reach: 2.7, grab: 1.7 },
+    /** A march walks at `walk`, or at `led` with a hero within `lead`. Each crook close by costs it `drain` nerve a second. */
+    march: { limit: 105, walk: 1.5, led: 3, lead: 13, drain: 2.6, block: 130 },
     /** Jobs that only happen in one place are left for later when the heroes are further away than this. */
     trek: 150,
   },
@@ -116,6 +120,9 @@ export const T = {
   bounce: { up: 20, high: 26, push: 1.15, top: 40, style: 4 },
   /** Molten metal in the Foundry: `up` is how high it makes anyone jump. */
   molten: { dmg: 110, big: 45, hurt: 11, up: 15, out: 17, fling: 8 },
+  /** Boardwalk rides, and the lawn sprinklers of the Gardens: `slip` is how many times a second a running crook loses their footing, `rush` how much further each stride carries a hero. */
+  ride: { fling: 44, up: 13, high: 31, dmg: 34, throw: 25, toss: 24, style: 5, loose: 0.45 },
+  sprinkler: { r: 6, every: 9, on: 5, slip: 1.6, rush: 0.35 },
   /** Traffic. Downtown is in more of a hurry and does not brake for crooks. */
   traffic: { speed: 9, city: 15, panic: 19, ram: 34, bump: 9, near: 45 },
   mine: { most: 12, life: 14, trip: 2.6, fuse: 0.55, r: 3.7, dmg: 34, hurt: 13 },

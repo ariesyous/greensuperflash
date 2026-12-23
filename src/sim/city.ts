@@ -46,6 +46,24 @@ export const BANK = { x: -40.1, z: -27.5 };
 
 export const CANALS = [{ x0: -108.5, x1: -101.5, z0: 5, z1: 190 }, { x0: -200, x1: -101.5, z0: 88.5, z1: 95.5 }];
 
+/** Fairground rides along the boardwalk. Step on one and it throws you: teacups fling you the way you were going, a high striker straight up. */
+export const RIDES = [
+  { kind: 'cups', x: 136, z: -40 }, { kind: 'cups', x: 136.5, z: 55 }, { kind: 'cups', x: 136, z: 92 }, { kind: 'cups', x: 136, z: 134 },
+  { kind: 'striker', x: 136, z: -58 }, { kind: 'striker', x: 136, z: 2 }, { kind: 'striker', x: 136, z: 112 },
+] as const;
+export const RIDE_R = 2.5;
+export const rideAt = (x: number, z: number) => RIDES.find((r) => Math.abs(r.x - x) < RIDE_R && Math.hypot(r.x - x, r.z - z) < RIDE_R);
+/** The hub of the big wheel on the fun pier. It turns in the plane of the pier's short side. */
+export const WHEEL = { x: 160, y: 14, z: 64, r: 11 };
+/** Lawn sprinklers in the Gardens. Each is on for part of a cycle, all out of step with each other. */
+export const SPRINKLERS = [{ x: -15, z: 82 }, { x: 15, z: 82 }, { x: -11, z: 121 }, { x: 11, z: 121 }, { x: -27, z: 141 }, { x: 27, z: 141 }];
+/** The long walk through the Gardens, where a march sets off and ends up, and where the Levy blocks it. */
+export const MARCH = { from: -43, to: 43, z: 113, blocks: [-15, 15] };
+/** How high a hedge stands. */
+export const HEDGE = 2;
+/** The clearing in the middle of each hedge maze. */
+export const MAZES = [{ x: -27, z: 98 }, { x: 27, z: 98 }];
+
 function inside(pts: Pt[], x: number, z: number): boolean {
   let s = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -188,7 +206,15 @@ function buildCity(): Box[] {
   // One block of the Foundry is cleared for the casting yard. It is done last, so the rest of the city stays where it was.
   const yard = blockRect(0, 1), out = boxes.filter((b) => b.kind === 'stack' || b.x0 < yard.x0 || b.x1 > yard.x1 || b.z0 < yard.z0 || b.z1 > yard.z1);
   out.push({ x0: PRESS.x - 3.5, x1: PRESS.x + 3.5, z0: PRESS.front, z1: PRESS.front + 5, top: 9, base: 0, kind: 'press', color: PALETTE.press[0] });
-  return out;
+  // Two rings of hedge inside each walled garden, with their gaps on opposite sides. Also last, for the same reason.
+  const hedge = (x0: number, x1: number, z0: number, z1: number) => out.push({ x0, x1, z0, z1, top: HEDGE, base: 0, kind: 'hedge', color: PALETTE.hedge[out.length % 2] });
+  for (const m of MAZES) for (const [half, gap] of [[7.5, -1], [3.2, 1]]) for (const s of [-1, 1]) {
+    const t = 0.55, side = m.z + s * half;
+    hedge(m.x + s * half - t, m.x + s * half + t, m.z - half - t, m.z + half + t);
+    if (s !== gap) hedge(m.x - half + t, m.x + half - t, side - t, side + t);
+    else { const open = 1.7, mid = m.x + (half > 5 ? 3 : 0); hedge(m.x - half + t, mid - open, side - t, side + t); hedge(mid + open, m.x + half - t, side - t, side + t); }
+  }
+  return out.filter((b) => b.x1 - b.x0 > 0.3 && b.z1 - b.z0 > 0.3);
 }
 export const CITY: Box[] = buildCity();
 
@@ -199,6 +225,7 @@ export function isOpen(x: number, z: number, pad: number): boolean {
     const side = Math.abs(Math.sin(s.angle)) > 0.5;
     return Math.abs(x - s.x) < (side ? s.len : s.wid) / 2 + pad && Math.abs(z - s.z) < (side ? s.wid : s.len) / 2 + pad;
   })) return false;
+  if (RIDES.some((r) => Math.hypot(r.x - x, r.z - z) < RIDE_R + pad)) return false;
   if (MOLTEN.some((m) => x > m.x0 - pad && x < m.x1 + pad && z > m.z0 - pad && z < m.z1 + pad)) return false;
   return !isWater(x, z) && !isWater(x + pad, z) && !isWater(x - pad, z) && !isWater(x, z + pad) && !isWater(x, z - pad);
 }
@@ -206,7 +233,7 @@ export function isOpen(x: number, z: number, pad: number): boolean {
 /** Open areas big enough for a street fight. */
 export const FIGHT_SPOTS = [
   { x: 0, z: 17 }, { x: -51, z: -34 }, { x: 51, z: 34 }, { x: 135, z: -20 }, { x: 135, z: 40 }, { x: -17, z: -72 }, { x: 30, z: -20 },
-  { x: -125, z: 34 }, { x: 17, z: 60 }, { x: 0, z: 124 }, { x: -20, z: 98 }, { x: 122, z: 112 }, { x: -165, z: -34 }, { x: -85, z: 112 }, { x: 85, z: -34 }, { x: -125, z: -34 }, { x: 30, z: 98 },
+  { x: -125, z: 34 }, { x: 17, z: 60 }, { x: 0, z: 124 }, { x: -35, z: 123 }, { x: 122, z: 112 }, { x: -165, z: -34 }, { x: -85, z: 112 }, { x: 85, z: -34 }, { x: -125, z: -34 }, { x: 35.5, z: 122 },
 ];
 /** Levy toll booths squatting on junctions. */
 export const OUTPOSTS = [

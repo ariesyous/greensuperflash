@@ -1,5 +1,5 @@
 import { T } from '../config/tuning';
-import { BOUNCERS, type Bouncer, CRANES, isMolten, isWater, MOLTEN } from './city';
+import { BOUNCERS, type Bouncer, CRANES, isMolten, isWater, MOLTEN, rideAt, SPRINKLERS } from './city';
 import { floorAt, toLocal } from './collision';
 import { blast, emit, hurtEnemy, hurtPlayer } from './combat';
 import { speedOf } from './heroes/shared';
@@ -81,6 +81,52 @@ export function stepMolten(w: World) {
     e.vy = M.up; e.vx = o.x * M.fling; e.vz = o.z * M.fling; e.ground = false;
     emit(w, 'sizzle', e.x, 0.2, e.z, 1);
   }
+}
+
+/** Fairground rides. They throw heroes somewhere useful and crooks somewhere wet. */
+export function stepRides(w: World) {
+  const R = T.ride;
+  for (const p of w.players) {
+    if (p.ko > 0 || p.rider >= 0 || p.flying || p.wall || p.slam || p.atkT > 0 || p.y > 0.3 || p.vy > 1) continue;
+    const r = rideAt(p.x, p.z); if (!r) continue;
+    if (r.kind === 'striker') p.vy = R.high;
+    else { const s = speedOf(p), a = s > 2 ? Math.atan2(p.vx, p.vz) : p.facing, v = Math.max(s, R.fling); p.vx = Math.sin(a) * v; p.vz = Math.cos(a) * v; p.vy = R.up; p.dodgeT = R.loose; } // no steering until it has let go
+    p.ground = false; p.atkCd = 0;
+    if (w.comboT > 0) w.style = Math.min(100, w.style + R.style);
+    emit(w, 'whirl', p.x, 0.5, p.z, 0, r.kind);
+  }
+  for (const e of w.enemies) {
+    if (e.y > 0.3 || e.vy > 0 || e.state === 'down' || e.state === 'held' || e.kind === 'drone' || e.kind === 'lieutenant') continue;
+    const r = rideAt(e.x, e.z); if (!r) continue;
+    const a = Math.atan2(e.x - r.x, e.z - r.z) + 0.9, k = r.kind === 'cups' ? 1 : 0.15; // off at a tangent
+    hurtEnemy(w, e, R.dmg, 0, 0, 0);
+    if (e.hp > 0) { e.state = 'stun'; e.t = -0.6; }
+    e.vx = Math.sin(a) * R.throw * k; e.vz = Math.cos(a) * R.throw * k; e.vy = k === 1 ? R.up : R.toss; e.ground = false;
+    emit(w, 'whirl', e.x, 0.5, e.z, 1, r.kind);
+  }
+}
+
+export const spraying = (w: World, i: number) => (w.time + i * 1.7) % T.sprinkler.every < T.sprinkler.on;
+
+/** Wet grass. Crooks running over it go head over heels, and heroes pick up speed. */
+export function stepSprinklers(w: World, dt: number) {
+  const S = T.sprinkler;
+  SPRINKLERS.forEach((q, i) => {
+    if (!spraying(w, i)) return;
+    const wet = (o: { x: number; y: number; z: number }) => o.y < 0.3 && Math.abs(o.x - q.x) < S.r && Math.hypot(o.x - q.x, o.z - q.z) < S.r;
+    for (const p of w.players) {
+      if (p.ko > 0 || p.rider >= 0 || !p.ground || p.hero === 'freight' || !wet(p)) continue;
+      const s = speedOf(p); if (s < 4 || p.dodgeT > 0) continue;
+      p.x += p.vx * S.rush * dt; p.z += p.vz * S.rush * dt; // a slide on top of the run, so steering stays as it was
+      if (w.tick % 8 === 0) emit(w, 'splash', p.x, 0, p.z, 0.4);
+    }
+    for (const e of w.enemies) {
+      if (e.state !== 'chase' && e.state !== 'charge') continue;
+      if (e.kind === 'drone' || e.kind === 'lieutenant' || e.kind === 'bruiser' || !wet(e) || Math.hypot(e.vx, e.vz) < 3 || nextRandom(w) > S.slip * dt) continue;
+      e.state = 'stun'; e.t = -0.25; e.vx *= 1.7; e.vz *= 1.7; e.vy = 5; e.ground = false;
+      emit(w, 'soak', e.x, 0.6, e.z);
+    }
+  });
 }
 
 const onto = (o: { x: number; y: number; z: number; py: number }): Bouncer | undefined => BOUNCERS.find((b) => {

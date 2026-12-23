@@ -1,7 +1,7 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import {
-  BANK, blockRect, MOLTEN, PRESS, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
+  BANK, blockRect, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
 } from '../sim/city';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
@@ -124,7 +124,7 @@ export function buildCityView(scene: Scene, m: Materials): CityView {
     w.ball(0, s * 11, c * 11, 1, 1, 1, [0xf6bf26, 0x4fb8c4, 0xe85d75, 0x9b7fd1][i % 4], { n: 6 });
   }
   const wheel = w.cyl(0, 0, 0, 1.2, 1.2, 1.6, 8, 0xf6bf26, { rz: Math.PI / 2 }).build('wheel', scene);
-  wheel.material = m.city; wheel.position.set(160, 14, 64);
+  wheel.material = m.city; wheel.position.set(WHEEL.x, WHEEL.y, WHEEL.z);
 
   let trail: Mesh | null = null, shown = -1;
   const chalk = flat(scene, 0.62, 0.36, 1, 0.95);
@@ -179,7 +179,7 @@ function furniture(at: (x: number, z: number) => Geo) {
   // Boardwalk: benches, palms, striped tents and strings of bulbs.
   for (let z = -60; z < 152; z += 11) {
     if (z > 52 && z < 74) continue;
-    bench(140.5, z, true);
+    if (!RIDES.some((r) => Math.abs(r.z - z) < 4)) bench(140.5, z, true);
     if ((z + 60) % 22 === 0) { const g = at(141, z + 5); g.cyl(141, 2.6, z + 5, 0.26, 0.16, 5.2, 6, 0x9a7048); for (let a = 0; a < 6; a++) g.box(141 + Math.sin(a * 1.05) * 1.2, 5.2, z + 5 + Math.cos(a * 1.05) * 1.2, 0.6, 0.12, 2.4, 0x57b08a, { ry: a * 1.05, rx: 0.35 }); }
     const g = at(129, z); g.cyl(129.4, 2, z, 0.08, 0.08, 4, 4, 0xf6f1e4); for (let u = 0; u < 5; u++) g.box(129.4, 3.9 - Math.sin((u / 5) * 3.14) * 0.6, z + u * 2.2, 0.22, 0.22, 0.22, [0xffd34d, 0xff7a5a, 0x7fe0d8][u % 3], { glow: true, ink: 0 });
   }
@@ -209,6 +209,14 @@ function furniture(at: (x: number, z: number) => Geo) {
   B.box(BANK.x, 0.12, BANK.z - 0.7, 9, 0.24, 1.4, 0xd8d0c0, { ink: 0.04 }).box(BANK.x, 2.3, BANK.z - 0.12, 5, 4.4, 0.2, 0x3c4658, { ink: 0.04 }).box(BANK.x, 5, BANK.z - 0.55, 9.2, 0.7, 1.2, 0xf6f1e4).box(BANK.x, 5.75, BANK.z - 0.5, 7, 0.9, 1, 0xf6f1e4, { taper: 0.6 }).cyl(BANK.x, 5.8, BANK.z - 1.05, 0.42, 0.42, 0.16, 10, 0xf6bf26, { rx: Math.PI / 2 });
   for (const s of [-4, -2.9, 2.9, 4]) B.cyl(BANK.x + s, 2.45, BANK.z - 0.7, 0.36, 0.3, 4.5, 8, 0xf6f1e4);
   for (let k = -1; k <= 1; k++) B.box(BANK.x + k * 1.5, 7.1, BANK.z - 0.3, 1, 1, 0.3, 0xf6bf26, { glow: true });
+  // Boardwalk rides. The teacups themselves turn, so they are drawn live.
+  for (const r of RIDES) {
+    const g = at(r.x, r.z).cyl(r.x, 0.06, r.z, 2.8, 2.8, 0.12, 16, r.kind === 'cups' ? 0x9b7fd1 : 0xe85d75, { ink: 0.04 });
+    if (r.kind === 'cups') continue;
+    g.cyl(r.x, 0.16, r.z, 1.7, 1.5, 0.2, 12, 0xf6bf26).cyl(r.x, 0.28, r.z, 0.9, 0.9, 0.1, 10, 0xf6f1e4).box(r.x + 3.2, 4.4, r.z, 0.5, 8.8, 1.5, 0x2f7f86).cyl(r.x + 3.2, 9.4, r.z, 0.9, 0.9, 0.5, 10, 0xf6bf26, { rz: Math.PI / 2, glow: true });
+    for (let k = 0; k < 7; k++) g.box(r.x + 2.92, 1 + k * 1.1, r.z, 0.08, 0.6, 1.1, [0x6cc4a1, 0xf6bf26, 0xf2a03d, 0xd3423a][k >> 1], { ink: 0, glow: true });
+  }
+  for (const q of SPRINKLERS) { const g = at(q.x, q.z).cyl(q.x, 0.25, q.z, 0.18, 0.12, 0.5, 6, 0x3c4658).box(q.x, 0.55, q.z, 0.8, 0.14, 0.14, 0xf6bf26, { ink: 0.03 }); for (let k = 0; k < 8; k++) g.ball(q.x + Math.sin(k * 0.785) * 5.8, 0.06, q.z + Math.cos(k * 0.785) * 5.8, 0.3, 0.08, 0.3, 0x5f9a48, { n: 5, ink: 0 }); }
   // Awnings and washing in the Canal Quarter, all of it springy.
   for (const [i, b] of BOUNCERS.entries()) {
     const g = at(b.x, b.z), s = Math.sin(b.a), c = Math.cos(b.a), p = (u: number, v: number): Pt => [b.x + s * u + c * v, b.z + c * u - s * v];

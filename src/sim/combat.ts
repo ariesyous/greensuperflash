@@ -112,7 +112,7 @@ export function knockout(w: World, e: Enemy) {
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
   // The last crook standing after a proper fight. Reinforcements still to come do not count as over.
-  const more = c && ['party', 'ship', 'press', 'heist'].includes(c.kind); // beating the crew does not end these
+  const more = c && ['party', 'ship', 'press', 'heist', 'wheel', 'march'].includes(c.kind); // beating the crew does not end these
   if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && !more && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
   if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
     emit(w, 'burst', e.x, e.y + 1, e.z, 4.5);
@@ -139,12 +139,13 @@ export function targets(w: World): Target[] {
     if (c.kind === 'locks') c.spots.forEach((s, i) => {
       if (!s.done) out.push({ id: c.id * 1000 + i, x: s.x, y: s.y + 1, z: s.z, r: 1.3, h: 1.4, apply: () => { s.done = true; } });
     });
-    if (c.kind === 'ship') c.spots.forEach((s, i) => {
-      if (!s.done) out.push({
-        id: c.id * 1000 + i, x: s.x, y: s.y + 1.3, z: s.z, r: 1.6, h: 1.7,
+    // Engines on the ship, motors under the big wheel, and barricades in front of a march.
+    if (c.kind === 'ship' || c.kind === 'wheel' || c.kind === 'march') c.spots.forEach((s, i) => {
+      if (!s.done && s.hp !== undefined) out.push({
+        id: c.id * 1000 + i, x: s.x, y: s.y + 1.3, z: s.z, r: c.kind === 'march' ? 2.2 : 1.6, h: 1.7,
         apply: (d, _dx, _dz, _kb, _by, tag) => {
           landed(w, d * 0.7, tag); s.hp = (s.hp ?? 0) - d; c.hurt = 0.15; score(w, d * 0.4);
-          if (s.hp <= 0) { s.done = true; c.speed = 0; score(w, 300); w.style = Math.min(100, w.style + 8); emit(w, 'engine', s.x, s.y + 1.5, s.z, c.spots.filter((q) => !q.done).length); }
+          if (s.hp <= 0) { s.done = true; if (c.kind !== 'wheel') c.speed = 0; score(w, 300); w.style = Math.min(100, w.style + 8); emit(w, c.kind === 'ship' ? 'engine' : c.kind === 'wheel' ? 'motor' : 'breach', s.x, s.y + 1.5, s.z, c.spots.filter((q) => !q.done && q.hp !== undefined).length); }
         },
       });
     });

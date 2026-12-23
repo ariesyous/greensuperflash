@@ -1,5 +1,5 @@
 import { T } from '../config/tuning';
-import { CITY, DECK, isOpen, isWater, OUTPOSTS, SHOPS, TRIALS } from './city';
+import { CITY, DECK, isOpen, isWater, MAZES, OUTPOSTS, SHOPS, TRIALS } from './city';
 import { dropTokens, emit, heal, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { chip } from './grip';
@@ -20,6 +20,7 @@ export function layPickups(w: World) {
   for (let a = 0; a < 14; a++) add(150 + Math.sin(a * 0.45) * 12, 0, -60 + a * 9);
   for (let x = -40; x < 80; x += 12) if (isWater(x, -112)) add(x, 0, -112);
   CITY.forEach((b, i) => { if (b.base === 0 && b.top > 5 && b.top < 18 && i % 5 === 0) add((b.x0 + b.x1) / 2 - 1.5, b.top, (b.z0 + b.z1) / 2 - 1.5); });
+  for (const m of MAZES) for (let k = 0; k < 6; k++) add(m.x + Math.sin(k * 1.05) * 1.5, 0, m.z + Math.cos(k * 1.05) * 1.5); // the middle of a maze ought to be worth finding
   for (const [x, z] of [[-196, 92], [171, -99], [0, -99], [-170, 60], [0, 160], [165, 64]]) if (!isWater(x, z)) { add(x, 0, z, 'snack'); for (let k = 0; k < 5; k++) add(x + Math.sin(k * 1.26) * 2.5, 0, z + Math.cos(k * 1.26) * 2.5); }
 }
 

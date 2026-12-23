@@ -65,6 +65,11 @@ const CLIPS = {
   steam: { ask: 1.5, keep: 1.3, level: -20, text: 'One big release of high pressure steam from a factory valve, loud hiss fading out.' },
   alarm: { ask: 2, keep: 1.7, level: -24, text: 'An old bank alarm bell ringing urgently, clattering metal bell.' },
   getaway: { ask: 2, keep: 1.6, level: -19, text: 'One getaway van peeling away, tyres screeching and engine revving hard.' },
+  whirl: { takes: 2, ask: 1, keep: 0.8, level: -20, text: 'One quick fairground ride whoosh with a cheerful whirl and spring release, playful, short.' },
+  soak: { ask: 0.8, keep: 0.55, level: -23, text: 'One wet slapstick slip on soaked grass, squelch and splat, short.' },
+  motor: { ask: 1.4, keep: 1.2, level: -17, text: 'One electric fairground motor smashed and dying, metal crunch then a whine winding down.' },
+  breach: { ask: 0.9, keep: 0.7, level: -17, text: 'One wooden barricade smashed to pieces, sharp crack and planks clattering.' },
+  chant: { ask: 1.6, keep: 1.4, level: -25, text: 'A small friendly crowd marching in the street shouting hey, hey, hey in unison with claps, no words.' },
 };
 const TRACKS = {
   city: { bpm: 112, bars: [32, 28, 24], ms: 78000, prompt: 'Instrumental funk jazz for a colourful superhero video game set in a sunny bay city. 112 BPM, 4/4, A minor. Walking electric bass, tight dry breakbeat drums, clavinet and Rhodes, short muted brass stabs. Playful, cheeky, confident caper energy. Full groove from the very first beat, constant energy and tempo throughout, no intro, no breakdown, no ending, no fade out, no vocals.' },

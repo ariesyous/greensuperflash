@@ -130,6 +130,10 @@ export function collide(w: World, p: { x: number; y: number; z: number }, r: num
     out.nx = nu * sn + nv * cs; out.nz = nu * cs - nv * sn; out.build = b.id;
   }
   for (const c of w.crimes) {
+    if ((c.kind === 'wheel' || c.kind === 'march') && c.after <= 0) {
+      const [hx, hz, top] = c.kind === 'wheel' ? [1.1, 1.1, 2.4] : [0.6, 3.2, 1.7];
+      if (p.y < top - STEP) for (const s of c.spots) if (s.hp !== undefined && !s.done) pushBox(p, r, s.x - hx, s.x + hx, s.z - hz, s.z + hz, out, top);
+    }
     if (c.kind !== 'ship' || c.after >= 3) continue;
     if (p.y < SHIP.top - STEP) pushBox(p, r, c.x - SHIP.wid / 2, c.x + SHIP.wid / 2, c.z - SHIP.len / 2, c.z + SHIP.len / 2, out, SHIP.top);
     else if (p.y < SHIP.top + 2) for (const s of c.spots) if (!s.done) pushBox(p, r, s.x - 1, s.x + 1, s.z - 1, s.z + 1, out, SHIP.top + 2.3);

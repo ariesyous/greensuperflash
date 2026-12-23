@@ -1,9 +1,11 @@
 import { T } from '../../config/tuning';
-import { BANK, CANAL_QUARTER, canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, PLAZA, PRESS, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START } from '../city';
+import { BANK, CANAL_QUARTER, canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, MARCH, PLAZA, PRESS, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START, WHEEL } from '../city';
 import { SHIP, TRAM, toLocal, WALL } from '../collision';
 import { hide, stepChase } from './chase';
 import { caseJoint, robbers, stepBank } from './heist';
+import { muster, stepMarch } from './march';
 import { fire, stepPress, stokers } from './press';
+import { jam, minders, stepWheel, turnWheel } from './wheel';
 import { afterShip, boardCrew, moor, stepShip } from './ship';
 import { dropTokens, emit, forfeit, heal, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
@@ -94,6 +96,8 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
   else if (kind === 'chase') hide(w, c, lead, grow(w));
   else if (kind === 'press') fire(c, grow(w));
   else if (kind === 'heist') caseJoint(c);
+  else if (kind === 'wheel') jam(c, grow(w));
+  else if (kind === 'march') muster(w, c, grow(w));
   else if (kind === 'duel') {
     const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
     c.x = s.x; c.z = s.z; c.limit = 1e9;
@@ -124,6 +128,7 @@ function begin(w: World, c: Crime) {
   if (c.kind === 'chase') c.idle = 2;
   if (c.kind === 'press') stokers(w, c);
   if (c.kind === 'heist') robbers(w, c);
+  if (c.kind === 'wheel') minders(w, c);
   for (const p of w.players) p.wind = !!w.up.wind;
   if (c.twist === 'drones') for (let n = 0; n < 3; n++) spawnEnemy(w, 'drone', c.x + n * 3 - 3, c.z + 4, c.id, 7).mad = true;
   if (c.kind === 'roofs' && w.solved >= 3) for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', c.x + n * 4, c.z, c.id, 9).mad = true;
@@ -181,6 +186,7 @@ export function stepCrimes(w: World, dt: number) {
     if (c.after > 0) { c.after += dt; if (c.kind === 'ship') afterShip(w, c, dt); continue; }
     if (c.wait) {
       c.idle += dt;
+      if (c.kind === 'wheel') turnWheel(c, dt);
       const near = w.players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < C.answer);
       if (near && !w.crimes.some((o) => o !== c && !o.wait && o.after <= 0)) begin(w, c);
       else if (patience(w, c) < 0 && c.kind !== 'duel') { if (w.solved) retake(w, c, false); drop(w, c); } // nobody is told off before their first win
@@ -196,8 +202,8 @@ export function stepCrimes(w: World, dt: number) {
     else if (c.kind === 'party') party(w, c, dt);
     else if (c.kind === 'parcel') parcel(w, c);
     else if (c.kind === 'heist') { if (c.waves) stepBank(w, c, grow(w), dt); else van(w, c, dt); }
-    else if (c.kind === 'ship' || c.kind === 'chase' || c.kind === 'press') {
-      const end = c.kind === 'ship' ? stepShip(w, c, dt) : c.kind === 'chase' ? stepChase(w, c, dt) : stepPress(w, c, dt);
+    else if (c.kind === 'ship' || c.kind === 'chase' || c.kind === 'press' || c.kind === 'wheel' || c.kind === 'march') {
+      const end = { ship: stepShip, chase: stepChase, press: stepPress, wheel: stepWheel, march: stepMarch }[c.kind](w, c, dt);
       if (end) { finish(w, c, end === 'won'); clearOut(w, c); }
     }
     else shakedown(w, c, dt);
@@ -231,7 +237,7 @@ function drop(w: World, c: Crime) {
 }
 
 /** Jobs with a home of their own. Nobody is sent across the whole map for one if something else will do. */
-const HOMES: Partial<Record<CrimeKind, { x: number; z: number }>> = { ship: SHIP, chase: CANAL_QUARTER, press: PRESS, heist: BANK };
+const HOMES: Partial<Record<CrimeKind, { x: number; z: number }>> = { ship: SHIP, chase: CANAL_QUARTER, press: PRESS, heist: BANK, wheel: WHEEL, march: { x: MARCH.from, z: MARCH.z } };
 function tooFar(w: World, k: CrimeKind) {
   const at = HOMES[k], p = anyHero(w);
   return !!at && Math.hypot(at.x - p.x, at.z - p.z) > C.trek;
@@ -239,7 +245,7 @@ function tooFar(w: World, k: CrimeKind) {
 
 /** Every kind of job once, in a new order. */
 export function shuffled(w: World): CrimeKind[] {
-  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel', 'ship', 'chase', 'press', 'heist'];
+  const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel', 'ship', 'chase', 'press', 'heist', 'wheel', 'march'];
   for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
   return bag;
 }

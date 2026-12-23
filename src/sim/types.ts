@@ -128,7 +128,7 @@ export interface Zone { x: number; y: number; z: number; r: number; t: number; l
 }
 export interface Pickup { id: number; x: number; y: number; z: number; kind: 'token' | 'snack'; t: number }
 
-export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase' | 'press' | 'heist';
+export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase' | 'press' | 'heist' | 'wheel' | 'march';
 export type Twist = '' | 'rush' | 'drones' | 'volatile';
 export type Reward = 'hero' | 'glove' | 'tokens' | 'merge';
 export interface Crime {
@@ -140,7 +140,7 @@ export interface Crime {
   fromI: number; fromJ: number; toI: number; toJ: number; stall: number;
   /** Reinforcement waves still to come in a shakedown. */
   waves: number;
-  /** Pressure in the coin press, or how much of the vault is drilled, from 0 to 100. */
+  /** From 0 to 100: pressure in the coin press, how much of the vault is drilled, how close the big wheel is to coming loose, or how far a march has got. */
   gauge: number;
   twist: Twist; reward: Reward;
   /** Seconds until something unplanned happens, or -1 when it already has. */
@@ -149,7 +149,7 @@ export interface Crime {
   carrier: number;
   /** The district it began in, which is what is at stake. */
   home: District;
-  /** What is left to reach or break. Only a ship's engines have `hp`. */
+  /** What is left to reach or break. Engines, motors and barricades have `hp`; people do not. */
   spots: { x: number; y: number; z: number; done: boolean; hp?: number }[];
 }
 
@@ -173,7 +173,8 @@ export type EventKind =
   | 'beam' | 'tool' | 'honk' | 'eek' | 'yay' | 'hey' | 'boom' | 'bail' | 'surprise' | 'rival' | 'rivalFled' | 'rivalDown' | 'resist' | 'fused' | 'bag' | 'carry' | 'truck' | 'finale' | 'stunt' | 'smash' | 'wreck' | 'mine' | 'hook' | 'surge'
   | 'freed' | 'retake' | 'final' | 'beaten' | 'bargain' | 'join' | 'leave'
   | 'creak' | 'cargo' | 'bounce' | 'horn' | 'engine' | 'giveslip'
-  | 'sizzle' | 'press' | 'steam' | 'alarm' | 'getaway';
+  | 'sizzle' | 'press' | 'steam' | 'alarm' | 'getaway'
+  | 'whirl' | 'soak' | 'motor' | 'breach' | 'chant';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {

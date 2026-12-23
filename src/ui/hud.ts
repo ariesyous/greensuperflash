@@ -1,10 +1,12 @@
 import { T } from '../config/tuning';
 import type { Device, Input } from '../input/input';
 import type { View } from '../render/view';
-import { BANK, BOUNCERS, BOUNDS, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, MOLTEN, OUTPOSTS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
+import { BANK, BOUNCERS, BOUNDS, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, MOLTEN, OUTPOSTS, RIDES, SPRINKLERS, ROADS_X, ROADS_Z, SHOPS, TRIALS } from '../sim/city';
 import { styleRank } from '../sim/combat';
 import { noticesMax, patience } from '../sim/crimes/crimes';
 import { castingOff, timeLeft } from '../sim/crimes/ship';
+import { heldBy } from '../sim/crimes/march';
+import { motors, riders } from '../sim/crimes/wheel';
 import { stoking } from '../sim/crimes/press';
 import { havocLeft } from '../sim/grip';
 import { standing } from '../sim/memory';
@@ -25,6 +27,7 @@ const JOBS: Record<CrimeKind, [string, string]> = {
   party: ['Street party', 'Keep the Levy out of the circle'], parcel: ['Ticking parcel', 'Grab it and get it out to sea'], duel: ['Lieutenant', 'Beat them one on one'],
   ship: ['Smuggler\'s ship', 'Board it and smash the engines'], chase: ['Cat burglar', 'Catch them on the rooftops'],
   press: ['Coin press', 'Shut it down before it blows'], heist: ['Bank heist', 'Stop them, then stop the van'],
+  wheel: ['Runaway wheel', 'Get the riders down'], march: ['Protest march', 'See them safely across the Gardens'],
 };
 const LTS = ['Big Fine', 'Lady Late Fee', 'The Adjuster', 'Surge Price'];
 const BOSSES = { toll: ['The Toll Collector', 'The Levy wants its city back', 'Toll waived!'], impound: ['The Impounder', 'The Levy is towing the whole city', 'Scrapped!'] } as const;
@@ -261,6 +264,8 @@ export class Hud {
     if (c.kind === 'chase') d = `Catch them ${c.waves === T.crimes.chase.catches ? `${c.waves} times` : c.waves > 1 ? `${c.waves} more times` : 'once more'}. ${left}s left`;
     if (c.kind === 'press') { const n = stoking(w, c); d = `Smash the furnace. Pressure ${Math.floor(c.gauge)}%${n ? `, ${n} stoking it` : ''}`; }
     if (c.kind === 'heist') d = c.waves ? `Vault ${Math.floor(c.gauge)}% drilled. ${w.enemies.filter((e) => e.crime === c.id && e.state !== 'down').length} robbers left` : `Stop the getaway van. ${left}s left`;
+    if (c.kind === 'wheel') { const n = riders(c).length, m = motors(c).length; d = `${n} rider${n > 1 ? 's' : ''} to catch. ${m ? `Speed ${Math.floor(c.gauge)}%, ${m} motor${m > 1 ? 's' : ''} running` : `Motors off. ${left}s left`}`; }
+    if (c.kind === 'march') { const by = heldBy(w, c); d = `${Math.floor(c.gauge)}% of the way. ${by === 'barricade' ? 'Smash the barricade' : by ? 'Crooks in the way' : `${left}s left`}`; }
     const surge = c.kind === 'duel' && w.enemies.find((e) => e.crime === c.id && e.variant === 3 && e.kind === 'lieutenant');
     if (surge) d = `Going rate ×${surge.rate.toFixed(1)}. Solid hits bring it down`;
     if (c.kind === 'duel') { const boss = w.enemies.find((e) => e.crime === c.id && e.kind === 'lieutenant'); if (boss) v = boss.hp / boss.max; }
@@ -281,6 +286,7 @@ export class Hud {
         if (c.after > 0 || (on && c !== on)) continue;
         if (!c.wait && (c.kind === 'locks' || c.kind === 'roofs' || c.kind === 'ship')) spots.push(...c.spots.filter((s) => !s.done && (c.kind !== 'ship' || Math.hypot(s.x - this.self(w).x, s.z - this.self(w).z) > 6)).map((s) => ({ x: s.x, y: s.y + (c.kind === 'ship' ? 2.4 : 4), z: s.z, label: '', tone: 'gold' })));
         else if (!c.wait && c.kind === 'parcel' && c.carrier >= 0) spots.push({ x: c.spots[0].x, y: 7, z: c.spots[0].z, label: 'Drop it here', tone: 'gold' });
+        else if (!c.wait && c.kind === 'wheel') spots.push(...c.spots.filter((s) => !s.done).map((s) => ({ x: s.x, y: s.y + (s.hp === undefined ? 2 : 3.4), z: s.z, label: '', tone: s.hp === undefined ? 'gold' : 'hot' })));
         else if (!c.wait && c.kind === 'heist' && c.waves) spots.push({ x: BANK.x, y: 5, z: BANK.z - 1.5, label: '', tone: 'gold' });
         else spots.push({ x: c.x, y: c.kind === 'blimp' || c.kind === 'chase' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : this.call(w, c)) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
       }
@@ -409,6 +415,10 @@ export class Hud {
       || say('bounce', BOUNCERS.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 7) && !p.flying && w.time > 12, `Awnings and washing lines are springy. Drop onto one, and hold ${key('Space', 'Jump', 'A')} to go higher.`)
       || say('press', w.crimes.some((c) => c.kind === 'press' && !c.wait && c.after <= 0), 'Hit the furnace while the ram is up, and jump when it shakes. Stokers push the pressure up, so knock them into the metal.')
       || say('heist', w.crimes.some((c) => c.kind === 'heist' && !c.wait && c.after <= 0), 'The less of the vault they drill, the weaker the van will be. Once it goes, chase it down.')
+      || say('wheel', w.crimes.some((c) => c.kind === 'wheel' && !c.wait && c.after <= 0), quick || line ? 'Smash the two motors to slow the wheel, then hop up and grab each rider as they swing past.' : 'Smash the two motors to slow the wheel, or fly up and grab the riders one by one.')
+      || say('march', w.crimes.some((c) => c.kind === 'march' && !c.wait && c.after <= 0), 'Stay close and the march walks faster. Keep crooks off it, and smash the barricades before it gets there.')
+      || say('rides', !p.flying && RIDES.some((r) => Math.hypot(r.x - p.x, r.z - p.z) < 9), 'Step on the teacups to be flung the way you are heading, or on the striker to go straight up. Crooks fly off too, often into the sea.')
+      || say('sprinkler', !p.flying && SPRINKLERS.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 10), 'Crooks slip on wet grass. You run faster on it.')
       || say('molten', !p.flying && MOLTEN.some((m) => p.x > m.x0 - 6 && p.x < m.x1 + 6 && p.z > m.z0 - 6 && p.z < m.z1 + 6), quick ? 'Molten metal! Knock crooks in. At a sprint you can skim across it.' : 'Molten metal! Knock crooks in, and stay out of it yourself.')
       || say('traffic', w.solved > 0 && w.phase === 'city' && near('attendant') && districtAt(p.x, p.z) === 'downtown', 'Downtown traffic does not stop for crooks. Knock them into the road.')
       || say('duo', this.duo && w.time > 16, 'You share the Merge meter and the upgrades. You take turns choosing.')
@@ -513,6 +523,10 @@ export class Hud {
       case 'outpost': this.shout('Toll booth cleared'); break;
       case 'lock': this.pow(e, e.n ? `${e.n} left` : 'All clear!', '#f6bf26', 32); break;
       case 'rescue': this.pow(e, 'Thank you!', '#8dffb0', 28); break;
+      case 'whirl': if (e.n) this.pow(e, any(['Wheee!', 'Whoooa!', 'Next!']), '#ff8fb0', 34); else if (e.s === 'striker') this.pow(e, 'Ding!', '#f6bf26', 34); break;
+      case 'soak': this.pow(e, any(['Splat!', 'Whoops!', 'Slip!']), '#7fe0ff', 30); break;
+      case 'motor': this.shout(e.n ? 'Motor down!' : 'Motors off!', e.n ? 'One to go' : 'The wheel is slowing'); break;
+      case 'breach': this.pow(e, any(['Clear!', 'Let them through!']), '#f6bf26', 44); break;
       case 'sizzle': this.pow(e, any(e.n ? ['Tsss!', 'Hot hot hot!', 'Yowch!'] : ['Hot foot!', 'Yowch!']), '#ff9a3d', 34); break;
       case 'press': this.pow(e, 'Ka-chunk!', '#f6bf26', 46); break;
       case 'steam': if (e.n) this.shout('Pressure drops!', 'More stokers on the way'); else this.pow(e, 'Jackpot!', '#f6bf26', 58); break;

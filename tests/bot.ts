@@ -31,6 +31,15 @@ export function bot(w: World, n: number, style: Style): InputFrame {
   else if (c.kind === 'tram') { x = c.x + 9; if (Math.abs(p.z) < 3 && p.x < c.x + 7) z = 6; else z = 0; if (p.x > c.x + 7 && Math.abs(p.z) < 1.4 && near(p, { x, z }) < 5) x = c.x + 6; }
   else if (c.kind === 'parcel') { const s = c.carrier >= 0 ? c.spots[0] : c; x = s.x; z = s.z; fight = c.carrier < 0 && near(p, c) < 9; }
   else if (c.kind === 'press') { const open = c.stall < 2.8; x = c.x; z = c.z - (open || !mixed ? 1 : 10); fight = near(p, c) < 11 && p.y < 7; if (mixed && !open && p.ground && c.stall > 2.75 && n % 12 < 3) buttons |= Btn.Jump; }
+  else if (c.kind === 'wheel') {
+    const m = c.spots.filter((q) => q.hp !== undefined && !q.done).sort((a, b) => near(a, p) - near(b, p))[0], fly = p.hero !== 'quickstep';
+    if (m) { x = m.x; z = m.z; fight = near(p, m) < 9 && p.y < 7; } else {
+      const r = c.spots.filter((q) => !q.done).sort((a, b) => a.y - b.y)[0];
+      x = r.x; z = fly ? r.z : 64; y = fly ? Math.max(1, r.y - 1) : 0; stop = 0.6;
+      if (!fly && near(p, { x, z }) < 2 && p.ground && r.y < 7 && n % 8 < 3) buttons |= Btn.Jump;
+    }
+  }
+  else if (c.kind === 'march') { const s = c.spots.find((q) => !q.done && q.x > c.x - 1), q = foe && near(foe, c) < 22 ? foe : s && s.x - c.x < 14 ? s : null; x = q ? q.x : c.x + 3; z = q ? q.z : c.z; stop = q ? 0 : 1; fight = !!q && near(p, q) < 11 && p.y < 9; }
   else if (c.kind === 'heist' && c.waves) { const q = foe ?? c; x = q.x; z = q.z; fight = near(p, q) < 11; }
   else if (c.kind === 'van' || c.kind === 'heist') { x = c.x + Math.sin(c.angle) * 3; z = c.z + Math.cos(c.angle) * 3; fight = near(p, c) < 11; }
   else if (c.kind === 'blimp') { x = c.x; z = c.z; y = c.y - 1; fight = near(p, c) < 11; }
@@ -54,7 +63,7 @@ export function bot(w: World, n: number, style: Style): InputFrame {
     const wall = collide(w, { x: p.x + dx * 2, y: p.y, z: p.z + dz * 2 }, 0.7, true).hit && Math.hypot(p.vx, p.vz) < 1;
     const cruise = d > 14 ? 28 : wall ? p.y + 4 : y; // above every rooftop, and up over whatever is in the way
     if (p.y < cruise - 0.6) buttons |= p.flying || n % 20 < 10 ? Btn.Jump : 0; else if (p.y > cruise + 1.2 && p.flying) buttons |= Btn.Down;
-    if (c?.kind === 'press' && d < 14 && p.y > cruise + 6) dx = dz = 0; // brake and drop, or a charge carries it clean over
+    if ((c?.kind === 'press' || c?.kind === 'wheel' || c?.kind === 'march') && d < 14 && p.y > cruise + 6) dx = dz = 0; // brake and drop, or a charge carries it clean over
   } else if (!p.wall) {
     const probe = { x: p.x + dx * 4, y: p.y, z: p.z + dz * 4 }, hit = collide(w, probe, 0.7, true);
     if (hit.hit && Math.hypot(p.vx, p.vz) < 13 && !(y > 2 && d < 12)) { const s = Math.floor(n / 90) % 2 ? 1 : -1; dx = -hit.nz * s; dz = hit.nx * s; }

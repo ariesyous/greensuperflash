@@ -128,6 +128,12 @@ export const MODELS: Record<string, () => Record<string, Part>> = {
   van: () => ({ torso: { geo: wheels(G(0.07).box(0, 1.6, -0.5, 2.2, 2.1, 3.8, 0xf1ead8).box(0, 1.25, 2.05, 2.1, 1.4, 1.3, 0xa23b3b).box(0, 1.65, 2.5, 1.8, 0.6, 0.5, 0x2c3e55).box(0, 1.5, -0.5, 2.26, 0.4, 3.84, 0xa23b3b, { ink: 0 }).box(0.5, 2.95, -1, 1, 0.7, 1, 0xc8a24a).ball(-0.4, 3, -0.2, 0.55, 0.6, 0.55, 0xc8a24a), 1.1, 1.5) } }),
   tram: () => ({ torso: { geo: tram() } }),
   ram: () => { const g = G(0.08).box(0, 1.1, 0, 4.2, 2.2, 3, STEEL).box(0, 0.15, 0, 4.4, 0.3, 3.2, COAL, { ink: 0.04 }).box(0, 3.6, 0, 1.5, 3, 1.5, 0xb9c1c9); for (const s of [-1, 1]) g.box(s * 1.4, 1.1, -1.55, 0.5, 1.7, 0.1, YELLOW, { ink: 0 }); return { torso: { geo: g.cyl(0, 1.2, -1.58, 0.75, 0.75, 0.14, 10, YELLOW, { rx: Math.PI / 2, ink: 0.04 }) } }; },
+  cups: () => { const g = G(0.06).cyl(0, 0.22, 0, 2.4, 2.4, 0.2, 14, CREAM).cyl(0, 0.34, 0, 0.5, 0.4, 0.4, 8, YELLOW); [0xe85d75, 0x4fb8c4, 0xf2a03d].forEach((c, k) => { const a = k * 2.094, x = Math.sin(a) * 1.45, z = Math.cos(a) * 1.45; g.cyl(x, 0.62, z, 0.5, 0.72, 0.62, 9, c).cyl(x, 0.95, z, 0.58, 0.58, 0.06, 9, CREAM, { ink: 0 }).box(x * 1.55, 0.65, z * 1.55, 0.2, 0.35, 0.2, c, { ry: a, ink: 0.03 }); }); return { torso: { geo: g } }; },
+  motor: () => ({ torso: { geo: G(0.07).box(0, 0.25, 0, 2.2, 0.5, 2, COAL).box(0, 1.15, 0, 1.7, 1.4, 1.5, 0x9b7fd1).cyl(0, 1.2, 0.85, 0.62, 0.62, 0.3, 10, YELLOW, { rx: Math.PI / 2 }).cyl(0, 1.2, 1.02, 0.25, 0.25, 0.2, 8, COAL, { rx: Math.PI / 2 }).cyl(0.5, 2.1, -0.3, 0.16, 0.2, 0.7, 6, STEEL).box(-0.4, 1.95, 0, 0.5, 0.25, 0.7, 0xd3423a) } }),
+  motorOff: () => ({ torso: { geo: G(0.07).box(0, 0.25, 0, 2.2, 0.5, 2, COAL).box(0.1, 0.7, 0, 1.6, 0.6, 1.4, 0x5b4d78, { rz: 0.25 }).cyl(-0.9, 0.4, 1, 0.62, 0.62, 0.25, 10, YELLOW, { rx: 0.4 }) } }),
+  blockade: () => { const g = G(0.07); for (const z of [-2.4, 0, 2.4]) { g.box(0, 0.8, z, 0.35, 1.6, 0.35, COAL); } for (const y of [0.65, 1.3]) for (let k = 0; k < 6; k++) g.box(0, y, -2.65 + k * 1.06, 0.28, 0.45, 1.06, k % 2 ? CREAM : 0xd3423a, { ink: 0.04 }); return { torso: { geo: g.box(-0.2, 1.9, 0, 0.12, 0.8, 2.2, YELLOW).box(-0.28, 1.9, 0, 0.05, 0.18, 1.6, COAL, { ink: 0 }) } }; },
+  blockadeOff: () => { const g = G(0.05); for (let k = 0; k < 7; k++) g.box(((k * 7) % 5) * 0.5 - 1, 0.14, -2.6 + k * 0.85, 0.28, 0.2, 1.1, k % 2 ? CREAM : 0xd3423a, { ry: k * 1.3 }); return { torso: { geo: g } }; },
+  placard0: () => ({ torso: { geo: sign(0xf6bf26) } }), placard1: () => ({ torso: { geo: sign(0xf6f1e4) } }), placard2: () => ({ torso: { geo: sign(0xe85d75) } }),
   furnace: () => ({ torso: { geo: G(0).box(0, 0, 0, 4.4, 1, 0.3, 0xffa03a, { glow: true }).box(0, 0.05, -0.1, 3.2, 0.55, 0.3, 0xffe39a, { glow: true }) } }),
   vault: () => { const g = G(0.06).cyl(0, 0, 0, 1.75, 1.75, 0.5, 12, STEEL, { rx: Math.PI / 2 }).cyl(0, 0, 0.2, 1.35, 1.35, 0.3, 12, 0xb9c1c9, { rx: Math.PI / 2 }).cyl(0, 0, 0.42, 0.34, 0.34, 0.3, 8, YELLOW, { rx: Math.PI / 2 }); for (let k = 0; k < 3; k++) g.box(0, 0, 0.45, 1.9, 0.16, 0.16, YELLOW, { rz: k * 1.047, ink: 0.03 }); return { torso: { geo: g } }; },
   vaultOff: () => { const g = G(0.06).cyl(0, 0, -0.1, 1.75, 1.75, 0.3, 12, STEEL, { rx: Math.PI / 2 }).cyl(0, 0, 0.1, 1.3, 1.3, 0.1, 12, 0x20243c, { rx: Math.PI / 2, ink: 0 }).cyl(1.9, -0.1, 0.9, 1.35, 1.35, 0.35, 12, 0xb9c1c9, { rx: Math.PI / 2, ry: 1.2 }); return { torso: { geo: g.box(-0.2, -0.7, 0.3, 0.9, 0.5, 0.6, YELLOW) } }; },
@@ -254,6 +260,7 @@ function billboard(torn: boolean): Geo {
   return g;
 }
 
+const sign = (c: number) => G(0.05).box(0, 2.3, 0.35, 0.1, 1.6, 0.1, 0xa0623a).box(0, 3.4, 0.35, 1.3, 0.9, 0.12, c).box(0, 3.55, 0.43, 0.9, 0.12, 0.04, COAL, { ink: 0 }).box(0, 3.28, 0.43, 0.7, 0.12, 0.04, COAL, { ink: 0 });
 function wheels(g: Geo, x: number, z: number): Geo {
   for (const a of [-1, 1]) for (const b of [-1, 1]) g.cyl(a * x, 0.42, b * z, 0.42, 0.42, 0.3, 9, 0x2a2a33, { rz: Math.PI / 2 }).cyl(a * (x + 0.02), 0.42, b * z, 0.2, 0.2, 0.32, 7, 0xd8dde3, { rz: Math.PI / 2, ink: 0 });
   return g;

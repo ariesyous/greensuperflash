@@ -24,6 +24,7 @@ const DEEDS: Partial<Record<CrimeKind, string[]>> = {
   roofs: ['You got my sister off the roof!', 'Best view I ever had!'], blimp: ['You shot down a blimp!', 'It landed on my shed!'],
   party: ['Best party ever!', 'Same time next week?'], parcel: ['We heard it go off at sea!', 'I nearly signed for that!'], duel: ['You beat a lieutenant!', 'Did you see their face?'],
   press: ['I can hear myself think again!', 'That press was going to blow!'], heist: ['My savings were in there!', 'You outran a getaway van!'],
+  wheel: ['I have never been so sick!', 'You caught my gran in mid-air!'], march: ['We walked right past them!', 'What do we want? You!'],
   ship: ['They never got out of the bay!', 'You sank my commute. Worth it!'], chase: ['You got my necklace back!', 'I saw you up on the roofs!'],
 };
 const NAMES = { quickstep: 'Quickstep', tonnage: 'Tonnage', plumbline: 'Plumbline', freight: 'Freight Train' };

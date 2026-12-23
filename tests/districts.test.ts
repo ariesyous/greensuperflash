@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { T } from '../src/config/tuning';
-import { BANK, BOUNCERS, CANAL_QUARTER, CITY, CRANES, districtAt, FIGHT_SPOTS, isMolten, isOpen, isWater, MOLTEN, PRESS, ROADS_X, ROADS_Z, ROOFS } from '../src/sim/city';
+import { BANK, BOUNCERS, CANAL_QUARTER, CITY, CRANES, districtAt, FIGHT_SPOTS, isMolten, isOpen, isWater, MARCH, MAZES, MOLTEN, PRESS, rideAt, RIDES, ROADS_X, ROADS_Z, ROOFS, SHOPS, SPRINKLERS, WHEEL } from '../src/sim/city';
 import { floorAt, SHIP } from '../src/sim/collision';
 import { strike } from '../src/sim/combat';
 import { startCrime } from '../src/sim/crimes/crimes';
 import { furnaceOpen, stoking } from '../src/sim/crimes/press';
+import { heldBy } from '../src/sim/crimes/march';
+import { motors, riders } from '../src/sim/crimes/wheel';
+import { spraying } from '../src/sim/rigging';
 import { castingOff, timeLeft } from '../src/sim/crimes/ship';
 import { spawnEnemy } from '../src/sim/enemies/levy';
 import { Btn, type CrimeKind, type World } from '../src/sim/types';
@@ -151,6 +154,68 @@ describe('downtown traffic', () => {
   });
   it('still stops for a hero who is standing there', () => { const { w, o } = car(51), p = place(w, o.x, o.dir * 16); o.vz = o.dir * 14; run(w, 2); expect(p.hp).toBe(T.playerHp); });
   it('turns round before it reaches the Gardens', () => { const w = createWorld(2); w.crimeT = w.bagT = 1e9; w.props = w.props.filter((q) => q.state === 'drive' && q.route === 2 && Math.abs(q.homeX) < 25); expect(w.props.length).toBe(8); place(w, 0, 17); w.players[0].invuln = 1e9; run(w, 25, () => { for (const o of w.props) expect(o.z).toBeLessThan(62); return input(); }); });
+});
+
+describe('boardwalk rides', () => {
+  it('stand on dry, open boards, away from shops', () => { for (const r of RIDES) { expect(districtAt(r.x, r.z)).toBe('boardwalk'); expect(isWater(r.x, r.z)).toBe(false); expect(CITY.some((b) => r.x > b.x0 - 3 && r.x < b.x1 + 3 && r.z > b.z0 - 3 && r.z < b.z1 + 3)).toBe(false); expect(Math.min(...SHOPS.map((s) => Math.hypot(s.x - r.x, s.z - r.z)))).toBeGreaterThan(6); } });
+  it('teacups fling you onward and a striker sends you up', () => {
+    const cups = RIDES.find((r) => r.kind === 'cups')!, up = RIDES.find((r) => r.kind === 'striker')!;
+    const a = still(), p = place(a, cups.x, cups.z - 4); p.vz = 12; const seen = run(a, 1, () => input({ mz: 1 })); expect(seen.filter((e) => e.k === 'whirl').length).toBe(1); expect(p.z).toBeGreaterThan(cups.z + 18); expect(p.hp).toBe(T.playerHp);
+    const b = still(), q = place(b, up.x, up.z); let top = 0; run(b, 1.4, () => { top = Math.max(top, q.y); return input(); }); expect(top).toBeGreaterThan(11);
+  });
+  it('leave a flying hero alone', () => { const r = RIDES[0], w = still(), p = place(w, r.x, r.z, 6); p.hero = p.base = 'tonnage'; p.flying = true; expect(run(w, 0.5, () => input()).some((e) => e.k === 'whirl')).toBe(false); });
+  it('throw crooks, who otherwise walk round', () => {
+    const r = RIDES[0], w = still(); place(w, 0, 17); const e = spawnEnemy(w, 'attendant', r.x + 0.5, r.z, -1); const hp = e.hp; expect(run(w, 0.4).some((q) => q.k === 'whirl' && q.n === 1)).toBe(true); expect(e.hp).toBeLessThan(hp); expect(e.y).toBeGreaterThan(2);
+    const v = still(), p = place(v, r.x, r.z - 7); p.invuln = 1e9; const o = spawnEnemy(v, 'attendant', r.x, r.z + 7, -1); o.mad = true; expect(run(v, 4).some((q) => q.k === 'whirl')).toBe(false); expect(rideAt(o.x, o.z)).toBeUndefined();
+  });
+});
+
+describe('gardens', () => {
+  it('sprinklers take turns, trip running crooks and speed heroes up', () => {
+    const q = SPRINKLERS[0], w = still(); let on = 0; for (let t = 0; t < 90; t++) { w.time = t / 10; on += spraying(w, 0) ? 1 : 0; } expect(on).toBeGreaterThan(40); expect(on).toBeLessThan(60);
+    w.time = 0; place(w, 0, 17); let slips = 0; for (let n = 0; n < 6; n++) { w.time = 0; w.enemies = []; const p = place(w, q.x + 9, q.z); p.invuln = 1e9; const e = spawnEnemy(w, 'attendant', q.x - 5, q.z, -1); e.mad = true; slips += run(w, 1.5).filter((o) => o.k === 'soak').length; } expect(slips).toBeGreaterThan(1);
+    const go = (t: number) => { const v = still(); v.time = t; const p = place(v, q.x - 5.5, q.z); p.hero = p.base = 'tonnage'; run(v, 0.7, () => input({ mx: 1 })); return p.x; }; expect(go(0)).toBeGreaterThan(go(6) + 0.5);
+  });
+  it('hedges are hopped at a sprint, whatever the corner or angle', () => {
+    for (const m of MAZES) for (let k = 0; k < 24; k++) for (const far of [0, 5.4]) { // from the middle, and from between the two rings
+      const a = (k / 24) * 2 * Math.PI + 0.03, w = still(), sx = Math.sign(Math.sin(a)) * far, sz = Math.sign(Math.cos(a)) * far, p = place(w, m.x + sx, m.z + sz); p.invuln = 1e9; p.vx = Math.sin(a) * 20; p.vz = Math.cos(a) * 20;
+      run(w, 2, () => input({ mx: Math.sin(a), mz: Math.cos(a) })); expect(Math.hypot(p.x - m.x, p.z - m.z), `${m.x} ${k} ${far}`).toBeGreaterThan(9);
+    }
+  }, 30000);
+  it('mazes have a way in to the tokens in the middle, on foot', () => {
+    const w = still(); for (const m of MAZES) {
+      expect(w.pickups.filter((k) => Math.hypot(k.x - m.x, k.z - m.z) < 2.5).length).toBe(6); expect(isOpen(m.x, m.z, 1.5)).toBe(true);
+      const seen = new Set<string>(), todo = [[Math.round(m.x * 2) / 2, m.z]]; let out = false; // flood fill in half-metre steps, for a body 1.1 m wide each way
+      while (todo.length && !out) { const [x, z] = todo.pop()!, k = `${x},${z}`; if (seen.has(k) || !isOpen(x, z, 1.1)) continue; seen.add(k); if (Math.hypot(x - m.x, z - m.z) > 19) out = true; todo.push([x + 0.5, z], [x - 0.5, z], [x, z + 0.5], [x, z - 0.5]); }
+      expect(out).toBe(true); expect(isOpen(m.x, m.z + 7.5, 0)).toBe(false);
+    }
+  });
+});
+
+describe('runaway wheel', () => {
+  it('comes loose if it is left alone', () => { const { w, c } = job('wheel'); expect(c.home).toBe('boardwalk'); w.enemies = []; place(w, 0, 17); run(w, 100, undefined, () => c.after > 0); expect(c.state).toBe('lost'); expect(c.t).toBeCloseTo(T.crimes.wheel.limit * T.crimes.wheel.share, 0); expect(w.notices).toBe(1); });
+  it('slows down once both motors are smashed', () => {
+    const { w, c } = job('wheel'); w.enemies = []; place(w, 0, 17); run(w, 30); const fast = c.speed; for (const s of motors(c)) strike(w, w.players[0], s.x, 0.8, s.z, 1, 9999, 0, null, null); const seen = run(w, 0.05); expect(motors(c).length).toBe(0); expect(seen.some((e) => e.k === 'crimeLost')).toBe(false);
+    run(w, 12); expect(c.speed).toBeLessThan(fast); expect(c.gauge).toBeLessThan(10); expect(c.after).toBe(0);
+  });
+  it('gives up its riders to a hop, not to someone standing below', () => {
+    const { w, c } = job('wheel'); w.enemies = []; c.spots.forEach((s) => { if (s.hp !== undefined) s.done = true; }); const p = place(w, WHEEL.x, WHEEL.z); p.invuln = 1e9;
+    run(w, 25); expect(riders(c).length).toBe(4);
+    run(w, 65, (_, n) => { const near = riders(c).some((s) => s.y < 4.4); return input({ buttons: near && n % 6 < 3 ? Btn.Jump : 0 }); }, () => c.after > 0); expect(c.state).toBe('won'); expect(w.free).toContain('boardwalk');
+  });
+  it('can be reached from the air', () => { const { w, c } = job('wheel'); w.enemies = []; const s = riders(c)[1], p = place(w, s.x, s.z, s.y - 1); p.hero = p.base = 'tonnage'; p.flying = true; run(w, 0.05); expect(s.done).toBe(true); });
+});
+
+describe('protest march', () => {
+  it('sets off from an open path in the Gardens', () => { const { w, c } = job('march'); expect(c.home).toBe('gardens'); for (let x = MARCH.from; x <= MARCH.to; x += 2) expect(isOpen(x, MARCH.z, 1.6), String(x)).toBe(true); expect(w.civs.length).toBe(9); });
+  it('waits at a barricade until it is smashed, and walks faster with a hero', () => {
+    const { w, c } = job('march'); c.waves = 0; place(w, 0, 17); run(w, 5); const alone = c.x - MARCH.from; const v = job('march'); v.c.waves = 0; place(v.w, MARCH.from, MARCH.z + 4); run(v.w, 5); expect(v.c.x - MARCH.from).toBeGreaterThan(alone * 1.5);
+    run(w, 30); expect(heldBy(w, c)).toBe('barricade'); const at = c.x; run(w, 3); expect(c.x).toBeCloseTo(at, 0); strike(w, w.players[0], c.spots[0].x, 0.8, c.spots[0].z, 1, 9999, 0, null, null); expect(c.spots[0].done).toBe(true); run(w, 4); expect(c.x).toBeGreaterThan(at + 3);
+  });
+  it('loses its nerve among crooks, and wins by getting there', () => {
+    const { w, c } = job('march'); place(w, 0, 17); w.players[0].invuln = 1e9; run(w, 106, undefined, () => c.after > 0); expect(c.state).toBe('lost');
+    const v = job('march'); v.c.waves = 0; v.c.spots.forEach((s) => { s.done = true; }); place(v.w, 0, 17); run(v.w, 70, undefined, () => v.c.after > 0); expect(v.c.state).toBe('won'); expect(v.w.free).toContain('gardens');
+  });
 });
 
 it('rooftop rescues never put anyone inside a taller building', () => {

@@ -191,6 +191,11 @@ export class Sound {
         case 'bargain': this.tune([0, 1, 6, 12], 0.09, 'sawtooth', 0.12); break;
         case 'creak': this.tone('sawtooth', 190, 120, 0.4, 0.13); this.tone('square', 740, 740, 0.1, 0.09, now + 0.1); this.tone('square', 740, 740, 0.1, 0.09, now + 0.3); break;
         case 'cargo': this.tone('sine', 120, 28, 0.6, 0.8); this.hiss(2800, 140, 0.5, 0.6); this.tone('square', 310, 90, 0.3, 0.16); break;
+        case 'whirl': this.tone('triangle', 300, 1100, 0.3, 0.2); this.hiss(900, 3200, 0.3, 0.2); break;
+        case 'soak': this.hiss(3800, 900, 0.22, 0.24); this.tone('sine', 500, 180, 0.16, 0.14); break;
+        case 'motor': this.tone('sawtooth', 240, 40, 0.8, 0.26); this.hiss(3200, 300, 0.5, 0.45); break;
+        case 'breach': this.tone('square', 190, 60, 0.2, 0.22); this.hiss(2400, 260, 0.35, 0.5); break;
+        case 'chant': for (let j = 0; j < 3; j++) this.tone('sawtooth', 196, 220, 0.13, 0.05, now + j * 0.24); break;
         case 'sizzle': this.hiss(5200, 1400, 0.5, 0.36); this.tone('triangle', 420, 900, 0.16, 0.12); break;
         case 'press': this.tone('sine', 95, 26, 0.5, 0.75); this.hiss(1800, 200, 0.25, 0.45); this.tone('square', 220, 160, 0.12, 0.12); break;
         case 'steam': this.hiss(6200, 1800, 1, 0.42); break;

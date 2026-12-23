@@ -1,6 +1,6 @@
 import { T } from '../config/tuning';
 import { stepBoss, startBoss } from './boss';
-import { districtAt, FIXTURES, GLOVE_SPOTS, isMolten, isWater, OUTPOSTS, SEA, TRIALS } from './city';
+import { districtAt, FIXTURES, GLOVE_SPOTS, isMolten, isWater, HEDGE, OUTPOSTS, SEA, TRIALS } from './city';
 import { collide, floorAt, TRAM } from './collision';
 import { blast, dropTokens, emit, heal, hurtEnemy, hurtPlayer, strike } from './combat';
 import { shuffled, stepCrimes } from './crimes/crimes';
@@ -16,7 +16,7 @@ import { speedOf } from './heroes/shared';
 import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
 import { rivalSettled, stepRival } from './rival';
 import { chip, nearProperty, spoils, stepProperty } from './grip';
-import { nearCargo, newCranes, stepBounce, stepCranes, stepMolten } from './rigging';
+import { nearCargo, newCranes, stepBounce, stepCranes, stepMolten, stepRides, stepSprinklers } from './rigging';
 import { nextRandom } from './rng';
 import { stepMines } from './mines';
 import { layPickups, roomFor, SHORT, stepStreet, TRAFFIC } from './street';
@@ -118,6 +118,8 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepProps(w, dt);
   stepBounce(w);
   stepMolten(w);
+  stepRides(w);
+  stepSprinklers(w, edt);
   stepCranes(w, edt);
   stepShots(w, edt);
   stepCrimes(w, edt);
@@ -230,7 +232,7 @@ function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
   const n = Math.max(1, Math.ceil((Math.max(speed, Math.abs(p.vy)) * dt) / 0.45)), h = dt / n;
   let touched = false;
   for (let k = 0; k < n; k++) {
-    const y0 = p.y;
+    const x0 = p.x, y0 = p.y, z0 = p.z;
     p.x += p.vx * h; p.z += p.vz * h; p.y += p.vy * h;
     const c = collide(w, p, r);
     if (c.hit) {
@@ -240,6 +242,8 @@ function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
         p.wall = true; p.wallSpeed = speed; p.facing = Math.atan2(-c.nx, -c.nz); p.ground = false; p.vy = speed * 0.8;
         emit(w, 'jump', p.x, p.y, p.z);
       }
+      // Nor should a garden hedge. In a corner only one of the two is reported, so being stopped dead counts as well.
+      else if (p.hero === 'quickstep' && p.ground && p.y < 0.1 && speed > T.quickstep.vaultMin && p.atkT <= 0 && mag > 0.2 && (at > 0.4 || Math.hypot(p.x - x0, p.z - z0) < speed * h * 0.3) && c.top === HEDGE) { p.vy = 13; p.y += 0.02; p.ground = false; } // off the floor, or it would catch us again
       if (p.wall) touched = true;
       else if (into > 0) {
         if (p.hero === 'freight' && into > 15) { emit(w, 'crash', p.x, p.y + 1, p.z); p.vx += c.nx * into * 1.4; p.vz += c.nz * into * 1.4; p.atkT = 0; }

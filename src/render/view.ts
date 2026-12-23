@@ -5,7 +5,9 @@ import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
-import { BANK, CRANES, MOLTEN, PRESS, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { BANK, CRANES, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { seat } from '../sim/crimes/wheel';
+import { spraying } from '../sim/rigging';
 import { ramShaking } from '../sim/crimes/press';
 import { floorAt, RAMP, WALL } from '../sim/collision';
 import { standing } from '../sim/memory';
@@ -31,7 +33,7 @@ export class View {
   readonly engine: Engine;
   private scene: Scene; private camera: FreeCamera; private mats: Materials; private city: CityView; private models: Models;
   readonly fx: Effects;
-  private actors = new Map<number, Actor>(); private frame = 0; private time = 0;
+  private actors = new Map<number, Actor>(); private frame = 0; private time = 0; private turned = 0;
   private builds = new Map<number, Mesh>(); private buildSrc: Record<string, Mesh>;
   private shadowSrc: Mesh; private marker: Mesh[] = []; private altitude: Mesh; private halo: Mesh;
   private lit = 0;
@@ -193,6 +195,11 @@ export class View {
       case 'bag': case 'carry': f.burst('coin', e.x, e.y, e.z, 24, 13, 0.32, 16, 1); break;
       case 'cargo': this.scorch(e.x, e.z, e.y < 1 ? 2.4 : 0); f.burst('grit', e.x, e.y, e.z, 34, 16, 0.6, 14, 1); f.burst('spark', e.x, e.y, e.z, 20, 15, 0.4); f.ring(e.x, Math.max(0, e.y - 0.5), e.z, e.n * 1.2, [1, 0.8, 0.5], 0.45); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 60) this.kick(0.7); break;
       case 'engine': f.burst('spark', e.x, e.y, e.z, 40, 19, 0.5); f.burst('grit', e.x, e.y, e.z, 26, 13, 0.7, 6, 1); f.ring(e.x, e.y - 1, e.z, 7, [1, 0.6, 0.25], 0.5); this.kick(0.6); break;
+      case 'whirl': f.ring(e.x, 0, e.z, 4.6, [1, 0.8, 0.4], 0.35); f.burst('coin', e.x, e.y, e.z, 12, 11, 0.26, 10); f.burst('dust', e.x, 0.3, e.z, 10, 9, 0.4, 3); break;
+      case 'soak': f.burst('water', e.x, e.y, e.z, 20, 9, 0.35, 12); break;
+      case 'motor': f.burst('spark', e.x, e.y, e.z, 40, 18, 0.5); f.burst('grit', e.x, e.y, e.z, 22, 12, 0.6, 6, 1); f.ring(e.x, 0, e.z, 6, [1, 0.6, 0.25], 0.5); this.kick(0.5); break;
+      case 'breach': f.burst('grit', e.x, e.y, e.z, 34, 16, 0.5, 12, 1); f.burst('spark', e.x, e.y, e.z, 18, 14, 0.35); f.ring(e.x, 0, e.z, 6, [1, 0.85, 0.5], 0.4); this.kick(0.5); break;
+      case 'chant': for (let n = 0; n < 6; n++) f.puff('green', e.x - Math.random() * 4, e.y + 0.6, e.z + Math.random() * 4 - 2, 0.3, 4); break;
       case 'sizzle': f.burst('spark', e.x, e.y, e.z, 22, 13, 0.4, 14); f.burst('dust', e.x, e.y + 0.4, e.z, 10, 5, 0.6, -2); break;
       case 'press': f.ring(e.x, 0, e.z, e.n * 1.15, [1, 0.75, 0.35], 0.4); f.burst('spark', e.x, 1.2, e.z, 26, 15, 0.4, 8); f.burst('dust', e.x, 0.3, e.z, 18, 14, 0.5, 3); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 40) this.kick(0.5); break;
       case 'steam': for (const s of [-3.6, 3.6]) f.burst('dust', e.x + s, e.y, e.z, 26, 15, 0.9, 1, 1); if (!e.n) { f.burst('coin', e.x, 6, e.z, 70, 22, 0.4, 16, 1.2); f.burst('spark', e.x, 5, e.z, 30, 18, 0.5); this.kick(0.7); } break;
@@ -210,7 +217,9 @@ export class View {
     this.lit = dark ? 3 : this.lit - dt;
     for (const key of ['fog', 'top', 'tint'] as const) this.mood[key] = this.mood[key].map((v, i) => lerp(v, now[key][i], ease));
     setMood(this.mood);
-    this.city.wheel.rotation.x = this.time * 0.12;
+    const spun = w.crimes.find((c) => c.kind === 'wheel' && c.after < 3);
+    this.turned = spun ? spun.angle - spun.speed * (1 - k) * T.dt : this.turned + dt * 0.12;
+    this.city.wheel.rotation.x = this.turned;
     for (const [id, o] of this.slide) { const f = Math.exp(-dt * 11); o.x *= f; o.y *= f; o.z *= f; if (Math.abs(o.x) + Math.abs(o.y) + Math.abs(o.z) < 0.01) this.slide.delete(id); }
     const self = w.players[this.me] ?? w.players[0]; this.cam.off = this.slide.get(self.rider >= 0 ? self.rider : self.id) ?? NONE; this.cam.me = this.me;
     for (const p of w.players) { this.hero(w, p, k, dt); if (title) this.actors.get(p.id)!.rig.root.rotation.y = Math.PI; } // face the camera, into the sun
@@ -376,6 +385,12 @@ export class View {
     }
     for (const c of w.civs) {
       const a = this.actor(c.id, 'civ' + (c.id % 3), 0.6), q = a.rig.parts, dance = !c.safe && w.crimes.some((o) => o.id === c.crime && o.kind === 'party');
+      if (!c.safe && w.crimes.some((o) => o.id === c.crime && o.kind === 'march')) { // marching, placard aloft
+        const go = w.crimes.find((o) => o.id === c.crime)!, step = go.speed * 2.6 * this.time, bob = go.speed > 0.4 ? Math.abs(Math.sin(step + c.id)) * 0.16 : 0;
+        a.rig.root.position.set(c.x, bob, c.z); a.rig.root.rotation.y = Math.PI / 2; a.shadow.position.set(c.x, 0.11, c.z); q.armR.rotation.x = q.armL.rotation.x = -2.5; q.legL.rotation.x = Math.sin(step + c.id) * Math.min(0.7, go.speed); q.legR.rotation.x = -q.legL.rotation.x;
+        if (c.id % 3 !== 1) this.place(c.id + 0.5, 'placard' + (c.id % 3), c.x, bob, c.z, Math.PI / 2, 0.01);
+        continue;
+      }
       const hop = dance ? Math.abs(Math.sin(this.time * 6 + c.id)) * 0.45 : c.safe ? Math.abs(Math.sin(c.t * 8)) * 0.6 : 0;
       a.rig.root.position.set(c.x, c.y + hop, c.z); a.rig.root.rotation.y = Math.PI + (c.id % 3) * 0.5 + (c.safe ? 0 : dance ? this.time * 2.2 + c.id : Math.sin(c.t * 3) * 0.3);
       a.shadow.position.set(c.x, c.y + 0.11, c.z);
@@ -383,6 +398,7 @@ export class View {
     }
     this.docks(w, dt);
     this.foundry(w, dt);
+    this.fair(w, dt);
     for (const c of w.crimes) {
       if (c.kind === 'ship') this.ship(w, c, k, dt);
       if (c.kind === 'chase') this.burglar(w, c, k, dt);
@@ -436,6 +452,32 @@ export class View {
     for (const m of MOLTEN) { const x = m.x0 + Math.random() * (m.x1 - m.x0), z = m.z0 + Math.random() * (m.z1 - m.z0); if (!this.far(x, z) && Math.random() < dt * 4) this.fx.puff('spark', x, 0.2, z, 0.3, 4); }
     const h = w.crimes.find((q) => q.kind === 'heist' && !q.waves), v = this.place(-3002, h && h.gauge >= 100 ? 'vaultOff' : 'vault', BANK.x, 2.2, BANK.z - 0.4, Math.PI, 0.01);
     if (v) v.root.position.x += w.crimes.some((q) => q.kind === 'heist' && !q.wait && q.waves && q.after <= 0) ? Math.sin(this.time * 80) * 0.03 : 0;
+  }
+
+  /** Boardwalk rides, garden sprinklers, and what the two jobs there put on the ground. */
+  private fair(w: World, dt: number) {
+    RIDES.forEach((r, i) => { if (r.kind === 'cups') this.place(-3100 - i, 'cups', r.x, 0, r.z, this.time * 2.4, 0.01); });
+    SPRINKLERS.forEach((q, i) => {
+      if (!spraying(w, i) || this.far(q.x, q.z)) return;
+      for (let n = dt * 150; n > 0; n--) if (Math.random() < n) { const a = this.time * 5 + (n % 2 ? 0 : Math.PI), r = Math.random() * T.sprinkler.r; this.fx.puff('water', q.x + Math.sin(a) * r, 0.6 + Math.sin((r / T.sprinkler.r) * 3.14) * 1.7, q.z + Math.cos(a) * r, 0.36, 2); }
+    });
+    for (const c of w.crimes) {
+      if (c.kind !== 'wheel' && c.kind !== 'march') continue;
+      c.spots.forEach((s, i) => {
+        const id = c.id + 0.01 * (i + 1);
+        if (s.hp === undefined) {
+          if (s.done || c.state === 'lost') return;
+          const at = seat(this.turned, i * 3), r = this.place(id, 'civ' + (i % 3), WHEEL.x - 1.2, at.y - 0.9, at.z, -Math.PI / 2, 0.01);
+          if (r) r.parts.armL.rotation.x = r.parts.armR.rotation.x = -2.7 + Math.sin(this.time * 14 + i) * 0.35;
+          if (Math.random() < dt * 9) this.fx.puff('green', WHEEL.x - 1.2, at.y + 1.6, at.z, 0.3, 3);
+          return;
+        }
+        const wheel = c.kind === 'wheel', r = this.place(id, (wheel ? 'motor' : 'blockade') + (s.done ? 'Off' : ''), s.x, 0, s.z, wheel ? (s.x < WHEEL.x ? 1 : -1) * (Math.PI / 2) : 0, wheel ? 1.4 : 0.01);
+        if (r && wheel && !s.done) r.root.scaling.setAll(1 + (c.hurt > 0 ? 0.05 : 0) + Math.sin(this.time * 30 + i) * 0.012);
+        if (wheel && Math.random() < dt * (s.done ? 7 : 4)) this.fx.puff(s.done ? 'grit' : 'dust', s.x, 2.3, s.z, 0.45, 4);
+      });
+      if (c.kind === 'wheel' && c.gauge > 60 && c.after <= 0 && Math.random() < dt * c.gauge * 0.4) this.fx.puff('spark', WHEEL.x, WHEEL.y, WHEEL.z, 0.5, 6);
+    }
   }
 
   private ship(w: World, c: World['crimes'][number], k: number, dt: number) {
