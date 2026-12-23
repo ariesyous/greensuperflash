@@ -1,0 +1,100 @@
+import type { GameEvent, World } from '../sim/types';
+
+/** All sound is synthesised on the fly: no samples to download. */
+export class Sound {
+  private ctx: AudioContext | null = null; private out!: GainNode; private music!: GainNode; private noise!: AudioBuffer;
+  private next = 0; private beat = 0; private last: Record<string, number> = {};
+  muted = localStorage.getItem('ml.mute') === '1';
+
+  /** Browsers only allow audio after a tap or key press. */
+  unlock() {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    const c = (this.ctx = new AudioContext());
+    const squash = c.createDynamicsCompressor(); squash.connect(c.destination);
+    this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 0.5; this.out.connect(squash);
+    this.music = c.createGain(); this.music.gain.value = 0.34; this.music.connect(this.out);
+    this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.next = c.currentTime + 0.1;
+  }
+  toggle() { this.muted = !this.muted; localStorage.setItem('ml.mute', this.muted ? '1' : '0'); if (this.ctx) this.out.gain.value = this.muted ? 0 : 0.5; return this.muted; }
+
+  private tone(type: OscillatorType, f0: number, f1: number, len: number, vol: number, at = 0, to: AudioNode = this.out) {
+    const c = this.ctx!, t = Math.max(c.currentTime, at || c.currentTime), o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(to); o.start(t); o.stop(t + len);
+  }
+  private hiss(f0: number, f1: number, len: number, vol: number, at = 0, to: AudioNode = this.out, type: BiquadFilterType = 'bandpass') {
+    const c = this.ctx!, t = Math.max(c.currentTime, at || c.currentTime), s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; s.loop = true; f.type = type; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + len);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    s.connect(f).connect(g).connect(to); s.start(t, Math.random() * 0.5); s.stop(t + len);
+  }
+  private tune(notes: number[], gap: number, type: OscillatorType = 'triangle', vol = 0.25) {
+    notes.forEach((n, i) => this.tone(type, 220 * 2 ** (n / 12), 220 * 2 ** (n / 12), gap * 2.2, vol, this.ctx!.currentTime + i * gap));
+  }
+
+  events(list: GameEvent[]) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (const e of list) {
+      if (now - (this.last[e.k] ?? -1) < 0.045) continue; // avoid stacking identical sounds
+      this.last[e.k] = now;
+      const v = 0.94 + Math.random() * 0.12;
+      switch (e.k) {
+        case 'hit': this.tone('square', 240 * v, 90, 0.09, 0.2); this.hiss(1800, 500, 0.08, 0.3); break;
+        case 'heavy': this.tone('sawtooth', 170 * v, 45, 0.2, 0.35); this.hiss(1200, 200, 0.18, 0.5); break;
+        case 'hurt': this.tone('sawtooth', 320, 110, 0.18, 0.22); break;
+        case 'ko': this.tune([7, 3, 0, -5], 0.13, 'square', 0.13); break;
+        case 'dash': this.hiss(700, 3600, 0.15, 0.32); break;
+        case 'boost': this.hiss(300, 1500, 0.4, 0.5); this.tone('sawtooth', 90, 210, 0.4, 0.2); break;
+        case 'swing': this.hiss(1100, 400, 0.12, 0.16); break;
+        case 'jump': this.tone('triangle', 260 * v, 480, 0.12, 0.13); break;
+        case 'grab': this.tone('square', 130, 190, 0.1, 0.16); break;
+        case 'throw': this.hiss(500, 1700, 0.22, 0.32); break;
+        case 'slam': this.tone('sawtooth', 620, 140, 0.25, 0.14); break;
+        case 'shock': case 'stomp': this.tone('sine', 130, 32, 0.5, 0.75); this.hiss(500, 80, 0.45, 0.6, 0, this.out, 'lowpass'); break;
+        case 'crash': this.hiss(2600, 160, 0.42, 0.55); this.tone('square', 95, 38, 0.3, 0.25); break;
+        case 'swap': this.tune([12, 19], 0.05, 'triangle', 0.18); break;
+        case 'merge': this.tone('sawtooth', 70, 420, 0.7, 0.3); this.tune([0, 7, 12, 16, 19, 24], 0.08, 'square', 0.13); break;
+        case 'unmerge': this.hiss(2400, 200, 0.6, 0.4); break;
+        case 'build': this.tune([24, 31, 36], 0.035, 'sine', 0.16); break;
+        case 'fizzle': this.tone('sine', 900, 300, 0.2, 0.08); break;
+        case 'burst': this.tone('sawtooth', 500, 40, 0.5, 0.35); this.hiss(3000, 150, 0.5, 0.5); break;
+        case 'glove': this.tune([12, 16, 19, 24, 28, 31, 36], 0.09, 'triangle', 0.24); break;
+        case 'splash': this.hiss(900, 300, e.n < 1 ? 0.08 : 0.4, e.n < 1 ? 0.07 : 0.4); break;
+        case 'down': this.tone('square', 420 * v, 120, 0.2, 0.1); break;
+        case 'coin': this.tone('square', 990, 990, 0.06, 0.09); this.tone('square', 1320, 1320, 0.16, 0.09, now + 0.06); break;
+        case 'backup': case 'crimeStart': this.tune([7, 12, 7, 12], 0.12, 'square', 0.12); break;
+        case 'crimeWon': this.tune([0, 4, 7, 12, 16], 0.09, 'triangle', 0.26); break;
+        case 'crimeLost': this.tune([4, 1, -3], 0.18, 'triangle', 0.22); break;
+        case 'bossStart': this.tone('sawtooth', 60, 40, 1.6, 0.5); this.tune([-12, -11, -12, -6], 0.3, 'sawtooth', 0.14); break;
+        case 'bossBreak': this.hiss(4000, 200, 0.7, 0.55); this.tune([24, 19, 28, 16, 31], 0.05, 'square', 0.1); break;
+        case 'bossDead': this.tone('sine', 110, 24, 1.6, 0.9); this.hiss(2400, 60, 1.6, 0.7); break;
+        case 'slip': this.hiss(300, 2600, 0.7, 0.35); break;
+        case 'shoot': this.tone('triangle', 900 * v, 260, 0.1, 0.14); break;
+        case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
+      }
+    }
+  }
+
+  /** A small walking-bass groove, generated bar by bar. It fills out as things heat up. */
+  groove(w: World | null) {
+    if (!this.ctx || this.muted) return;
+    const c = this.ctx, boss = w?.phase === 'boss', fused = w?.players.some((p) => p.hero === 'freight') ?? false;
+    const hot = fused ? 3 : boss ? 2 : w?.crimes.some((q) => q.after <= 0) ? 1 : 0, len = 60 / (boss || fused ? 138 : 112) / 2;
+    if (this.next < c.currentTime - 0.5) this.next = c.currentTime + 0.05;
+    while (this.next < c.currentTime + 0.12) {
+      const b = this.beat++, s = b % 8, bar = Math.floor(b / 8) % 4, t = this.next, hz = (n: number) => 55 * 2 ** (n / 12);
+      const root = (boss ? [0, 1, 0, -2] : [0, 5, 3, -2])[bar], walk = [0, 0, 7, 3, 10, 7, 12, 10][s];
+      if (s % 2 === 0 || hot) this.tone('triangle', hz(root + walk), hz(root + walk), len * 1.5, 0.5, t, this.music);
+      if (s % 2 === 1) this.hiss(7000, 5000, 0.04, 0.16, t, this.music, 'highpass');
+      if (hot && s % 4 === 0) this.tone('sine', 120, 40, 0.16, 0.8, t, this.music);
+      if (hot && s % 4 === 2) this.hiss(1700, 800, 0.11, 0.4, t, this.music);
+      if (hot >= 2 && (s * 3 + bar) % 5 < 2) this.tone('square', hz(root + 24 + [0, 3, 7, 10][(s + bar) % 4]), hz(root + 24 + [0, 3, 7, 10][(s + bar) % 4]), len, 0.12, t, this.music);
+      this.next += len;
+    }
+  }
+}

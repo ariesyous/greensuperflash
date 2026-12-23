@@ -1,0 +1,92 @@
+import { BOUNDS, CITY } from './city';
+import type { Build, World } from './types';
+
+export const STEP = 0.6;
+export const RAMP = { len: 9, wid: 6, top: 4.4 };
+export const WALL = { len: 1.3, wid: 9, top: 4.6 };
+export const TRAM = { len: 13, wid: 3.4, top: 3.6 };
+
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
+/** World point to a build's own space: u runs along its facing, v across it. */
+export function toLocal(b: { x: number; z: number; angle: number }, x: number, z: number) {
+  const s = Math.sin(b.angle), c = Math.cos(b.angle), dx = x - b.x, dz = z - b.z;
+  return { u: dx * s + dz * c, v: dx * c - dz * s };
+}
+const size = (b: Build) => (b.kind === 'ramp' ? RAMP : WALL);
+const solid = (b: Build) => b.kind === 'ramp' || b.kind === 'wall';
+
+function rampHeight(b: Build, u: number) {
+  const len = RAMP.len * b.scale;
+  return b.y + RAMP.top * b.scale * clamp((u + len / 2) / len, 0, 1);
+}
+
+/** Highest surface a body at height y can stand on. */
+export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): number {
+  let best = 0;
+  for (const b of CITY) {
+    if (b.top > best && y >= b.top - STEP && x > b.x0 - r * 0.5 && x < b.x1 + r * 0.5 && z > b.z0 - r * 0.5 && z < b.z1 + r * 0.5) best = b.top;
+  }
+  for (const b of w.builds) {
+    if (!solid(b)) continue;
+    const { u, v } = toLocal(b, x, z), s = size(b);
+    if (Math.abs(u) > (s.len * b.scale) / 2 + 0.2 || Math.abs(v) > (s.wid * b.scale) / 2) continue;
+    const h = b.kind === 'ramp' ? rampHeight(b, u) : b.y + s.top * b.scale;
+    if (h > best && y >= h - (b.kind === 'ramp' ? 1.6 : STEP)) best = h;
+  }
+  for (const c of w.crimes) {
+    if (c.kind !== 'tram' || c.after > 0) continue;
+    if (TRAM.top > best && y >= TRAM.top - STEP && Math.abs(x - c.x) < TRAM.len / 2 && Math.abs(z - c.z) < TRAM.wid / 2) best = TRAM.top;
+  }
+  return best;
+}
+
+export interface Contact { hit: boolean; nx: number; nz: number; top: number; build: number }
+
+function pushBox(p: { x: number; z: number }, r: number, x0: number, x1: number, z0: number, z1: number, out: Contact, top: number): boolean {
+  const cx = clamp(p.x, x0, x1), cz = clamp(p.z, z0, z1);
+  let dx = p.x - cx, dz = p.z - cz;
+  const d2 = dx * dx + dz * dz;
+  if (d2 >= r * r) return false;
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2);
+    dx /= d; dz /= d;
+    p.x = cx + dx * r; p.z = cz + dz * r;
+  } else {
+    const l = p.x - x0, rr = x1 - p.x, b = p.z - z0, t = z1 - p.z, m = Math.min(l, rr, b, t);
+    dx = 0; dz = 0;
+    if (m === l) { p.x = x0 - r; dx = -1; } else if (m === rr) { p.x = x1 + r; dx = 1; }
+    else if (m === b) { p.z = z0 - r; dz = -1; } else { p.z = z1 + r; dz = 1; }
+  }
+  out.hit = true; out.nx = dx; out.nz = dz; out.top = top;
+  return true;
+}
+
+/** Push a circle out of anything solid at its height. Moves p in place. */
+export function collide(w: World, p: { x: number; y: number; z: number }, r: number, ignoreTram = false): Contact {
+  const out: Contact = { hit: false, nx: 0, nz: 0, top: 0, build: -1 };
+  for (const b of CITY) {
+    if (p.y >= b.top - STEP) continue;
+    if (p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) continue;
+    pushBox(p, r, b.x0, b.x1, b.z0, b.z1, out, b.top);
+  }
+  for (const b of w.builds) {
+    if (!solid(b)) continue;
+    const s = size(b), hl = (s.len * b.scale) / 2, hw = (s.wid * b.scale) / 2, l = toLocal(b, p.x, p.z);
+    if (Math.abs(l.u) > hl + r || Math.abs(l.v) > hw + r) continue;
+    const h = b.kind === 'ramp' ? rampHeight(b, l.u) : b.y + s.top * b.scale;
+    if (p.y >= h - (b.kind === 'ramp' ? 1.6 : STEP) || p.y < b.y - 2) continue;
+    const q = { x: l.u, z: l.v };
+    if (!pushBox(q, r, -hl, hl, -hw, hw, out, h)) continue;
+    const sn = Math.sin(b.angle), cs = Math.cos(b.angle), nu = out.nx, nv = out.nz;
+    p.x = b.x + q.x * sn + q.z * cs; p.z = b.z + q.x * cs - q.z * sn;
+    out.nx = nu * sn + nv * cs; out.nz = nu * cs - nv * sn; out.build = b.id;
+  }
+  if (!ignoreTram) for (const c of w.crimes) {
+    if (c.kind !== 'tram' || c.after > 0 || p.y >= TRAM.top - STEP) continue;
+    pushBox(p, r, c.x - TRAM.len / 2, c.x + TRAM.len / 2, c.z - TRAM.wid / 2, c.z + TRAM.wid / 2, out, TRAM.top);
+  }
+  p.x = clamp(p.x, BOUNDS.x0, BOUNDS.x1);
+  p.z = clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+  return out;
+}
