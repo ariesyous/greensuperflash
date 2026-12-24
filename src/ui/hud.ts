@@ -45,6 +45,7 @@ const BRIEF: Record<string, string> = {
   barrier: 'Hit barrier crooks from above', drone: 'Jump or fly up to hit drones', charger: '<b>Dodge</b> chargers into a wall', clerk: 'Catch the clerk in green first', repo: '<b>Dodge</b> when the red line turns thick',
   fans: 'A crowd fills your Merge meter faster', drop: '<b>Drop</b> from higher to hit harder', slip: '<b>Slip</b> past a crowd to drag it along', tram: 'Push the tram from the front', chase: 'Bounce off awnings to reach the roofs',
   crane: 'Get out of the red ring!', press: 'Hit the furnace while the ram is up', heist: 'Stop them drilling the vault', molten: 'Knock crooks into the metal', traffic: 'Knock crooks into the traffic',
+  wheel: 'Smash both motors, then grab the riders', march: 'Stay close so they walk faster', rides: 'Step on a ride to be flung', sprinkler: 'Crooks slip on wet grass',
   merge2: 'Get close and both press <b>Merge</b>', merge: 'Meter full! Press <b>Merge</b>', glove: '<b>Draft</b> builds the chosen tool', chalk: 'Follow the violet chalk arrows', shop: 'Spend tokens at a ★ cart', race: 'Step into the teal hoop to race', post: 'Clear the toll booth crew',
 };
 const TINT = { quickstep: '#4fd0c8', tonnage: '#f6bf26', plumbline: '#b48bff', freight: '#f47b35' };
@@ -286,7 +287,7 @@ export class Hud {
         if (c.after > 0 || (on && c !== on)) continue;
         if (!c.wait && (c.kind === 'locks' || c.kind === 'roofs' || c.kind === 'ship')) spots.push(...c.spots.filter((s) => !s.done && (c.kind !== 'ship' || Math.hypot(s.x - this.self(w).x, s.z - this.self(w).z) > 6)).map((s) => ({ x: s.x, y: s.y + (c.kind === 'ship' ? 2.4 : 4), z: s.z, label: '', tone: 'gold' })));
         else if (!c.wait && c.kind === 'parcel' && c.carrier >= 0) spots.push({ x: c.spots[0].x, y: 7, z: c.spots[0].z, label: 'Drop it here', tone: 'gold' });
-        else if (!c.wait && c.kind === 'wheel') spots.push(...c.spots.filter((s) => !s.done).map((s) => ({ x: s.x, y: s.y + (s.hp === undefined ? 2 : 3.4), z: s.z, label: '', tone: s.hp === undefined ? 'gold' : 'hot' })));
+        else if (!c.wait && c.kind === 'wheel') spots.push(...(motors(c).length ? motors(c).map((s) => ({ x: s.x, y: s.y + 3.4, z: s.z, label: '', tone: 'hot' })) : riders(c).sort((a, b) => a.y - b.y).slice(0, 2).map((s) => ({ x: s.x, y: s.y + 2, z: s.z, label: '', tone: 'gold' })))); // one thing at a time, or they pile up
         else if (!c.wait && c.kind === 'heist' && c.waves) spots.push({ x: BANK.x, y: 5, z: BANK.z - 1.5, label: '', tone: 'gold' });
         else spots.push({ x: c.x, y: c.kind === 'blimp' || c.kind === 'chase' ? c.y + 4 : c.kind === 'duel' ? 6.5 : 5, z: c.z, label: c.wait ? (c.kind === 'duel' ? LTS[w.cast[w.act % 2]] : this.call(w, c)) : '', tone: c.kind === 'duel' ? 'hot' : 'gold' });
       }
