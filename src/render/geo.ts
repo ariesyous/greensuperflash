@@ -135,6 +135,13 @@ export class Geo {
     return this;
   }
 
+  /** How wide, long and tall it is, measured from the ground. */
+  get size() {
+    let wid = 0, len = 0, tall = 0;
+    for (let i = 0; i < this.pos.length; i += 3) { wid = Math.max(wid, Math.abs(this.pos[i]) * 2); tall = Math.max(tall, this.pos[i + 1]); len = Math.max(len, Math.abs(this.pos[i + 2]) * 2); }
+    return { wid, len, tall };
+  }
+
   get empty() { return !this.idx.length; }
 
   build(name: string, scene: Scene): Mesh {

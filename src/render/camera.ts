@@ -6,6 +6,21 @@ import type { Look, World } from '../sim/types';
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
 
+/** Closer than this to the hero, the camera looks for a better place to stand. */
+const CROWDED = 3.4;
+const HOME = [0, 0];
+/** The steepest the camera may look down by itself, in radians. */
+const STEEP = 1.3;
+/** How much of a climb goes into looking ahead over the hero's head, to see who is coming, instead of down at them. */
+const OUTLOOK = 0.25;
+/** Places to try when crowded: how much further round to the side, and how much higher. */
+const OVER = [0.2, 0.4, 0.6, 0.8, 1, 1.2].map((up) => [0, up]);
+/** With a crosshair the view must stay where the player points it, so only small steps that keep the hero on screen. */
+const ASIDE = [[0, 0.15], [0.3, 0], [-0.3, 0], [0.3, 0.15], [-0.3, 0.15], [0.55, 0], [-0.55, 0], [0.55, 0.15], [-0.55, 0.15]];
+
+/** How far ahead to feel for corners, in seconds of travel and in radians to each side, and how close that alone may pull the camera. */
+const AHEAD = 0.2, FEEL = 0.2, CLOSE = 3.6;
+
 interface Settable { set(x: number, y: number, z: number): unknown }
 
 /** Follows behind the hero's shoulder. Turned by the player, and drifts back behind them when left alone. */
@@ -21,6 +36,8 @@ export class ChaseCam {
   /** Lean in for a moment, for the hit that ends a fight. */
   lunge() { this.punch = 1; }
   private aim = 0.22; private lift = 0;
+  /** With a wall close behind, the camera climbs over the hero's shoulder, or slips to one side of a hero who aims. */
+  private climb = 0; private slip = 0; private spot: number[] = HOME; private stay = 0;
   /** How far up and down the player may look. Wider for a hero with a crosshair, who shoots from the sky. */
   private up = -0.75; private low = 1.15;
   private idle = 9; private dist = 7; private hold = 0; private pivot = { x: 0, y: 2, z: -31 }; private shake = 0; private t = 0;
@@ -32,7 +49,7 @@ export class ChaseCam {
   kick(n: number) { this.shake = Math.min(1, Math.max(this.shake, n)); }
   /** How far the followed hero is being drawn from where they are, while a co-op correction settles. */
   off = { x: 0, y: 0, z: 0 };
-  snap(w: World) { const p = w.players[this.me] ?? w.players[0]; this.yaw = p.facing; this.pitch = this.aim = 0.22; this.lift = 0; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
+  snap(w: World) { const p = w.players[this.me] ?? w.players[0]; this.yaw = p.facing; this.pitch = this.aim = 0.22; this.lift = this.climb = this.slip = this.stay = 0; this.spot = HOME; this.pivot = { x: p.x, y: p.y + 2, z: p.z }; this.dist = 7; this.idle = 9; }
 
   /** The line through the middle of the screen. */
   sight(): Omit<Look, 'ease'> {
@@ -73,16 +90,52 @@ export class ChaseCam {
     this.punch = Math.max(0, this.punch - dt * 1.9);
     this.fov = lerp(this.fov, lens - Math.sin(this.punch * Math.PI) * 0.2, 1 - Math.exp(-dt * (this.punch > 0 ? 14 : 4)));
 
-    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
-    const ox = -sy * cp * want + cy * side, oy = sp * want, oz = -cy * cp * want - sy * side;
-    const free = this.clear(q, ox, oy, oz), len = Math.hypot(ox, oy, oz);
-    // Pull in at once so walls never cover the hero. Wait a moment, then ease back out, so a row of gaps does not pump the view.
-    if (free * len < this.dist) { this.dist = free * len; this.hold = 0.3; }
-    else if ((this.hold -= dt) <= 0) this.dist = Math.min(free * len, this.dist + dt * 9);
+    if (title) this.spot = HOME; else this.settle(q, want, side, aims, p.wall, dt);
+    const ease = 1 - Math.exp(-dt * (this.spot === HOME ? 3.5 : 10));
+    this.slip = lerp(this.slip, this.spot[0], ease); this.climb = lerp(this.climb, this.spot[1], ease);
+    const [ox, oy, oz] = this.boom(want, side, this.slip, this.climb), free = this.clear(q, ox, oy, oz), len = Math.hypot(ox, oy, oz);
+    if (!aims) this.pitch = Math.min(Math.max(STEEP, this.pitch), this.pitch + this.climb) - this.climb * OUTLOOK;
+    // Feel for corners about to cut in, from where the hero is heading and from a little to each side, and start pulling in early.
+    let soon = free;
+    if (!title) {
+      soon = Math.min(soon, this.clear({ x: q.x + p.vx * AHEAD, y: q.y + p.vy * AHEAD, z: q.z + p.vz * AHEAD }, ox, oy, oz));
+      for (const turn of [-FEEL, FEEL]) soon = Math.min(soon, this.clear(q, ...this.boom(want, side, this.slip + turn, this.climb)));
+    }
+    const most = free * len, aimFor = lerp(most, Math.max(soon * len, Math.min(most, CLOSE)), 0.7);
+    if (aimFor < this.dist) { this.dist = lerp(this.dist, aimFor, 1 - Math.exp(-dt * 9)); this.hold = this.dist < CROWDED ? 0 : 0.3; }
+    else if ((this.hold -= dt) <= 0) this.dist = Math.min(aimFor, this.dist + dt * (this.dist < CROWDED ? 16 : 9));
+    this.dist = Math.min(this.dist, most); // whatever happens, no wall ever covers the hero
     const f = this.dist / len;
     this.shake = Math.max(0, this.shake - dt * 2.6);
     const s = this.shake * this.shake * 0.55 * this.shaky;
     this.x = q.x + ox * f + Math.sin(this.t * 71) * s; this.y = Math.max(0.45, q.y + oy * f + Math.cos(this.t * 83) * s); this.z = q.z + oz * f;
+  }
+
+  /** From the hero to a camera `want` behind them, `slip` further round and `climb` higher than the player is looking from. */
+  private boom(want: number, side: number, slip: number, climb: number) {
+    const a = this.yaw + slip, up = Math.min(Math.max(STEEP, this.pitch), this.pitch + climb), c = Math.cos(up) * want;
+    return [-Math.sin(a) * c + Math.cos(a) * side, Math.sin(up) * want, -Math.cos(a) * c - Math.sin(a) * side] as const;
+  }
+
+  /** Choose where to stand. Straight behind whenever there is room, otherwise wherever gives the most of it for the least turning. */
+  private settle(q: { x: number; y: number; z: number }, want: number, side: number, aims: boolean, wall: boolean, dt: number) {
+    const room = ([slip, climb]: number[]) => { const b = this.boom(want, side, slip, climb); return Math.min(CROWDED, this.clear(q, ...b) * Math.hypot(...b)); };
+    const straight = room(HOME);
+    if (straight >= CROWDED) { if ((this.stay -= dt) <= 0) this.spot = HOME; return; }
+    let best = straight, pick = HOME; this.stay = 0.35;
+    for (const s of aims ? ASIDE : OVER) {
+      if (wall && s[1] > 0.6) break; // running up a wall: keep looking where they are going
+      const r = room(s), worth = r - Math.abs(s[0]) - s[1] * 1.2 + (s === this.spot ? 0.4 : 0);
+      if (worth > best && (!aims || this.shows(want, side, s, r))) { best = worth; pick = s; }
+    }
+    this.spot = pick;
+  }
+
+  /** Would the hero still be on screen from there, with the view left pointing where it is? */
+  private shows(want: number, side: number, [slip, climb]: number[], room: number) {
+    const b = this.boom(want, side, slip, climb), k = room / Math.hypot(...b), x = -b[0] * k, y = -b[1] * k - 1.3, z = -b[2] * k;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), f = (x * sy + z * cy) * cp - y * sp;
+    return f > 0.5 && Math.abs(x * cy - z * sy) < f * 0.75 && Math.abs((x * sy + z * cy) * sp + y * cp) < f * 0.5;
   }
 
   /** Point a Babylon camera the same way. Roll stays at zero: changing it leaves Babylon's up vector stale, which tilts every later turn. */

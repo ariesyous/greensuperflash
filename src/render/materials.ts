@@ -16,20 +16,21 @@ export const HAZE = { near: 70, far: 185 };
 // use it: on the city, whose road lines and lawns sit centimetres apart, it makes the layers flash through each other.
 const vertex = (snap: boolean) => `precision highp float;
 attribute vec3 position; attribute vec3 normal; attribute vec4 color;
+attribute float fade; // set per instance by whatever may stand in the way, and 0 for the rest
 uniform mat4 viewProjection; uniform vec2 res;
 #include<instancesDeclaration>
-varying vec3 vN; varying vec4 vC; varying vec3 vW; varying vec3 vL; varying float vD;
+varying float vF; varying vec3 vN; varying vec4 vC; varying vec3 vW; varying vec3 vL; varying float vD;
 void main(){
 #include<instancesVertex>
   vec4 w = finalWorld * vec4(position, 1.0);
-  vN = mat3(finalWorld) * normal; vC = color; vW = w.xyz; vL = position;
+  vN = mat3(finalWorld) * normal; vF = fade; vC = color; vW = w.xyz; vL = position;
   vec4 p = viewProjection * w; vD = p.w;
   ${snap ? 'if (p.w > 0.5) p.xy = floor(p.xy / p.w * res * 0.5 + 0.5) / (res * 0.5) * p.w;' : ''}
   gl_Position = p;
 }`;
 
 const head = `precision highp float;
-varying vec3 vN; varying vec4 vC; varying vec3 vW; varying vec3 vL; varying float vD;
+varying float vF; varying vec3 vN; varying vec4 vC; varying vec3 vW; varying vec3 vL; varying float vD;
 uniform vec3 fog; uniform vec3 top; uniform vec3 tint;
 float b2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float b4(vec2 a){ return b2(0.5 * a) * 0.25 + b2(a); }
@@ -46,7 +47,7 @@ void main(){
   // peek is screen x, y, depth, radius.
   float gone = vD < peek.z ? 1.0 - smoothstep(peek.w * 0.65, peek.w, length(gl_FragCoord.xy - peek.xy)) : 0.0;
   gone = max(gone, 1.0 - smoothstep(0.7, 1.8, vD));
-  if (vW.y > feet && gone * 0.94 > b4(gl_FragCoord.xy)) discard;
+  if (max(vW.y > feet ? gone : 0.0, vF) * 0.94 > b4(gl_FragCoord.xy)) discard;
   vec3 c = vC.rgb;
   if (vC.a < 0.4) c = vec3(0.07, 0.07, 0.14);
   else if (vC.a > 0.9) {
@@ -111,7 +112,7 @@ void main(){
   gl_FragColor = vec4(crush(c), 1.0);
 }`;
 
-const base = { attributes: ['position', 'normal', 'color'] };
+const base = { attributes: ['position', 'normal', 'color', 'fade'] };
 const COMMON = ['world', 'viewProjection', 'res', 'fog', 'top', 'tint'];
 
 export interface Mood { fog: number[]; top: number[]; tint: number[] }

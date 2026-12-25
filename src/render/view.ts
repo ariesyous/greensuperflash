@@ -25,12 +25,13 @@ import { Geo } from './geo';
 import { warning } from '../sim/wanted';
 import { flat, HAZE, makeMaterials, type Materials, type Mood, MOODS, setMood, setResolution } from './materials';
 import { Models, type Rig } from './models';
+import { FAINT, inTheWay } from './sight';
 
 /** The lights go out: only lamps, windows and drawn light still glow. */
 /** A whole run after dark. Lighter than a blackout, so the streets stay easy to read. */
 const DUSK: Mood = { fog: [0.2, 0.19, 0.38], top: [0.07, 0.08, 0.24], tint: [0.5, 0.53, 0.88] };
 const NIGHT: Mood = { fog: [0.09, 0.09, 0.2], top: [0.03, 0.03, 0.1], tint: [0.4, 0.42, 0.7] };
-interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string }
+interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string; /** How far it has faded, being in the way. */ faint: number }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 const NONE = { x: 0, y: 0, z: 0 };
@@ -268,10 +269,22 @@ export class View {
     const mine = w.players[this.me] ?? w.players[0], h = w.players.find((q) => q.id === mine.rider) ?? mine, eye = q2.project(h.x, h.y + 1.3, h.z, this.aspect), H = this.engine.getRenderHeight();
     const peek = new Vector4(eye.x * this.engine.getRenderWidth(), (1 - eye.y) * H, eye.depth - (h.hero === 'quickstep' ? 1.3 : 1.9), H * 0.27);
     for (const m of [this.mats.solid, this.mats.city]) m.setVector4('peek', peek).setFloat('feet', h.y + 0.35);
+    if (!title) this.unblock(w, h, k, dt);
     const me = this.actors.get(h.id), tight = q2.gap < 1.6; // squeezed against a wall
     if (tight) me?.rig.root.setEnabled(false);
     me?.shadow.setEnabled(!tight);
     this.scene.render();
+  }
+
+  /** Cars, lorries and the like turn faint while they hide the hero or fill the screen. */
+  private unblock(w: World, h: Player, k: number, dt: number) {
+    const at = { x: lerp(h.px, h.x, k), y: lerp(h.py, h.y, k), z: lerp(h.pz, h.z, k) }, held = w.props.find((o) => o.state === 'held')?.id;
+    for (const [id, a] of this.actors) {
+      const s = a.rig.size; if (!s) continue;
+      const { x, y, z } = a.rig.root.position, block = id !== held && Math.hypot(x - this.cam.x, z - this.cam.z) < 26 && inTheWay(this.cam, at, { x, y, z, angle: a.rig.root.rotation.y, ...s });
+      const next = block ? Math.min(FAINT, a.faint + dt * 7) : Math.max(0, a.faint - dt * 3.5);
+      if (next !== a.faint) a.rig.fade((a.faint = next));
+    }
   }
 
   private actor(id: number, kind: string, size: number): Actor {
@@ -280,7 +293,7 @@ export class View {
     if (!a) {
       const shadow = this.shadowSrc.createInstance('s') as unknown as Mesh;
       shadow.scaling.set(size, 1, size);
-      a = { rig: this.models.make(kind), shadow, phase: 0, seen: 0, kind };
+      a = { rig: this.models.make(kind), shadow, phase: 0, seen: 0, kind, faint: 0 };
       this.actors.set(id, a);
     }
     a.seen = this.frame;

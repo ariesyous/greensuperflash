@@ -5,8 +5,11 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { Geo } from './geo';
 import type { Materials } from './materials';
+import { FADES } from './sight';
 
-export interface Rig { root: TransformNode; body: TransformNode; parts: Record<string, AbstractMesh>; dispose(): void }
+export interface Rig { root: TransformNode; body: TransformNode; parts: Record<string, AbstractMesh>;
+  /** Only for models that can fade out of the way: how big they are, and how faint to draw them, from 0 to 1. */
+  size?: Geo['size']; fade(v: number): void; dispose(): void }
 type Part = { geo: Geo; at?: [number, number, number]; on?: string };
 const G = (ink = 0.05) => new Geo(ink);
 
@@ -345,6 +348,7 @@ export class Models {
       for (const [name, part] of Object.entries(MODELS[kind]())) {
         const mesh = part.geo.build(kind + '.' + name, this.scene);
         mesh.material = this.mats.solid; mesh.isVisible = false;
+        if (FADES.has(kind)) { mesh.registerInstancedBuffer('fade', 1); mesh.instancedBuffers.fade = 0; }
         src[name] = { mesh, part };
       }
       this.sources.set(kind, src);
@@ -359,6 +363,7 @@ export class Models {
       i.isPickable = false;
       parts[name] = i;
     }
-    return { root, body, parts, dispose: () => root.dispose(false) };
+    const fades = FADES.has(kind);
+    return { root, body, parts, size: fades ? src.torso.part.geo.size : undefined, fade: (v) => { if (fades) for (const m of Object.values(parts)) m.instancedBuffers.fade = v; }, dispose: () => root.dispose(false) };
   }
 }
