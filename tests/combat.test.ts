@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { choosing } from '../src/sim/bridge';
 import { T } from '../src/config/tuning';
 import { startBoss } from '../src/sim/boss';
 import { GLOVE_SPOTS, OUTPOSTS, SHOPS, TRIALS } from '../src/sim/city';
@@ -106,8 +107,8 @@ describe('boss', () => {
     p.hero = p.base = 'tonnage'; const chase = () => { const dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz); return { mx: dx / d, mz: dz / d, ax: dx / d, az: dz / d }; };
     run(w, 2, (_, n) => input({ ...chase(), buttons: n % 24 < 3 ? Btn.Attack : 0 })); expect(b.core).toBeGreaterThan(T.boss.coreHp - 60);
     w.meter = 100;
-    run(w, 60, (_, n) => { p.hp = 100; return input({ ...chase(), buttons: (n % 24 < 3 ? Btn.Attack : 0) | (n % 60 < 3 ? Btn.Merge : 0) }); }, () => w.phase === 'won');
-    expect(b.state).toBe('dead'); expect(w.phase).toBe('won');
+    run(w, 60, (_, n) => { p.hp = 100; return input({ ...chase(), buttons: (n % 24 < 3 ? Btn.Attack : 0) | (n % 60 < 3 ? Btn.Merge : 0) }); }, () => choosing(w));
+    expect(b.state).toBe('dead'); expect(choosing(w) || w.phase === 'won').toBe(true);
   });
   it('arrives after enough crimes, and each broken tank feeds the meter', () => {
     const w = quiet(); w.grip = 0; w.act = 2; w.rival.beaten = true; run(w, 5.2); expect(w.phase).toBe('boss');

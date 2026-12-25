@@ -84,11 +84,26 @@ export const MODELS: Record<string, () => Record<string, Part>> = {
   }),
   // Carries a winch drum on the hip and a hook on a pole.
   repo: () => { const p = levy(1.12, 0x7d8f5a, 0x2c5a52); p.torso.geo.cyl(-0.5, 0.95, -0.1, 0.34, 0.34, 0.42, 9, STEEL, { rz: Math.PI / 2 }).cyl(-0.5, 0.95, -0.1, 0.24, 0.24, 0.5, 9, ORANGE, { rz: Math.PI / 2, ink: 0 }); p.armR.geo.cyl(0, -0.82, 0.6, 0.08, 0.08, 1.5, 6, COAL, { rx: Math.PI / 2 }).box(0, -0.82, 1.42, 0.5, 0.14, 0.16, YELLOW).box(0.2, -0.82, 1.6, 0.12, 0.14, 0.4, YELLOW).box(-0.2, -0.82, 1.6, 0.12, 0.14, 0.4, YELLOW); return p; },
+  // The Levy's best: a long red coat, brass goggles and a jet pack that never lets up.
+  collector: () => { const p = levy(1.15, 0x8c1f35, 0x1f1a2e); for (const s of [-0.27, 0.27]) p.torso.geo.cyl(s, 1.25, -0.52, 0.22, 0.22, 0.95, 8, STEEL).cyl(s, 0.72, -0.52, 0.13, 0.24, 0.26, 8, COAL).cyl(s, 0.45, -0.52, 0, 0.17, 0.42, 6, 0xffb04a, { glow: true, ink: 0 }); p.torso.geo.box(0, 0.62, -0.1, 0.92, 0.7, 0.62, 0x8c1f35, { taper: 0.72 }).box(0, 1.35, -0.5, 0.3, 0.3, 0.34, YELLOW); p.head.geo.box(0, 0.36, 0.28, 0.56, 0.2, 0.14, 0xffe08a, { glow: true, ink: 0.03 }); p.armR.geo.cyl(0, -0.8, 0.5, 0.07, 0.07, 1.2, 6, COAL, { rx: Math.PI / 2 }).cyl(0, -0.8, 1.2, 0.34, 0.34, 0.1, 9, YELLOW, { rx: Math.PI / 2 }); return p; },
   // A stack of traffic cones on the back, and one for a hat.
   coner: () => { const p = levy(0.95, 0xd9c27a, ORANGE); for (let k = 0; k < 3; k++) p.torso.geo.cyl(0, 0.95 + k * 0.34, -0.48, 0.36 - k * 0.02, 0.12, 0.62, 7, k % 2 ? CREAM : ORANGE); p.head.geo.cyl(0, 0.78, 0, 0.34, 0.06, 0.7, 8, ORANGE).cyl(0, 0.76, 0, 0.26, 0.2, 0.16, 8, CREAM, { ink: 0 }); return p; },
   mine: () => ({ torso: { geo: G(0.05).box(0, 0.06, 0, 1.05, 0.12, 1.05, COAL).cyl(0, 0.62, 0, 0.42, 0.12, 1.05, 8, 0xe23c3c).cyl(0, 0.6, 0, 0.34, 0.24, 0.26, 8, CREAM, { ink: 0 }).ball(0, 1.24, 0, 0.17, 0.17, 0.17, 0xffe08a, { n: 6, glow: true }) } }),
   lt3: () => surgePrice(),
   impounder: () => impounder(),
+  chief: () => chief(),
+  // The mainland: things to ride, things to break, and pads that throw you upwards. Vehicles face +z and are flat on top, to stand on.
+  lorry: () => ({ torso: { geo: lorry(0x2f7f86, 0xf6f1e4) } }),
+  engine: () => ({ torso: { geo: engine(0x3c5a78) } }), engineHot: () => ({ torso: { geo: engine(0xd3423a) } }),
+  wagon0: () => ({ torso: { geo: wagon(0x9a4a38) } }), wagon1: () => ({ torso: { geo: wagon(0x5f8a5a) } }), wagon2: () => ({ torso: { geo: wagon(0xc08a3a) } }),
+  turntable: () => { const g = G(0.05).cyl(0, 0.07, 0, 5.5, 5.5, 0.14, 20, 0x8a6a4a).box(0, 0.16, 0, 3.2, 0.06, 10.8, 0x5c4a3c, { ink: 0 }); for (const s of [-0.85, 0.85]) g.box(s, 0.22, 0, 0.2, 0.08, 10.8, 0xc7ccd6, { ink: 0 }); for (let k = 0; k < 8; k++) g.box(Math.sin(k * 0.785) * 4.7, 0.16, Math.cos(k * 0.785) * 4.7, 0.5, 0.05, 1.1, k % 2 ? YELLOW : 0xd3423a, { ry: k * 0.785, ink: 0 }); return { torso: { geo: g } }; },
+  lift: () => ({ torso: { geo: G(0.05).cyl(0, 0.08, 0, 1.7, 1.6, 0.16, 14, 0x3c4658).cyl(0, 0.17, 0, 1.3, 1.3, 0.06, 14, 0x4fd0c8, { ink: 0, glow: true }).box(0, 0.22, 0.2, 0.3, 0.04, 1.3, CREAM, { ink: 0 }).box(0.25, 0.22, 0.6, 0.24, 0.04, 0.7, CREAM, { ry: -0.8, ink: 0 }).box(-0.25, 0.22, 0.6, 0.24, 0.04, 0.7, CREAM, { ry: 0.8, ink: 0 }) }, head: { geo: G(0).cyl(0, 0, 0, 1.45, 1.45, 0.08, 14, 0x8ff0e6, { glow: true, ink: 0 }).cyl(0, 0.03, 0, 1.2, 1.2, 0.1, 14, 0x3c4658, { ink: 0 }), at: [0, 0.5, 0] } }),
+  gun: () => gun(0xd3423a, 0xff7a5a), gunOurs: () => gun(TEAL, 0x8ff0e6),
+  tollTruck: () => ({ torso: { geo: lorry(0xa23b3b, YELLOW).cyl(1.42, 1.9, -0.9, 0.8, 0.8, 0.1, 10, CREAM, { rz: Math.PI / 2 }).cyl(-1.42, 1.9, -0.9, 0.8, 0.8, 0.1, 10, CREAM, { rz: Math.PI / 2 }).box(0, 3.3, 2.6, 0.9, 0.3, 0.4, 0xff5b3a, { glow: true }) } }),
+  convoyOff: () => ({ torso: { geo: G(0.08).box(0, 0.7, -0.8, 2.6, 1.2, 5, 0x4a3038, { rz: 0.14 }).box(0.3, 0.9, 2.6, 2.3, 1.4, 1.8, 0x3a3038, { rz: -0.2 }).cyl(1.8, 0.4, 1, 0.45, 0.45, 0.3, 9, 0x2a2a33).box(-0.6, 1.4, -1.4, 1.2, 0.7, 1.4, YELLOW, { rz: 0.4 }) } }),
+  coupling: () => ({ torso: { geo: G(0.06).box(0, 0, 0, 0.7, 0.6, 1.2, YELLOW, { glow: true }).cyl(0, 0.5, 0, 0.5, 0.5, 0.2, 10, 0xd3423a).cyl(0, 0.5, 0, 0.2, 0.2, 0.3, 8, 0xffe08a, { glow: true, ink: 0 }) } }),
+  alarm: () => ({ torso: { geo: G(0.06).box(0, 1, 0, 1.1, 2, 0.9, 0xa23b3b).box(0, 1.2, 0.47, 0.7, 0.9, 0.06, 0xffe08a, { glow: true, ink: 0 }).box(0, 2.08, 0, 1.3, 0.18, 1.1, COAL) }, head: { geo: G(0.05).cyl(0, 0.3, 0, 0.42, 0.34, 0.5, 8, 0xff5b3a, { glow: true }).box(0, 0.3, 0.4, 0.4, 0.3, 0.4, CREAM, { glow: true, ink: 0.03 }), at: [0, 2.2, 0] } }),
+  alarmOff: () => ({ torso: { geo: G(0.06).box(0, 0.6, 0, 1.1, 1.2, 0.9, 0x5a4048, { rz: 0.12 }).box(0.8, 0.25, 0.4, 0.9, 0.5, 0.7, 0x3a3038, { ry: 0.7 }) } }),
   lt0: () => bigFine(), lt1: () => lateFee(),
   blimp: () => ({
     torso: { geo: G(0.12).ball(0, 1, 0, 2.6, 2.4, 6.6, 0xa23b3b, { n: 10 }).cyl(0, 1, 0.8, 2.72, 2.72, 1.1, 10, CREAM, { rx: Math.PI / 2 }).box(0, -2, 0.6, 1.8, 1.2, 3.4, COAL).box(0, -1.9, 1.2, 1.9, 0.5, 1.8, 0xffe39a, { glow: true, ink: 0 }).box(0, 1, -6, 0.3, 4.4, 2.2, YELLOW).box(0, 1, -6, 4.4, 0.3, 2.2, YELLOW) },
@@ -224,6 +239,31 @@ function surgePrice(): Record<string, Part> {
       .box(0, 3.1, -0.62, 2.1, 1.0, 0.24, dark).box(0, 3.1, -0.48, 1.8, 0.7, 0.06, 0x101626, { ink: 0 }).box(-0.45, 3.0, -0.44, 0.2, 0.3, 0.05, lime, { glow: true, ink: 0 }).box(-0.1, 3.08, -0.44, 0.2, 0.46, 0.05, lime, { glow: true, ink: 0 }).box(0.25, 3.14, -0.44, 0.2, 0.58, 0.05, 0xffb63d, { glow: true, ink: 0 }).box(0.6, 3.2, -0.44, 0.2, 0.7, 0.05, 0xff5b3a, { glow: true, ink: 0 }) },
     head: { geo: G(0.06).box(0, 0.28, 0, 0.5, 0.56, 0.5, 0x8d5a3b).box(0, 0.34, 0.24, 0.62, 0.18, 0.12, lime, { glow: true, ink: 0.03 }).cyl(0, 0.62, -0.05, 0.36, 0.3, 0.3, 7, 0xf2f2f2).cyl(0, 0.94, -0.12, 0.2, 0.02, 0.5, 6, 0xf2f2f2, { rx: -0.4 }), at: [0, 2.8, 0] },
     armL: { geo: arm(), at: [-0.76, 2.6, 0] }, armR: { geo: arm(), at: [0.76, 2.6, 0] }, legL: { geo: leg(), at: [-0.26, 1.28, 0] }, legR: { geo: leg(), at: [0.26, 1.28, 0] },
+  };
+}
+
+function lorry(cab: number, load: number): Geo {
+  return wheels(wheels(G(0.07).box(0, 0.75, 0, 2.3, 0.5, 8.2, COAL).box(0, 1.95, -1.1, 2.7, 2.1, 6, load).box(0, 2.94, -1.1, 2.72, 0.14, 6.02, 0xffffff, { ink: 0 }).box(0, 1.85, 3.1, 2.5, 2.3, 2, cab).box(0, 2.2, 4.08, 2.1, 0.8, 0.1, 0x203040).box(-0.8, 1.1, 4.12, 0.4, 0.3, 0.1, 0xfff0b8, { glow: true }).box(0.8, 1.1, 4.12, 0.4, 0.3, 0.1, 0xfff0b8, { glow: true }).box(0, 1.7, -1.1, 2.76, 0.3, 6.05, cab, { ink: 0 }), 1.15, 2.9), 1.15, 1.7);
+}
+function rolling(g: Geo): Geo { for (const s of [-1, 1]) for (const z of [-3.6, -2.4, 2.4, 3.6]) g.cyl(s * 0.95, 0.45, z, 0.45, 0.45, 0.24, 9, 0x2a2a33, { rz: Math.PI / 2, ink: 0.03 }); return g.box(0, 0.75, 0, 2.2, 0.4, 10.4, COAL); }
+function engine(c: number): Geo {
+  return rolling(G(0.08).box(0, 2, 0, 3, 2.2, 10, c).box(0, 3.12, 0, 2.9, 0.16, 9.9, mixDown(c)).box(0, 1.5, 0, 3.06, 0.4, 10.06, YELLOW, { ink: 0 }).box(0, 2.45, 4.98, 2.3, 0.8, 0.12, 0x203040).box(0, 1.2, 5.1, 2.6, 0.7, 0.5, YELLOW).cyl(0, 3, 5.02, 0.3, 0.3, 0.2, 9, 0xfff0b8, { rx: Math.PI / 2, glow: true }));
+}
+function wagon(c: number): Geo { const g = G(0.08).box(0, 2, 0, 2.9, 2.2, 9.8, c).box(0, 3.12, 0, 3, 0.16, 9.9, mixDown(c)); for (let z = -4; z <= 4; z += 1.6) g.box(0, 2, z, 3.02, 2.1, 0.16, mixDown(c), { ink: 0 }); return rolling(g.box(0, 1.9, 0, 3.06, 1.7, 2, CREAM, { ink: 0.03 })); }
+const mixDown = (c: number) => ((c >> 1) & 0x7f7f7f) + 0x181820;
+/** A mortar on a post, painted for whoever it is fighting for. */
+function gun(c: number, lamp: number): Record<string, Part> {
+  return { torso: { geo: G(0.07).cyl(0, 0.35, 0, 1.3, 1, 0.7, 9, COAL) }, head: { geo: G(0.07).box(0, 0.5, -0.1, 1.5, 1, 1.5, c).cyl(0, 1.1, 0.9, 0.42, 0.34, 2, 9, STEEL, { rx: 0.9 }).cyl(0, 1.72, 1.7, 0.5, 0.5, 0.3, 9, c, { rx: 0.9 }).box(0, 1.15, -0.5, 0.5, 0.4, 0.4, lamp, { glow: true }), at: [0, 0.7, 0] } };
+}
+/** The Chief Collector: a mountain of maroon coat, a crown of coins for a hat, and jets hidden under the tails. */
+function chief(): Record<string, Part> {
+  const coat = 0x7a1f38, dark = 0x2a1626, arm = () => G(0.09).box(0, -0.9, 0, 0.8, 1.9, 0.9, coat).box(0, -1.8, 0, 1, 0.4, 1.1, CREAM).box(0, -2.4, 0.1, 1.2, 1, 1.2, YELLOW), leg = () => G(0.08).box(0, -0.8, 0, 0.9, 1.7, 1, dark).box(0, -1.75, 0.25, 1.1, 0.4, 1.7, YELLOW);
+  const torso = G(0.1).box(0, 3.6, 0, 2.7, 2.7, 2, coat, { taper: 1.3 }).box(0, 1.95, -0.1, 3, 1.1, 2.2, coat, { taper: 0.8 }).box(0, 3.7, 1.12, 1.1, 2.3, 0.3, CREAM).box(0, 2.4, 0.1, 2.9, 0.4, 2.2, YELLOW).cyl(0, 2.45, 1.26, 0.55, 0.55, 0.16, 10, 0xffe08a, { rx: Math.PI / 2, glow: true }).box(0, 5, -0.1, 3.4, 0.7, 1.9, YELLOW, { taper: 0.8 });
+  for (const s of [-0.8, 0.8]) torso.cyl(s, 3.3, -1.5, 0.55, 0.5, 2.3, 9, STEEL).cyl(s, 1.9, -1.5, 0.35, 0.6, 0.5, 9, COAL).cyl(s, 1.45, -1.5, 0.1, 0.4, 0.6, 7, 0xffb04a, { glow: true, ink: 0 }).cyl(s * 0.35, 3.3 + s * 0.6, 1.3, 0.12, 0.12, 0.1, 7, YELLOW, { rx: Math.PI / 2 });
+  return {
+    torso: { geo: torso },
+    head: { geo: G(0.08).box(0, 0.6, 0, 1.3, 1.2, 1.25, SKIN).box(0, 0.35, 0.68, 1.5, 0.32, 0.24, dark).box(0.32, 0.8, 0.66, 0.46, 0.46, 0.1, 0xffe08a, { glow: true }).box(-0.32, 0.82, 0.66, 0.3, 0.2, 0.1, dark).cyl(0, 1.3, 0, 1.25, 1.25, 0.2, 12, dark).cyl(0, 1.75, 0, 0.85, 0.85, 0.3, 12, YELLOW).cyl(0.06, 2.08, 0, 0.85, 0.85, 0.3, 12, 0xe3a72f).cyl(-0.04, 2.4, 0.03, 0.85, 0.85, 0.3, 12, YELLOW), at: [0, 5.3, 0] },
+    armL: { geo: arm(), at: [-2.1, 4.8, 0] }, armR: { geo: arm(), at: [2.1, 4.8, 0] }, legL: { geo: leg(), at: [-0.75, 1.95, 0] }, legR: { geo: leg(), at: [0.75, 1.95, 0] },
   };
 }
 

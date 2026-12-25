@@ -25,6 +25,7 @@ const DEEDS: Partial<Record<CrimeKind, string[]>> = {
   party: ['Best party ever!', 'Same time next week?'], parcel: ['We heard it go off at sea!', 'I nearly signed for that!'], duel: ['You beat a lieutenant!', 'Did you see their face?'],
   press: ['I can hear myself think again!', 'That press was going to blow!'], heist: ['My savings were in there!', 'You outran a getaway van!'],
   wheel: ['I have never been so sick!', 'You caught my gran in mid-air!'], march: ['We walked right past them!', 'What do we want? You!'],
+  convoy: ['Three trucks! Three!', 'That was my toll money!'], runaway: ['I set my watch by that train!', 'You uncoupled it! At that speed!'], breakin: ['Drinks are on the Treasury!', 'I got my fine back!'],
   ship: ['They never got out of the bay!', 'You sank my commute. Worth it!'], chase: ['You got my necklace back!', 'I saw you up on the roofs!'],
 };
 const NAMES = { quickstep: 'Quickstep', tonnage: 'Tonnage', plumbline: 'Plumbline', freight: 'Freight Train' };

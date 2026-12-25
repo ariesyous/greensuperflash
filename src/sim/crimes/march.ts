@@ -3,6 +3,7 @@ import { isOpen, MARCH } from '../city';
 import { emit } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { nextRandom, pick } from '../rng';
+import { moreCrew } from '../wanted';
 import type { Crime, EnemyKind, World } from '../types';
 
 const M = T.crimes.march;
@@ -20,7 +21,7 @@ const rank = (c: Crime, k: number) => ({ x: c.x - Math.floor(k / 3) * 1.7, z: c.
 
 function ambush(w: World, c: Crime) {
   const kinds: EnemyKind[] = w.solved < 2 ? ['attendant'] : ['attendant', 'attendant', 'barrier', 'booter', 'charger'];
-  const n = 2 + w.players.length + (w.solved >= 3 ? 1 : 0) + (w.up.price ? T.bargain.crew : 0);
+  const n = 2 + w.players.length + (w.solved >= 3 ? 1 : 0) + moreCrew(w);
   for (let k = 0, tries = 0; k < n && tries < 60; tries++) {
     const x = Math.min(MARCH.to + 1, c.x + 12 + nextRandom(w) * 6), z = c.z + (tries % 2 ? 1 : -1) * (1 + nextRandom(w) * 7);
     if (!isOpen(x, z, 1)) continue;

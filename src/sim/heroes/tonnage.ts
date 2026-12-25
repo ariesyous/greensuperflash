@@ -1,4 +1,5 @@
 import { T } from '../../config/tuning';
+import { gravity } from '../conditions';
 import { aimAt, blast, emit, score, strike } from '../combat';
 import { Btn, type InputFrame, type Player, type World } from '../types';
 import { stunt } from '../stunts';
@@ -26,7 +27,7 @@ export function stepTonnage(w: World, p: Player, i: InputFrame, pressed: number,
     if (strike(w, p, p.x + d.x, p.y, p.z + d.z, 2.4, N.chargeDmg + lv(w, 'feather') * 10, 22, d, p.hits, 3, 'charge')) p.vy = Math.max(p.vy, 0);
     return;
   }
-  if (p.dodgeT > 0) { if (!p.flying) p.vy -= T.gravity * dt; return; }
+  if (p.dodgeT > 0) { if (!p.flying) p.vy -= gravity(w) * dt; return; }
   const load = (p.held >= 0 ? 0.82 : 1) * (1 + lv(w, 'feather') * 0.15);
   if (p.flying) {
     drive(p, i, { max: N.airMax * load, accel: N.airAccel, grip: 5, brake: 60, friction: 26 }, dt);
@@ -35,7 +36,7 @@ export function stepTonnage(w: World, p: Player, i: InputFrame, pressed: number,
     if (p.y > N.ceiling && p.vy > 0) p.vy = 0;
   } else {
     drive(p, i, { ...N, max: N.max * load }, dt);
-    p.vy -= T.gravity * dt;
+    p.vy -= gravity(w) * dt;
     if (pressed & Btn.Jump) {
       if (p.ground) { p.vy = N.jump; p.ground = false; } else p.flying = true;
       emit(w, 'jump', p.x, p.y, p.z);
@@ -66,7 +67,7 @@ function attack(w: World, p: Player) {
 
   if (p.held >= 0) {
     const vx = a.x * N.throwSpeed, vz = a.z * N.throwSpeed;
-    const vy = a.t ? Math.max(-24, Math.min(16, ((a.t.y - (p.y + 2.9)) * N.throwSpeed) / Math.max(4, a.d) + (0.5 * T.gravity * a.d) / N.throwSpeed)) : 4;
+    const vy = a.t ? Math.max(-24, Math.min(16, ((a.t.y - (p.y + 2.9)) * N.throwSpeed) / Math.max(4, a.d) + (0.5 * gravity(w) * a.d) / N.throwSpeed)) : 4;
     const o = w.props.find((q) => q.id === p.held);
     if (o) { o.state = 'flying'; o.by = p.id; o.vx = vx; o.vz = vz; o.vy = vy; o.bounce = lv(w, 'wreck') ? 5 : 0; }
     const e = w.enemies.find((q) => q.id === p.held);

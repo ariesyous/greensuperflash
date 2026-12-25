@@ -40,7 +40,7 @@ export function tidy(i: InputFrame): InputFrame {
   const l = i?.look;
   if (l && typeof l === 'object') {
     const d = Math.hypot(num(l.dx, -1, 1), num(l.dy, -1, 1), num(l.dz, -1, 1));
-    if (d > 0.5) o.look = { x: num(l.x, -500, 500), y: num(l.y, -50, 500), z: num(l.z, -500, 500), dx: num(l.dx, -1, 1) / d, dy: num(l.dy, -1, 1) / d, dz: num(l.dz, -1, 1) / d, ease: num(l.ease, 0, 0.1) };
+    if (d > 0.5) o.look = { x: num(l.x, -700, 500), y: num(l.y, -50, 500), z: num(l.z, -500, 500), dx: num(l.dx, -1, 1) / d, dy: num(l.dy, -1, 1) / d, dz: num(l.dz, -1, 1) / d, ease: num(l.ease, 0, 0.1) };
   }
   return o;
 }
@@ -50,9 +50,11 @@ export function fingerprint(w: World): number {
   let h = 7;
   const add = (v: number) => { h = (Math.imul(h, 31) + Math.round(v * 10)) | 0; };
   add(w.tick); add(w.rng % 1e6); add(w.nextId); add(w.meter); add(w.solved); add(w.grip); add(w.free.length); add(w.notices);
+  add(w.wanted.level * 10); add(w.wanted.hunter); add(w.lives); add(w.calls); add(w.offers); add(w.bout.clock); add(w.bout.round); add(w.bout.stage);
+  add(w.area === 'port' ? 0 : 1); add(w.banked); for (const g of w.guns) add(g.hp); for (const c of w.crimes) add(c.stall);
   for (const p of w.players) { add(p.x); add(p.y); add(p.z); add(p.hp); }
   for (const e of w.enemies) { add(e.id); add(e.x); add(e.z); add(e.hp); }
-  if (w.boss) { add(w.boss.x); add(w.boss.core); }
+  if (w.boss) { add(w.boss.x); add(w.boss.y); add(w.boss.core); }
   return h;
 }
 

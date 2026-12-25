@@ -1,4 +1,5 @@
 import { T } from '../../config/tuning';
+import { gravity } from '../conditions';
 import { aimAt, blast, emit, strike } from '../combat';
 import { Btn, type InputFrame, type Player, type World } from '../types';
 import { lv } from '../upgrades';
@@ -12,7 +13,7 @@ export function stepFreight(w: World, p: Player, steer: InputFrame, gun: InputFr
     p.atkT -= dt;
     p.vx = Math.sin(p.facing) * F.boost; p.vz = Math.cos(p.facing) * F.boost;
   } else drive(p, steer, p.ground ? F : { ...F, grip: 1.4, friction: 4 }, dt, 60, 14);
-  p.vy -= T.gravity * dt;
+  p.vy -= gravity(w) * dt;
   if (steerPressed & Btn.Jump && p.ground) {
     p.vy = F.jump; p.ground = false;
     emit(w, 'jump', p.x, p.y, p.z);

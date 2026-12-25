@@ -3,6 +3,7 @@ import { BANK } from '../city';
 import { dropTokens, emit } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { pick } from '../rng';
+import { moreCrew } from '../wanted';
 import type { Crime, EnemyKind, World } from '../types';
 
 const H = T.crimes.heist;
@@ -18,7 +19,7 @@ export function caseJoint(c: Crime) {
 export const rolling = (c: Crime) => c.kind === 'van' || (c.kind === 'heist' && !c.waves);
 
 export function robbers(w: World, c: Crime) {
-  const kinds: EnemyKind[] = w.solved < 2 ? ['attendant', 'booter'] : ['attendant', 'booter', 'barrier', 'repo', 'charger'], n = 3 + w.players.length + Math.min(2, Math.floor(w.solved / 3)) + (w.up.price ? T.bargain.crew : 0);
+  const kinds: EnemyKind[] = w.solved < 2 ? ['attendant', 'booter'] : ['attendant', 'booter', 'barrier', 'repo', 'charger'], n = 3 + w.players.length + Math.min(2, Math.floor(w.solved / 3)) + moreCrew(w);
   for (let k = 0; k < n; k++) spawnEnemy(w, k === 0 && w.solved >= 2 ? 'bruiser' : k < 3 ? 'attendant' : pick(w, kinds), BANK.x - 4 + (k * 8) / (n - 1), BANK.z - 2 - (k % 2) * 1.6, c.id);
   emit(w, 'alarm', BANK.x, 4, BANK.z);
 }

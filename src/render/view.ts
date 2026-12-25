@@ -6,7 +6,10 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Scene } from '@babylonjs/core/scene';
 import { T } from '../config/tuning';
 import { BANK, CRANES, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, FIXTURES, GLOVE_SPOTS, isWater, OUTPOSTS, SHOPS, TRIALS } from '../sim/city';
+import { exposed, truckAt } from '../sim/crimes/west';
 import { seat } from '../sim/crimes/wheel';
+import { GUNS, LIFTS, STANDS, TABLES, VAULT } from '../sim/mainland';
+import { runawayPieces, tableAt, timetable } from '../sim/movers';
 import { spraying } from '../sim/rigging';
 import { ramShaking } from '../sim/crimes/press';
 import { floorAt, RAMP, WALL } from '../sim/collision';
@@ -19,10 +22,13 @@ import { ChaseCam } from './camera';
 import { buildCityView, type CityView } from './city';
 import { Effects } from './effects';
 import { Geo } from './geo';
+import { warning } from '../sim/wanted';
 import { flat, HAZE, makeMaterials, type Materials, type Mood, MOODS, setMood, setResolution } from './materials';
 import { Models, type Rig } from './models';
 
 /** The lights go out: only lamps, windows and drawn light still glow. */
+/** A whole run after dark. Lighter than a blackout, so the streets stay easy to read. */
+const DUSK: Mood = { fog: [0.2, 0.19, 0.38], top: [0.07, 0.08, 0.24], tint: [0.5, 0.53, 0.88] };
 const NIGHT: Mood = { fog: [0.09, 0.09, 0.2], top: [0.03, 0.03, 0.1], tint: [0.4, 0.42, 0.7] };
 interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -70,7 +76,7 @@ export class View {
     this.altitude = new Geo(0).box(0, 0.5, 0, 0.07, 1, 0.07, 0xffffff, { ink: 0 }).build('alt', s);
     this.altitude.material = flat(s, 1, 0.9, 0.5, 0.75);
     this.halo = this.shadowSrc.clone('halo'); this.halo.isVisible = true; this.halo.material = flat(s, 0.6, 0.35, 1, 0.4);
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 14; i++) {
       const m = this.shadowSrc.clone('warn' + i); m.isVisible = true;
       m.material = flat(s, 0.95, 0.2, 0.15, i % 2 ? 0.42 : 0.4); m.setEnabled(false); this.marker.push(m);
     }
@@ -91,7 +97,7 @@ export class View {
       planes: src('d.planes', new Geo(0).box(0, 0.5, 0, 0.5, 0.5, 0.5, 0)),
     };
     this.glove = this.models.make('glove');
-    this.crowd = quality > 0 ? 22 : 11;
+    this.crowd = quality > 0 ? T.sky.folk : 11;
     const beam = new Geo(0).box(0, 0, 0.5, 1, 1, 1, 0xffffff, { ink: 0 }).build('ray', s), outer = flat(s, 0.56, 0.32, 1, 0.55), core = flat(s, 0.95, 0.88, 1, 0.95);
     beam.setEnabled(false);
     for (let k = 0; k < 18; k++) { const m = beam.clone('ray' + k); m.material = k % 2 ? core : outer; m.alphaIndex = k % 2 ? 60 : 59; m.setEnabled(false); this.rays.push(m); }
@@ -123,13 +129,15 @@ export class View {
   }
   kick(n: number) { this.cam.kick(n); }
 
+  /** A new run starts in its own light, without fading over from the last one. */
+  private fresh = true;
   reset() {
     for (const a of this.actors.values()) { a.rig.dispose(); a.shadow.dispose(); }
     this.actors.clear();
     for (const b of this.builds.values()) b.dispose();
     this.builds.clear();
     this.boss?.dispose(); this.boss = null; this.bossFor = 0;
-    this.mood = structuredClone(MOODS[0]); this.bends = []; this.slide.clear(); for (const m of this.scars) m.setEnabled(false);
+    this.fresh = true; this.bends = []; this.slide.clear(); for (const m of this.scars) m.setEnabled(false);
   }
 
   /** Something was moved by a correction. Draw it where it was, and let it drift to where it is. */
@@ -154,7 +162,7 @@ export class View {
       case 'boost': f.burst('dust', e.x, e.y, e.z, 12, 10, 0.5, 4); this.kick(0.3); break;
       case 'jump': f.burst('dust', e.x, e.y + 0.2, e.z, 5, 5, 0.24, 6, 0.4); break;
       case 'shock': if (e.n > 7 && e.y < 1) this.scorch(e.x, e.z, e.n * 0.35); f.ring(e.x, e.y, e.z, e.n, [1, 0.92, 0.7], 0.45); f.burst('dust', e.x, e.y + 0.3, e.z, 20, 5 + e.n * 1.6, 0.5, 14); this.kick(0.3 + e.n * 0.04); break;
-      case 'stomp': f.burst('grit', e.x, 0.4, e.z, 26, 20, 0.6); this.kick(0.8); break;
+      case 'stomp': f.burst('grit', e.x, e.y + 0.1, e.z, 26, 20, 0.6); this.kick(0.8); break;
       case 'crash': f.burst('grit', e.x, e.y, e.z, 12 + e.n * 12, 13, 0.45); f.burst('spark', e.x, e.y, e.z, 6 + e.n * 8, 12, 0.35); this.kick(0.3 + e.n * 0.25); break;
       case 'build': f.burst('violet', e.x, e.y, e.z, 12, 9, 0.24, 8); break;
       case 'fizzle': f.burst('violet', e.x, e.y, e.z, 10, 6, 0.28, 10); break;
@@ -164,7 +172,7 @@ export class View {
       case 'swap': f.burst(e.s === 'tonnage' ? 'coin' : 'teal', e.x, e.y, e.z, 14, 8, 0.28, 8); f.ring(e.x, e.y - 1, e.z, 3, [1, 1, 0.9], 0.3); break;
       case 'merge': f.burst('teal', e.x, e.y, e.z, 26, 17, 0.4); f.burst('coin', e.x, e.y, e.z, 26, 17, 0.4); f.ring(e.x, 0, e.z, 11, [1, 0.8, 0.3], 0.7); this.kick(0.9); break;
       case 'unmerge': f.burst('dust', e.x, e.y, e.z, 22, 9, 0.5, 6); break;
-      case 'coin': f.burst('coin', e.x, e.y, e.z, 12, 10, 0.34); f.ring(e.x, 0, e.z, T.boss.coinR, [1, 0.8, 0.3], 0.3); break;
+      case 'coin': f.burst('coin', e.x, e.y, e.z, 12, 10, 0.34); f.ring(e.x, Math.max(0, e.y - 0.5), e.z, T.boss.coinR, [1, 0.8, 0.3], 0.3); break;
       case 'bossBreak': f.burst('coin', e.x, e.y, e.z, 60, 22, 0.42, 26, 1.3); this.kick(1); break;
       case 'bossDead': f.burst('coin', e.x, e.y, e.z, 80, 26, 0.5, 22, 1.8); f.burst('spark', e.x, e.y, e.z, 60, 22, 0.6, 20, 1.4); f.ring(e.x, 0, e.z, 24, [1, 0.85, 0.4], 1.1); this.kick(1.1); break;
       case 'crimeWon': f.burst('coin', e.x, e.y, e.z, 30, 15, 0.36, 20, 1.2); break;
@@ -188,14 +196,25 @@ export class View {
       case 'surge': f.ring(e.x, 0.2, e.z, 12, [0.9, 0.35, 0.5], 0.7); this.kick(0.3); break;
       case 'boom': if (e.y < 3) this.scorch(e.x, e.z, e.n * 0.6); f.burst('spark', e.x, e.y, e.z, 34, 20, 0.6); f.burst('grit', e.x, e.y, e.z, 26, 15, 0.7, 10, 1); f.ring(e.x, Math.max(0, e.y - 1), e.z, e.n * 1.3, [1, 0.6, 0.25], 0.5); this.kick(0.7); break;
       case 'bail': f.burst('dust', e.x, 1, e.z, 8, 7, 0.3, 8); break;
-      case 'rival': case 'surprise': this.kick(0.4); break;
+      case 'squad': for (let n = 0; n < 4; n++) f.burst('dust', e.x + n * 2 - 3, 0.4, e.z, 7, 9, 0.6, 3); this.kick(0.35); break;
+      case 'collector': f.burst('spark', e.x, e.y, e.z, 24, 14, 0.4, 4, 0.8); this.kick(0.25); break;
+      case 'star': f.ring(e.x, e.y - 1.8, e.z, 5 + e.n, [1, 0.35, 0.3], 0.5); break;
+      case 'hunterDown': f.burst('coin', e.x, e.y, e.z, 60, 19, 0.4, 14, 1.3); f.ring(e.x, 0, e.z, 13, [1, 0.8, 0.3], 0.8); this.kick(0.8); break;
+      case 'hunter': case 'rival': case 'surprise': this.kick(0.4); break;
       case 'rivalFled': f.burst('grit', e.x, e.y, e.z, 40, 12, 0.7, 2, 1.1); break;
       case 'rivalDown': case 'fused': f.burst('violet', e.x, e.y, e.z, 50, 18, 0.4, 8, 1.3); f.burst('coin', e.x, e.y, e.z, 40, 16, 0.36, 12, 1.2); f.ring(e.x, 0, e.z, 12, [0.8, 0.6, 1], 0.8); this.kick(0.5); break;
       case 'resist': f.burst('grit', e.x, e.y, e.z, 7, 8, 0.24); break;
       case 'bag': case 'carry': f.burst('coin', e.x, e.y, e.z, 24, 13, 0.32, 16, 1); break;
       case 'cargo': this.scorch(e.x, e.z, e.y < 1 ? 2.4 : 0); f.burst('grit', e.x, e.y, e.z, 34, 16, 0.6, 14, 1); f.burst('spark', e.x, e.y, e.z, 20, 15, 0.4); f.ring(e.x, Math.max(0, e.y - 0.5), e.z, e.n * 1.2, [1, 0.8, 0.5], 0.45); if (Math.hypot(e.x - this.cam.x, e.z - this.cam.z) < 60) this.kick(0.7); break;
       case 'engine': f.burst('spark', e.x, e.y, e.z, 40, 19, 0.5); f.burst('grit', e.x, e.y, e.z, 26, 13, 0.7, 6, 1); f.ring(e.x, e.y - 1, e.z, 7, [1, 0.6, 0.25], 0.5); this.kick(0.6); break;
-      case 'whirl': f.ring(e.x, 0, e.z, 4.6, [1, 0.8, 0.4], 0.35); f.burst('coin', e.x, e.y, e.z, 12, 11, 0.26, 10); f.burst('dust', e.x, 0.3, e.z, 10, 9, 0.4, 3); break;
+      case 'whirl': f.ring(e.x, Math.max(0, e.y - 0.5), e.z, 4.6, [1, 0.8, 0.4], 0.35); f.burst('coin', e.x, e.y, e.z, 12, 11, 0.26, 10); f.burst('dust', e.x, 0.3, e.z, 10, 9, 0.4, 3); break;
+      case 'cross': f.burst('coin', e.x, e.y, e.z, 50, 18, 0.4, 14, 1.3); f.ring(e.x, 0, e.z, 14, [1, 0.85, 0.4], 0.9); break;
+      case 'leap': f.burst('spark', e.x, e.y, e.z, 40, 20, 0.5, 4, 1); f.burst('dust', e.x, e.y - 3, e.z, 30, 15, 0.8, 2, 1.2); f.burst('coin', e.x, e.y, e.z, 50, 19, 0.4, 20, 1.3); f.ring(e.x, e.y - 4, e.z, 13, [1, 0.6, 0.3], 0.6); this.kick(0.9); break;
+      case 'tired': f.burst('coin', e.x, e.y, e.z, 26, 12, 0.34, 14, 1); break;
+      case 'gun': f.burst('spark', e.x, e.y, e.z, 12, 12, 0.4); break;
+      case 'turned': f.burst('spark', e.x, e.y, e.z, 40, 18, 0.5); f.burst('teal', e.x, e.y, e.z, 26, 14, 0.34); this.kick(0.5); break;
+      case 'toppled': case 'uncouple': f.burst('grit', e.x, e.y, e.z, 34, 15, 0.6, 12, 1); f.burst('spark', e.x, e.y, e.z, 26, 16, 0.4); this.kick(0.6); break;
+      case 'disarm': f.burst('hot', e.x, e.y, e.z, 24, 14, 0.36); f.burst('grit', e.x, e.y, e.z, 16, 11, 0.4); this.kick(0.35); break;
       case 'soak': f.burst('water', e.x, e.y, e.z, 20, 9, 0.35, 12); break;
       case 'motor': f.burst('spark', e.x, e.y, e.z, 40, 18, 0.5); f.burst('grit', e.x, e.y, e.z, 22, 12, 0.6, 6, 1); f.ring(e.x, 0, e.z, 6, [1, 0.6, 0.25], 0.5); this.kick(0.5); break;
       case 'breach': f.burst('grit', e.x, e.y, e.z, 34, 16, 0.5, 12, 1); f.burst('spark', e.x, e.y, e.z, 18, 14, 0.35); f.ring(e.x, 0, e.z, 6, [1, 0.85, 0.5], 0.4); this.kick(0.5); break;
@@ -213,8 +232,8 @@ export class View {
   render(w: World, k: number, dt: number, title: boolean) {
     this.frame++; this.time += dt;
     this.mats.water.setFloat('time', this.time); this.mats.draft.setFloat('time', this.time); this.mats.hot.setFloat('time', this.time * 2); this.mats.sky.setFloat('time', this.time);
-    const dark = w.dark > 0 && !title, now = dark ? NIGHT : MOODS[w.boss ? 2 : Math.min(2, w.act)], ease = 1 - Math.exp(-dt * (dark ? 5 : this.lit > 0 ? 2.5 : 0.35));
-    this.lit = dark ? 3 : this.lit - dt;
+    const dark = w.dark > 0 && !title, now = dark ? NIGHT : w.sky === 'night' ? DUSK : MOODS[w.boss ? 2 : Math.min(2, w.act)], ease = this.fresh ? 1 : 1 - Math.exp(-dt * (dark ? 5 : this.lit > 0 ? 2.5 : 0.35));
+    this.fresh = false; this.lit = dark ? 3 : this.lit - dt;
     for (const key of ['fog', 'top', 'tint'] as const) this.mood[key] = this.mood[key].map((v, i) => lerp(v, now[key][i], ease));
     setMood(this.mood);
     const spun = w.crimes.find((c) => c.kind === 'wheel' && c.after < 3);
@@ -339,7 +358,7 @@ export class View {
     const a = this.actor(e.id, e.kind === 'lieutenant' ? 'lt' + e.variant : e.team ? (e.kind === 'bruiser' ? 'towBig' : 'tow') : e.bag ? 'thief' : e.kind, e.kind === 'lieutenant' ? 1.6 : e.kind === 'bruiser' ? 1.1 : 0.7), { root, body, parts: q } = a.rig;
     const o = this.slide.get(e.id) ?? NONE, x = lerp(e.px, e.x, k) + o.x, y = lerp(e.py, e.y, k) + o.y, z = lerp(e.pz, e.z, k) + o.z, v = Math.hypot(e.vx, e.vz);
     root.position.set(x, y, z); root.rotation.y = e.facing;
-    const tall = e.kind === 'lieutenant' ? 5 : e.kind === 'bruiser' ? 3.9 : e.kind === 'drone' ? 1.7 : e.kind === 'charger' ? 3.5 : e.kind === 'coner' ? 3.4 : e.kind === 'repo' ? 3.1 : 2.8, up = e.state !== 'down' && e.state !== 'held';
+    const tall = e.kind === 'lieutenant' ? 5 : e.kind === 'bruiser' ? 3.9 : e.kind === 'drone' ? 1.7 : e.kind === 'charger' ? 3.5 : e.kind === 'coner' ? 3.4 : e.kind === 'repo' || e.kind === 'collector' ? 3.1 : 2.8, up = e.state !== 'down' && e.state !== 'held';
     if (up && e.state === 'windup') { const m = this.actor(e.id + 0.5, 'bang', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.cam.yaw; m.scaling.setAll(1 + Math.sin(this.time * 25) * 0.15); }
     else if (up && (e.elite || e.bag)) { const m = this.actor(e.id + 0.5, 'star', 0.01).rig.root; m.position.set(x, y + tall, z); m.rotation.y = this.time * 3; }
     if (up && e.ward) { const m = this.actor(e.id + 0.25, 'ward', 0.01).rig.root; m.position.set(x, y + 0.1, z); m.rotation.y = this.time * 2; }
@@ -352,6 +371,10 @@ export class View {
     if (e.kind === 'barrier' && e.state !== 'stun') q.armL.rotation.x = -0.15;
     if (e.state === 'charge') { body.rotation.x = 0.7; q.armL.rotation.x = q.armR.rotation.x = 0.9; if (Math.random() < dt * 30) this.fx.puff('dust', x, y + 0.2, z, 0.4); }
     if (e.kind === 'drone' && e.state !== 'down') { for (const n of ['armL', 'armR', 'legL', 'legR']) q[n].rotation.set(0, this.time * 30, 0); body.rotation.x = Math.min(0.4, v * 0.04); }
+    if (e.kind === 'collector' && up && e.state !== 'stun') { // legs trail behind, and the jets never stop
+      q.legL.rotation.x = 0.35 + Math.sin(a.phase) * 0.1; q.legR.rotation.x = 0.6 - Math.sin(a.phase) * 0.1; if (e.state !== 'charge') body.rotation.x = Math.min(0.6, v * 0.03);
+      if (Math.random() < dt * 45) this.fx.puff(Math.random() < 0.5 ? 'spark' : 'dust', x - Math.sin(e.facing) * 0.6, y + 0.4, z - Math.cos(e.facing) * 0.6, 0.34, -3);
+    }
     if (e.state === 'windup' && e.kind !== 'drone') { const c = Math.min(1, e.t / 0.4); q.armR.rotation.x = -2.6 * c; if (e.kind === 'lieutenant') q.armL.rotation.x = -2.6 * c; body.rotation.x = -0.18 * c; body.rotation.y = 0.4 * c; }
     if (e.state === 'recover' && e.t < 0.25) { q.armR.rotation.x = -0.6; body.rotation.x = 0.3; }
     if (e.state === 'stun') { body.rotation.x = -0.3; q.armL.rotation.z = -0.9; q.armR.rotation.z = 0.9; q.head.rotation.z = Math.sin(this.time * 14) * 0.25; } else q.head.rotation.z = 0;
@@ -399,6 +422,7 @@ export class View {
     this.docks(w, dt);
     this.foundry(w, dt);
     this.fair(w, dt);
+    this.over(w, k, dt);
     for (const c of w.crimes) {
       if (c.kind === 'ship') this.ship(w, c, k, dt);
       if (c.kind === 'chase') this.burglar(w, c, k, dt);
@@ -480,6 +504,43 @@ export class View {
     }
   }
 
+  /** Everything that moves on the mainland: lorries, trains, turntables, launch pads, guns and what its jobs are about. */
+  private over(w: World, k: number, dt: number) {
+    if (this.cam.x > -190 && w.area === 'port') return; // too far off to see
+    const now = w.time - (1 - k) * T.dt;
+    const run = w.crimes.find((q) => q.kind === 'runaway' && q.after <= 0);
+    const list = timetable(now).concat(run ? runawayPieces(run).map((m) => ({ ...m, x: m.x - m.v * (1 - k) * T.dt })) : []);
+    for (const m of list) {
+      const loose = m.id >= 900, r = this.place(-4000 - m.id, m.kind === 'truck' ? 'lorry' : m.kind === 'engine' ? (loose ? 'engineHot' : 'engine') : 'wagon' + (m.id % 3), m.x, m.y, m.z, m.v > 0 ? Math.PI / 2 : -Math.PI / 2, 2.4);
+      if (!r) continue;
+      if (m.kind === 'engine' && Math.random() < dt * (loose ? 40 : 14)) this.fx.puff(loose && Math.random() < 0.4 ? 'spark' : 'dust', m.x + Math.sign(m.v) * 3, m.top + 1.2, m.z, 0.6, 6);
+      if (loose && Math.random() < dt * 20) this.fx.puff('spark', m.x + Math.random() * 8 - 4, 0.3, m.z + (Math.random() < 0.5 ? -1.4 : 1.4), 0.3, 5);
+    }
+    TABLES.forEach((t, i) => this.place(-4900 - i, 'turntable', t.x, 0, t.z, tableAt(now, i).a, 0.01));
+    LIFTS.forEach((l, i) => { const r = this.place(-4910 - i, 'lift', l.x, l.y, l.z, l.a, 0.01); if (r) r.parts.head.position.y = 0.55 + ((this.time * 1.6 + i * 0.3) % 1) * 0.9; });
+    w.guns.forEach((g, i) => {
+      const at = GUNS[i], ours = g.hp <= 0, r = this.place(-4930 - i, ours ? 'gunOurs' : 'gun', at.x, at.y, at.z, 0, 1.4); if (!r) return;
+      const p = nearestHero(w, at), tx = g.aim >= 0 ? g.x : ours ? at.x + Math.sin(this.time * 0.6 + i) : p.x, tz = g.aim >= 0 ? g.z : ours ? at.z + Math.cos(this.time * 0.6 + i) : p.z;
+      r.parts.head.rotation.y = Math.atan2(tx - at.x, tz - at.z); r.parts.head.position.z = g.aim > T.gun.warn - 0.15 ? -0.3 * Math.cos(r.parts.head.rotation.y) : 0;
+      if (g.aim >= 0 && g.aim < 0.4) this.fx.streak(ours ? 'teal' : 'hot', g.x, g.y + g.aim * 60, g.z, 0, 0.6, 0.5);
+      if (ours && Math.random() < dt * 4) this.fx.puff('teal', at.x, at.y + 2.6, at.z, 0.3, 4);
+    });
+    const robbed = w.crimes.find((c) => c.kind === 'breakin' && c.spots[3].done);
+    this.place(-4950, robbed ? 'vaultOff' : 'vault', VAULT.x, 2.1, VAULT.z - 0.5, Math.PI, 0.01);
+    for (const c of w.crimes) {
+      const id = (i: number) => c.id + 0.01 * (i + 1), wob = c.hurt > 0 ? Math.sin(this.time * 70) * 0.08 : 0;
+      if (c.kind === 'convoy') c.spots.forEach((s, i) => {
+        if (s.done || c.state === 'lost') { if (s.done && c.after < 6) { this.place(id(i), 'convoyOff', s.x, 0, s.z, i * 1.3, 2); if (Math.random() < dt * 8) this.fx.puff(Math.random() < 0.6 ? 'grit' : 'spark', s.x, 2, s.z, 0.6, 5); } return; }
+        const back = c.speed * (1 - k) * T.dt, a = truckAt(c, i).a, x = s.x - Math.sin(a) * back, z = s.z - Math.cos(a) * back, r = this.place(id(i), 'tollTruck', x + wob, Math.abs(Math.sin(this.time * 18 + i)) * 0.05 * Math.min(1, c.speed / 5), z, a, 2.2);
+        if (r && c.speed > 3 && Math.random() < dt * 18) this.fx.puff('dust', x - Math.sin(a) * 3.4, 0.3, z - Math.cos(a) * 3.4, 0.5, 2);
+        if (Math.random() < dt * 4) this.fx.burst('coin', x, 3.4, z, 1, 6, 0.22);
+        if ((s.hp ?? 0) < T.crimes.convoy.hp * 0.5 && Math.random() < dt * 14) this.fx.puff('grit', x, 2.6, z, 0.5, 5);
+      });
+      if (c.kind === 'runaway' && c.after <= 0) for (const i of exposed(c)) { const s = c.spots[i], r = this.place(id(i), 'coupling', s.x - c.speed * (1 - k) * T.dt, s.y, s.z + wob, Math.PI / 2, 0.01); r?.root.scaling.setAll(1 + Math.sin(this.time * 9) * 0.12); if (Math.random() < dt * 20) this.fx.puff('spark', s.x, s.y + 0.6, s.z, 0.34, 6); }
+      if (c.kind === 'breakin') c.spots.slice(0, 3).forEach((s, i) => { const r = this.place(id(i), s.done ? 'alarmOff' : 'alarm', s.x, s.y, s.z, 0, 0.7); if (r && !s.done) { r.parts.head.rotation.y = this.time * 7; if (Math.random() < dt * 6) this.fx.puff('hot', s.x, s.y + 2.9, s.z, 0.3, 4); } });
+    }
+  }
+
   private ship(w: World, c: World['crimes'][number], k: number, dt: number) {
     const z = lerp(c.pz, c.z, k), sunk = c.state === 'won' ? Math.max(0, c.after - 3) : 0, r = this.place(c.id, 'ship', c.x, -sunk * 1.6 + Math.sin(this.time * 1.1) * 0.04, z, Math.PI, 0.01);
     if (!r) return;
@@ -547,11 +608,12 @@ export class View {
   private drawBoss(w: World, k: number, dt: number) {
     const b = w.boss;
     let n = 0;
-    this.fx.wave(b?.x ?? 0, b?.z ?? 0, b ? b.ring : -1);
+    this.fx.wave(b?.x ?? 0, b?.y ?? 0, b?.z ?? 0, b ? b.ring : -1);
     if (!b) { this.boss?.dispose(); this.boss = null; }
     else {
-      if (!this.boss || this.bossFor !== b.id) { this.boss?.dispose(); this.boss = this.models.make(b.kind === 'toll' ? 'boss' : 'impounder'); this.bossFor = b.id; }
+      if (!this.boss || this.bossFor !== b.id) { this.boss?.dispose(); this.boss = this.models.make(b.kind === 'toll' ? 'boss' : b.kind === 'chief' ? 'chief' : 'impounder'); this.bossFor = b.id; }
       if (b.kind === 'impound') n = this.crusher(w, k, dt);
+      else if (b.kind === 'chief') n = this.tycoon(w, k, dt);
       else {
       const { root, body, parts: q } = this.boss, x = lerp(b.px, b.x, k), z = lerp(b.pz, b.z, k), t = this.time;
       const drop = b.state === 'intro' ? Math.max(0, 1.1 - b.t) * 45 : 0;
@@ -586,6 +648,7 @@ export class View {
       }
       }
     }
+    for (const g of w.guns) if (g.aim >= 0 && g.hp > 0 && n < this.marker.length) { const m = this.marker[n++], r = T.gun.r * (1 - 0.25 * Math.max(0, g.aim / T.gun.warn)); m.setEnabled(true); m.position.set(g.x, g.y + 0.13, g.z); m.scaling.set(r, 1, r); }
     for (; n < this.marker.length; n++) this.marker[n].setEnabled(false);
   }
 
@@ -619,6 +682,31 @@ export class View {
     }
     for (const c of b.coins) { warn(c.x, c.z, T.impounder.spitR * (c.t < 0.5 ? 1 : 0.8)); if (c.t < 0.5 && Math.random() < dt * 60) this.fx.streak('grit', c.x, c.t * 34, c.z, 0, 1.6, 1.4); }
     if (b.ring >= 0) for (let i = 0; i < 3; i++) { const o = Math.random() * 6.28; this.fx.puff('grit', x + Math.sin(o) * b.ring, 0.3, z + Math.cos(o) * b.ring, 0.5, 5); }
+    return n;
+  }
+
+  /** The Chief Collector: walks, jets from floor to floor, and stops to count. Returns how many ground warnings it used. */
+  private tycoon(w: World, k: number, dt: number): number {
+    const b = w.boss!, { root, body, parts: q } = this.boss!, H = T.chief, x = lerp(b.px, b.x, k), z = lerp(b.pz, b.z, k), t = this.time, y = lerp(b.py, b.y, k) + (b.state === 'intro' ? Math.max(0, 1.1 - b.t) * 45 : 0), ease = Math.min(1, dt * 12);
+    let n = 0;
+    const warn = (mx: number, my: number, mz: number, r: number) => { if (n < this.marker.length) { const m = this.marker[n++]; m.setEnabled(true); m.position.set(mx, my + 0.13, mz); m.scaling.set(r, 1, r); } };
+    this.bossSquash = lerp(this.bossSquash, b.hurt > 0 ? 0.05 : 0, Math.min(1, dt * 18));
+    root.position.set(x + (b.state === 'rushWarn' ? Math.sin(t * 45) * 0.1 : 0), y, z); root.rotation.y = b.angle; root.scaling.set(1 + this.bossSquash, 1 - this.bossSquash, 1 + this.bossSquash);
+    const walk = b.state === 'walk', up = b.state === 'leap' || b.state === 'rush', rest = b.state === 'down', s = walk ? Math.sin(t * 7) * 0.45 : 0;
+    const pose = { lean: b.state === 'dead' ? -1.45 : up ? 0.75 : rest ? 0.4 : b.state === 'rushWarn' ? -0.25 : 0, l: -s, r: s };
+    if (b.state === 'coins') pose.l = pose.r = -2.7 + Math.sin(t * 16) * 0.3;
+    if (b.state === 'stompWarn') pose.l = pose.r = -2.9; if (up) pose.l = pose.r = 0.8; if (rest) { pose.l = -1.2 + Math.sin(t * 15) * 0.2; pose.r = -1.2 - Math.sin(t * 15) * 0.2; }
+    body.rotation.x = lerp(body.rotation.x, pose.lean, ease); body.position.y = lerp(body.position.y, rest ? -0.8 : b.state === 'stompWarn' ? 1.6 : b.state === 'dead' ? 0.8 : 0, ease);
+    q.armL.rotation.x = lerp(q.armL.rotation.x, pose.l, ease); q.armR.rotation.x = lerp(q.armR.rotation.x, pose.r, ease); q.armL.rotation.z = -0.15; q.armR.rotation.z = 0.15;
+    q.legL.rotation.x = up ? 0.4 : rest ? -0.8 : s; q.legR.rotation.x = up ? 0.6 : rest ? -0.8 : -s; q.head.rotation.x = rest ? 0.35 : 0;
+    if (up) for (let i = 0; i < 2; i++) if (Math.random() < dt * 60) this.fx.puff(i ? 'dust' : 'spark', x - Math.sin(b.angle) * 1.6 + Math.random() - 0.5, y + 1.6, z - Math.cos(b.angle) * 1.6 + Math.random() - 0.5, 0.7, -4);
+    if (rest) { if (Math.random() < dt * 22) this.fx.puff('coin', x + Math.random() * 3 - 1.5, y + 3 + Math.random() * 3, z + Math.random() * 3 - 1.5, 0.3, 4); if (Math.floor(t * 4) % 2) warn(x, y, z, 3.4); }
+    if (b.state === 'dead' && b.t < 3 && Math.random() < dt * 18) this.fx.burst('coin', x + Math.random() * 6 - 3, y + 1 + Math.random() * 4, z + Math.random() * 6 - 3, 8, 12, 0.4);
+    if (b.state === 'rushWarn') for (let i = 0; i < 6; i++) warn(b.x + b.dx * i * 3.4, y, b.z + b.dz * i * 3.4, 2.7);
+    if (b.state === 'stompWarn') warn(x, y, z, 3 + b.t * 3);
+    if (b.state === 'leap' && b.rise < STANDS.length) warn(STANDS[b.rise].x, STANDS[b.rise].y, STANDS[b.rise].z, 5);
+    for (const c of b.coins) { warn(c.x, c.y ?? 0, c.z, H.coinR * (c.t < 0.5 ? 1 : 0.8)); if (c.t < 0.45 && Math.random() < dt * 60) this.fx.streak('coin', c.x, (c.y ?? 0) + c.t * 40, c.z, 0, 0.5, 0.5); }
+    if (b.ring >= 0) for (let i = 0; i < 3; i++) { const o = Math.random() * 6.28; this.fx.puff('grit', x + Math.sin(o) * b.ring, y + 0.3, z + Math.cos(o) * b.ring, 0.5, 5); }
     return n;
   }
 
@@ -692,7 +780,8 @@ export class View {
   /** Where each winch is pointing, the ropes just fired, and live traffic cones. */
   private hazards(w: World, dt: number) {
     let a = 0, b = 5;
-    for (const e of w.enemies) if (e.kind === 'repo' && e.state === 'windup' && a < 5) { const far = Math.min(26, T.enemies.repo.range + 4), y = e.y + 1.4, sure = e.t > 0.6; this.ray(this.wires[a++], e.x, y, e.z, e.x + e.dx * far, y + e.dy * far, e.z + e.dz * far, sure ? 0.2 : 0.07); }
+    for (const e of w.enemies) if (e.kind === 'collector' && e.state === 'windup' && a < 5) { const far = T.collector.dive * T.collector.time, sure = e.t > T.collector.lock * warning(w); this.ray(this.wires[a++], e.x, e.y + 1, e.z, e.x + e.dx * far, e.y + 1 + e.dy * far, e.z + e.dz * far, sure ? 0.24 : 0.07); }
+    for (const e of w.enemies) if (e.kind === 'repo' && e.state === 'windup' && a < 5) { const far = Math.min(26, T.enemies.repo.range + 4), y = e.y + 1.4, sure = e.t > 0.6 * warning(w); this.ray(this.wires[a++], e.x, y, e.z, e.x + e.dx * far, y + e.dy * far, e.z + e.dz * far, sure ? 0.2 : 0.07); }
     for (const s of this.snaps) if ((s.t -= dt) > 0 && b < 8) this.ray(this.wires[b++], s.x, s.y, s.z, s.tx, s.ty, s.tz, 0.09);
     this.snaps = this.snaps.filter((s) => s.t > 0);
     for (let i = 0; i < 8; i++) if (i < 5 ? i >= a : i >= b) this.wires[i].setEnabled(false);

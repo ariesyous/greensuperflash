@@ -83,9 +83,9 @@ export class Effects {
     s.mesh.position.set(x, y + 0.15, z);
   }
   /** The boss's stomp wave, held at an exact radius so it can be jumped. */
-  wave(x: number, z: number, r: number) {
+  wave(x: number, y: number, z: number, r: number) {
     this.front.setEnabled(r > 0);
-    if (r > 0) { this.front.position.set(x, 0.2, z); this.front.scaling.set(r + 1, 1, r + 1); }
+    if (r > 0) { this.front.position.set(x, y + 0.2, z); this.front.scaling.set(r + 1, 1, r + 1); }
   }
   update(dt: number, eye: { x: number; y: number; z: number }) {
     for (const k in this.pools) this.pools[k as Tint].update(dt, eye);

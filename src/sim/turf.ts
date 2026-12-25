@@ -1,19 +1,21 @@
 import { T } from '../config/tuning';
-import { type District, DISTRICT_NAMES, districtAt, FIXTURES, OUTPOSTS } from './city';
+import { areaOf } from './area';
+import { districtAt, FIXTURES, OUTPOSTS } from './city';
 import { emit } from './combat';
 import { tighten } from './grip';
 import type { Crime, World } from './types';
 
 const U = T.turf;
 
-export const DISTRICTS = Object.keys(DISTRICT_NAMES) as District[];
+/** The districts on this side of the bridge. */
+export const districtsOf = (w: World) => areaOf(w).districts;
 export const isFree = (w: World, x: number, z: number) => w.free.includes(districtAt(x, z));
 
 /** A finished job throws the Levy out of the district it began in. Freeing the whole city pays once per run. */
 export function liberate(w: World, c: Crime) {
   if (w.free.includes(c.home)) return;
   w.free.push(c.home);
-  const all = w.free.length === DISTRICTS.length && !w.swept;
+  const all = w.free.length === districtsOf(w).length && !w.swept;
   if (all) { w.swept = true; w.picks++; w.meter = 100; }
   emit(w, 'freed', c.x, 3, c.z, all ? 1 : 0, c.home);
 }

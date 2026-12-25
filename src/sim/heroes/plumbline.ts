@@ -1,4 +1,5 @@
 import { T } from '../../config/tuning';
+import { gravity } from '../conditions';
 import { floorAt, raycast } from '../collision';
 import { aimAt, blast, emit, strike, targets, type Target } from '../combat';
 import { smashAlong } from '../grip';
@@ -56,7 +57,7 @@ export function stepPlumbline(w: World, p: Player, i: InputFrame, pressed: numbe
       const want = i.buttons & Btn.Jump ? P.rise : i.buttons & Btn.Down ? -P.sink : 0;
       p.vy += Math.max(-80 * dt, Math.min(80 * dt, want - p.vy));
       if (p.y > P.ceiling && p.vy > 0) p.vy = 0;
-    } else p.vy -= T.gravity * dt;
+    } else p.vy -= gravity(w) * dt;
   }
   if (lv(w, 'plan') && w.comboT > 0 && !w.builds.some((b) => b.kind === 'compass' && b.by === p.id)) place(w, p, 'compass', p.x, p.z, p.facing);
 

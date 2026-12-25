@@ -3,6 +3,7 @@ import { WHEEL } from '../city';
 import { emit, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { pick } from '../rng';
+import { moreCrew } from '../wanted';
 import type { Crime, EnemyKind, World } from '../types';
 
 const W = T.crimes.wheel;
@@ -22,7 +23,7 @@ export function jam(c: Crime, tough: number) {
 }
 
 export function minders(w: World, c: Crime) {
-  const kinds: EnemyKind[] = w.solved < 2 ? ['attendant'] : ['attendant', 'attendant', 'booter', 'barrier'], n = 2 + w.players.length + Math.min(2, Math.floor(w.solved / 3)) + (w.up.price ? T.bargain.crew : 0);
+  const kinds: EnemyKind[] = w.solved < 2 ? ['attendant'] : ['attendant', 'attendant', 'booter', 'barrier'], n = 2 + w.players.length + Math.min(2, Math.floor(w.solved / 3)) + moreCrew(w);
   for (let k = 0; k < n; k++) spawnEnemy(w, k === 0 && w.solved >= 4 ? 'bruiser' : pick(w, kinds), WHEEL.x - 12 + (k * 10) / (n - 1), WHEEL.z + (k % 2 ? 3 : -3), c.id);
 }
 

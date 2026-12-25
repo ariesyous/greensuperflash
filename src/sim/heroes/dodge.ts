@@ -2,14 +2,15 @@ import { T } from '../../config/tuning';
 import { blast, emit } from '../combat';
 import type { InputFrame, Player, World } from '../types';
 import { lv } from '../upgrades';
+import { warning } from '../wanted';
 
 /** Was something about to hit this hero? Dodging at the last moment slows the world down. */
 function closeCall(w: World, p: Player): boolean {
   for (const e of w.enemies) {
     const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
-    if (Math.abs(p.y - e.y) > 4) continue;
+    if (Math.abs(p.y - e.y) > (e.kind === 'collector' ? 9 : 4)) continue;
     if (e.state === 'charge' && d < 8 && dx * e.dx + dz * e.dz > 0) return true;
-    if (e.state === 'windup' && d < T.enemies[e.kind].range + 1.6 && e.t > 0.14 && e.kind !== 'booter' && e.kind !== 'drone' && (e.kind !== 'repo' || e.t > 0.6)) return true;
+    if (e.state === 'windup' && d < T.enemies[e.kind].range + 1.6 && e.t > 0.14 && e.kind !== 'booter' && e.kind !== 'drone' && (e.kind !== 'repo' || e.t > 0.6 * warning(w)) && (e.kind !== 'collector' || e.t > T.collector.lock * warning(w))) return true;
   }
   for (const s of w.shots) if (s.kind === 'clamp' && Math.hypot(p.x - s.x, p.z - s.z) < 7 && (p.x - s.x) * s.vx + (p.z - s.z) * s.vz > 0) return true;
   if (w.mines.some((m) => m.fuse >= 0 && Math.hypot(p.x - m.x, p.z - m.z) < T.mine.r + 0.5)) return true;

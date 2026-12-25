@@ -3,6 +3,7 @@ import { isOpen } from './city';
 import { dropTokens, emit } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom } from './rng';
+import { rule } from './surcharge';
 import { anyHero, nearestHero } from './who';
 import type { Tag, World } from './types';
 
@@ -24,11 +25,12 @@ export const favourite = (w: World): Tag => STUDY.reduce((a, b) => ((w.used[b] ?
 export function arrive(w: World) {
   const p = anyHero(w), r = w.rival;
   let x = p.x, z = p.z;
-  for (let n = 0; n < 60; n++) { const a = nextRandom(w) * 6.28; x = p.x + Math.sin(a) * 13; z = p.z + Math.cos(a) * 13; if (isOpen(x, z, 1.6)) break; }
+  // Close by if there is room. With a hero out at sea, on the nearest bit of shore.
+  for (let n = 0; n < 90; n++) { const a = nextRandom(w) * 6.28, r = 13 + Math.max(0, n - 40) * 1.5; x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; if (isOpen(x, z, 1.6)) break; }
   if (!isOpen(x, z, 1.6)) return;
   r.seen++; r.guard = favourite(w); r.t = 0;
   const e = spawnEnemy(w, 'lieutenant', x, z, -70, 14);
-  e.variant = 2; e.mad = true; e.hp = e.max = R.hp * (1 + (r.seen - 1) * 0.3) * (1 + w.heat * T.surcharge.hp);
+  e.variant = 2; e.mad = true; e.hp = e.max = R.hp * (1 + (r.seen - 1) * 0.3) * (1 + rule(w, 'skin') * T.surcharge.hp);
   emit(w, 'rival', x, 3, z, r.seen, r.guard);
 }
 

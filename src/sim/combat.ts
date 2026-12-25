@@ -8,15 +8,22 @@ import { smashAround, temptation, tighten } from './grip';
 import { cutLoose } from './rigging';
 import { furnaceOpen } from './crimes/press';
 import { rolling } from './crimes/heist';
+import { broken, exposed } from './crimes/west';
+import { chiefFloor } from './chief';
+import { hitGun } from './guns';
+import { GUNS } from './mainland';
 import { PRESS } from './city';
+import { lateBack } from './modes';
 import { nextRandom } from './rng';
+import { bonusOf, rule } from './surcharge';
+import { bite, calmDown, pay, provoke } from './wanted';
 
 export function emit(w: World, k: EventKind, x: number, y: number, z: number, n = 0, s = '') {
   w.events.push({ k, x, y, z, n, s });
 }
 
 export function score(w: World, base: number) {
-  w.score += Math.round(base * (1 + Math.min(w.combo, 40) * 0.05) * (1 + styleRank(w) * 0.15)); // showing off pays
+  w.score += Math.round(base * (1 + Math.min(w.combo, 40) * 0.05) * (1 + styleRank(w) * 0.15) * pay(w) * bonusOf(w.rules)); // showing off pays, and so does trouble
 }
 
 /** Mistakes cost a share of the score, so a longer run full of them never pays better than a clean one. */
@@ -52,7 +59,7 @@ export function heal(w: World, p: Player, n: number) {
 }
 
 export function dropTokens(w: World, x: number, y: number, z: number, n: number) {
-  n = Math.round(n * (1 + lv(w, 'change') * 0.5));
+  n = Math.round(n * (1 + lv(w, 'change') * 0.5) * pay(w));
   for (let i = 0; i < n; i++) w.pickups.push({ id: w.nextId++, kind: 'token', t: 14, x: x + (nextRandom(w) - 0.5) * 4, y, z: z + (nextRandom(w) - 0.5) * 4 });
 }
 
@@ -75,6 +82,7 @@ export interface Target {
 
 export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: number, kb: number, tag: Tag = 'env') {
   if (e.state === 'down') return;
+  if (w.sky === 'night' && !e.mad) dmg *= T.sky.ambush; // out of the dark
   e.mad = true;
   if (guarded(e, dx, dz, tag)) {
     dmg *= 0.08; kb *= 0.15;
@@ -107,12 +115,13 @@ export function hurtEnemy(w: World, e: Enemy, dmg: number, dx: number, dz: numbe
 export function knockout(w: World, e: Enemy) {
   score(w, e.kind === 'lieutenant' ? 2500 : e.max * 1.1);
   emit(w, 'down', e.x, e.y + 1.4, e.z, 1, e.kind);
+  provoke(w, e.kind === 'lieutenant' ? T.wanted.boss : e.elite ? T.wanted.elite : T.wanted.knockout);
   dropTokens(w, e.x, e.y, e.z, (e.bag ? 14 : e.kind === 'lieutenant' ? 16 : e.elite ? 4 : 1) * (lv(w, 'price') ? T.bargain.tokens : 1));
   if (e.bag) emit(w, 'bag', e.x, e.y + 2, e.z);
   if (lv(w, 'overtime')) for (const p of w.players) if (p.hero === 'freight') p.fuseT = Math.min(T.freight.time, p.fuseT + 1);
   const c = w.crimes.find((q) => q.id === e.crime);
   // The last crook standing after a proper fight. Reinforcements still to come do not count as over.
-  const more = c && ['party', 'ship', 'press', 'heist', 'wheel', 'march'].includes(c.kind); // beating the crew does not end these
+  const more = c && ['party', 'ship', 'press', 'heist', 'wheel', 'march', 'convoy', 'runaway', 'breakin'].includes(c.kind); // beating the crew does not end these
   if (e.kind !== 'lieutenant' && !e.bag && w.comboT > 0 && w.combo > 5 && !w.boss && !c?.waves && !more && !w.enemies.some((o) => o !== e && o.state !== 'down' && !o.bag && Math.hypot(o.x - e.x, o.z - e.z) < 45)) emit(w, 'finale', e.x, e.y + 1, e.z);
   if (c?.twist === 'volatile') { // goes off after a beat, hurting anyone close
     emit(w, 'burst', e.x, e.y + 1, e.z, 4.5);
@@ -149,6 +158,16 @@ export function targets(w: World): Target[] {
         },
       });
     });
+    if (c.kind === 'convoy' || c.kind === 'runaway' || c.kind === 'breakin') for (const i of exposed(c)) {
+      const s = c.spots[i], door = c.kind === 'breakin' && i === 3;
+      out.push({
+        id: c.id * 1000 + i, x: s.x, y: s.y + 1.3, z: s.z, r: c.kind === 'convoy' ? 2.2 : door ? 2.4 : 1.7, h: 1.9,
+        apply: (d, _dx, _dz, _kb, _by, tag) => {
+          landed(w, d * 0.7, tag); s.hp = (s.hp ?? 0) - d; c.hurt = 0.15; if (c.kind === 'convoy') c.speed *= 0.93; score(w, d * 0.4);
+          if (s.hp <= 0 && !s.done) { s.done = true; broken(w, c, i); }
+        },
+      });
+    }
     if (c.kind === 'chase' && c.cd <= 0) out.push({
       id: c.id, x: c.x, y: c.y + 1, z: c.z, r: 0.8, h: 1.3,
       apply: (d, _dx, _dz, _kb, _by, tag) => { landed(w, d * 0.8, tag); c.hp -= d; c.hurt = 0.15; if (tag !== 'beam') c.stall = T.crimes.chase.stall; score(w, d * 0.4); },
@@ -170,6 +189,7 @@ export function targets(w: World): Target[] {
       apply: (d, dx, _dz, _kb, _by, tag) => { if (dx < 0.35) { landed(w, d * 0.4, tag); c.hp -= d * 0.42; c.hurt = 0.15; } },
     });
   }
+  w.guns.forEach((g, i) => { if (g.hp > 0 && w.phase === 'city') out.push({ id: -5000 - i, x: GUNS[i].x, y: GUNS[i].y + 1, z: GUNS[i].z, r: 1.5, h: 1.4, apply: (d, _dx, _dz, _kb, by, tag) => { landed(w, d * 0.5, tag); hitGun(w, i, d, by, tag); } }); });
   const b = w.boss;
   if (b && b.state !== 'dead' && b.state !== 'intro') {
     for (let i = 0; i < b.tanks.length; i++) {
@@ -183,8 +203,12 @@ export function targets(w: World): Target[] {
       });
     }
     if (canHurtCore(b)) out.push({
-      id: b.id * 1000 + 9, x: b.x, y: 3, z: b.z, r: 3, h: 4,
+      id: b.id * 1000 + 9, x: b.x, y: b.y + 3, z: b.z, r: b.kind === 'chief' ? 2 : 3, h: b.kind === 'chief' ? 3 : 4,
       apply: (d, _dx, _dz, _kb, by, tag) => {
+        if (b.kind === 'chief') { // it stops minding only while it counts
+          b.core = Math.max(chiefFloor(b), b.core - d * (b.state === 'down' ? 1.25 : T.chief.guard)); b.hurt = 0.12; landed(w, d * 0.8, tag);
+          return;
+        }
         const full = by?.hero === 'freight' || b.kind === 'impound';
         b.core -= full ? d * (b.kind === 'impound' && by?.hero !== 'freight' ? 0.75 : 1) : d * T.boss.resist;
         b.hurt = 0.12; landed(w, d * 0.8, tag);
@@ -276,7 +300,7 @@ export function hurtPlayer(w: World, p: Player, dmg: number, dx: number, dz: num
   if (p.invuln > 0 || p.ko > 0 || p.rider >= 0 || over(w)) return;
   if (p.hero === 'freight') { dmg *= 0.4; kb *= 0.2; }
   if (p.hero === 'tonnage') { dmg *= 0.75; kb *= 0.6; }
-  dmg *= (1 - lv(w, 'hat') * 0.12) * (1 + w.heat * T.surcharge.dmg) * (w.final && w.boss ? T.notice.dmg : 1);
+  dmg *= (1 - lv(w, 'hat') * 0.12) * (1 + T.surcharge.dmg[rule(w, 'hands')]) * bite(w) * (w.final && w.boss ? T.notice.dmg : 1);
   if (lv(w, 'oneway') && p.hero !== 'freight') w.meter = Math.max(0, w.meter - T.bargain.spill);
   w.style *= 0.6;
   p.hp -= dmg;
@@ -290,6 +314,8 @@ export function hurtPlayer(w: World, p: Player, dmg: number, dx: number, dz: num
     forfeit(w, T.turf.koScore);
     tighten(w, T.turf.ko);
     if (w.chances > 0) w.chances--;
+    if (w.lives > 0) w.lives--;
+    calmDown(w); lateBack(w);
     emit(w, 'ko', p.x, p.y + 1.5, p.z);
   }
 }

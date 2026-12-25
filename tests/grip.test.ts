@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { T } from '../src/config/tuning';
-import { CITY, FIXTURES, isOpen, PLAZA } from '../src/sim/city';
+import { CITY, FIXTURES, isOpen, PLAZA, WEST } from '../src/sim/city';
 import { hurtEnemy } from '../src/sim/combat';
 import { chip, havocLeft, loosen } from '../src/sim/grip';
 import { Btn, type BaseHero, type Prop } from '../src/sim/types';
@@ -35,7 +35,7 @@ describe("the Levy's grip", () => {
 describe('Levy property', () => {
   it('stands on clear ground, or flat on a roof', () => {
     expect(FIXTURES.length).toBeGreaterThan(70); expect(new Set(FIXTURES.map((f) => f.kind)).size).toBe(3);
-    for (const f of FIXTURES) if (f.kind === 'billboard') expect(CITY.some((b) => b.top === f.y && f.x > b.x0 && f.x < b.x1 && f.z > b.z0 && f.z < b.z1)).toBe(true); else expect(isOpen(f.x, f.z, 0.5), JSON.stringify(f)).toBe(true);
+    for (const f of FIXTURES) if (f.kind === 'billboard') expect([...CITY, ...WEST].some((b) => b.top === f.y && f.x > b.x0 && f.x < b.x1 && f.z > b.z0 && f.z < b.z1)).toBe(true); else expect(isOpen(f.x, f.z, 0.5), JSON.stringify(f)).toBe(true);
   });
   it('is run straight through at speed, and pays', () => {
     const { w, p } = by('quickstep'), seen = run(w, 1.2, () => input({ mz: 1 }));

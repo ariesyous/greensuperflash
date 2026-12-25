@@ -1,6 +1,7 @@
 import { nearestHero } from './who';
 import { T } from '../config/tuning';
-import { hasRoad, isMolten, isWater, ROADS_X, ROADS_Z } from './city';
+import { areaOf } from './area';
+import { isMolten, isWater } from './city';
 import { collide, floorAt } from './collision';
 import { dropTokens, emit } from './combat';
 import { turnTo } from './heroes/shared';
@@ -20,17 +21,17 @@ export function addFolk(w: World, n = 22) {
 
 /** Whichever hero is closest. Everyone on the street plays to them. */
 
-const line = (f: Folk) => (f.vertical ? ROADS_X : ROADS_Z)[f.road] + (f.dir > 0 ? 5.35 : -5.35);
+const line = (w: World, f: Folk) => (f.vertical ? areaOf(w).roadsX : areaOf(w).roadsZ)[f.road] + (f.dir > 0 ? 5.35 : -5.35);
 const away = (f: Folk, x: number, z: number) => { const dx = f.x - x, dz = f.z - z, d = Math.hypot(dx, dz) || 1; f.dx = dx / d; f.dz = dz / d; };
 
 /** Put somebody back on a pavement near the hero, out of sight if possible. */
 function recycle(w: World, f: Folk) {
-  const p = w.players[f.id % w.players.length], list = f.vertical ? ROADS_X : ROADS_Z, cross = f.vertical ? ROADS_Z : ROADS_X, u = f.vertical ? p.x : p.z, v = f.vertical ? p.z : p.x;
+  const p = w.players[f.id % w.players.length], { roadsX, roadsZ, hasRoad } = areaOf(w), list = f.vertical ? roadsX : roadsZ, cross = f.vertical ? roadsZ : roadsX, u = f.vertical ? p.x : p.z, v = f.vertical ? p.z : p.x;
   f.y = f.py = -50;
   const close = list.map((r, i) => ({ i, d: Math.abs(r - u) })).filter((q) => q.d < 60);
   if (!close.length || w.phase !== 'city') return;
   f.road = close[Math.floor(nextRandom(w) * close.length)].i; f.dir = nextRandom(w) < 0.5 ? 1 : -1;
-  const along = v + (nextRandom(w) < 0.5 ? -1 : 1) * range(w, 18, 72), x = f.vertical ? line(f) : along, z = f.vertical ? along : line(f);
+  const along = v + (nextRandom(w) < 0.5 ? -1 : 1) * range(w, 18, 72), x = f.vertical ? line(w, f) : along, z = f.vertical ? along : line(w, f);
   const seg = cross.findIndex((r, i) => along > r && along < (cross[i + 1] ?? -1e9));
   if (seg < 0 || !(f.vertical ? hasRoad(f.road, seg, f.road, seg + 1) : hasRoad(seg, f.road, seg + 1, f.road)) || isWater(x, z) || collide(w, { x, y: 0, z }, 0.4, true).hit) return;
   f.x = f.px = x; f.z = f.pz = z; f.y = f.py = 0; f.vy = 0; f.mood = 'stroll'; f.t = 0;
@@ -95,7 +96,7 @@ export function stepFolk(w: World, dt: number) {
       if (f.mood === 'cheer' && f.vy === 0) f.vy = 4;
       if (f.t <= 0) set(f, 'stroll', 0);
     } else { // back to the pavement, then along it
-      const base = line(f), off = base - (f.vertical ? f.x : f.z), side = Math.max(-1, Math.min(1, off * 0.8)), mx = f.vertical ? side : f.dir, mz = f.vertical ? f.dir : side;
+      const base = line(w, f), off = base - (f.vertical ? f.x : f.z), side = Math.max(-1, Math.min(1, off * 0.8)), mx = f.vertical ? side : f.dir, mz = f.vertical ? f.dir : side;
       const m = Math.hypot(mx, mz) || 1; f.x += (mx / m) * S.walk * dt; f.z += (mz / m) * S.walk * dt; turnTo(f, Math.atan2(mx, mz), 8 * dt);
       if (collide(w, f, 0.35, true).hit && (w.tick + f.id) % 90 === 0) f.dir *= -1;
       if (isWater(f.x, f.z)) { f.x = f.px; f.z = f.pz; f.dir *= -1; }
@@ -103,7 +104,7 @@ export function stepFolk(w: World, dt: number) {
     if ((f.mood === 'film' || f.mood === 'cheer') && d < S.fanRange) fans++;
   }
   w.fans = fans;
-  if (fans && w.comboT > 0 && !w.players.some((q) => q.hero === 'freight')) w.meter = Math.min(100, w.meter + Math.min(6, fans) * S.fanMeter * dt);
+  if (fans && w.comboT > 0 && !w.players.some((q) => q.hero === 'freight')) w.meter = Math.min(100, w.meter + Math.min(6, fans) * S.fanMeter * (w.sky === 'festival' ? T.sky.fans : 1) * dt);
 }
 
 /** Neighborhood Watch: the crowd throws its lunch. */

@@ -1,21 +1,26 @@
 import { T } from '../../config/tuning';
-import { BANK, CANAL_QUARTER, canDrive, CITY, districtAt, FIGHT_SPOTS, isOpen, isWater, MARCH, PLAZA, PRESS, SEA, ROADS_X, ROADS_Z, TRAM_END, TRAM_START, WHEEL } from '../city';
+import { areaOf } from '../area';
+import { bagWest } from '../bridge';
+import { BANK, CANAL_QUARTER, districtAt, isOpen, isWater, MARCH, PLAZA, PRESS, SEA, TRAM_END, TRAM_START, WHEEL } from '../city';
 import { SHIP, TRAM, toLocal, WALL } from '../collision';
 import { hide, stepChase } from './chase';
 import { caseJoint, robbers, stepBank } from './heist';
 import { muster, stepMarch } from './march';
 import { fire, stepPress, stokers } from './press';
 import { jam, minders, stepWheel, turnWheel } from './wheel';
+import { crackIt, guards, letGo, setOut, stepBreakin, stepConvoy, stepRunaway, stowaways } from './west';
 import { afterShip, boardCrew, moor, stepShip } from './ship';
 import { dropTokens, emit, forfeit, heal, score } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { surpriseIn } from '../surprise';
 import { loosen } from '../grip';
+import { again, hasJobs, jobsNow } from '../modes';
 import { speedOf } from '../heroes/shared';
 import { remember } from '../memory';
-import { nextRandom, pick, range } from '../rng';
-import { MERCY, REMATCH, rule, RUSH } from '../surcharge';
+import { BAG, DUEL, JOBS, nextRandom, pick, range, stream } from '../rng';
+import { rule } from '../surcharge';
 import { liberate, retake } from '../turf';
+import { moreCrew } from '../wanted';
 import { anyHero, nearestHero } from '../who';
 import type { Crime, CrimeKind, EnemyKind, Reward, Twist, World } from '../types';
 
@@ -25,46 +30,50 @@ const REWARDS: Reward[] = ['hero', 'glove', 'tokens', 'merge'];
 
 /** `wait` makes it a call on the map that only begins once a hero turns up. */
 export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
-  const lead = anyHero(w);
+  // Calls are decided by the seed and by the calls before them, so the same seed always brings the same jobs in the same places.
+  const n = wait && kind !== 'duel' ? w.calls++ : -1, s = n >= 0 ? stream(w.seed, JOBS, n) : kind === 'duel' ? stream(w.seed, DUEL, w.act + w.bout.round * 2 + (w.area === 'port' ? 0 : 10)) : w, last = w.trail[w.trail.length - 1];
+  const lead = n >= 0 ? last : anyHero(w), roll = nextRandom(s), twist = pick(s, (kind === 'chase' ? ['rush', 'drones'] : ['rush', 'drones', 'volatile']) as Twist[]);
+  const reward = pick(s, REWARDS.filter((r) => (n >= 0 ? r !== last.reward : r !== 'glove' || w.gloveFound)));
   const c: Crime = {
     id: w.nextId++, kind, state: 'active', t: 0, after: 0, wait, idle: 0, x: 0, y: 0, z: 0, px: 0, pz: 0, angle: 0, speed: 0,
     hp: 100, max: 100, limit: 0, hurt: 0, cd: 0, spots: [],
-    twist: wait && w.solved >= 2 && kind !== 'duel' && nextRandom(w) < 0.55 ? pick(w, (kind === 'chase' ? ['rush', 'drones'] : ['rush', 'drones', 'volatile']) as Twist[]) : '',
-    reward: pick(w, REWARDS.filter((r) => (r !== 'glove' || w.gloveFound) && !w.crimes.some((o) => o.wait && o.reward === r))), fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, gauge: 0, surprise: -1, carrier: -1, home: 'downtown',
+    twist: wait && w.solved >= 2 && kind !== 'duel' && roll < 0.55 ? twist : '',
+    reward: reward === 'glove' && !w.gloveFound ? 'tokens' : reward, fromI: 0, fromJ: 0, toI: 0, toJ: 0, stall: 0, waves: 0, gauge: 0, surprise: -1, carrier: -1, home: 'downtown',
   };
+  const { spots: FIGHT_SPOTS, roadsX: ROADS_X, roadsZ: ROADS_Z, sky, near: { boxes: CITY } } = areaOf(w);
+  const spots = (near: number, far: number) => FIGHT_SPOTS.filter((q) => { const d = Math.hypot(q.x - lead.x, q.z - lead.z); return d > near && d < far; });
   if (kind === 'van') {
     let best = -1;
     for (let n = 0; n < 6 || best < 0; n++) { // start somewhere reachable but not on top of the hero
-      const i = Math.floor(nextRandom(w) * ROADS_X.length), j = Math.floor(nextRandom(w) * ROADS_Z.length);
-      if (exits(i, j).length < 2) continue; // a van needs a way in and a way out
-      const d = Math.hypot(ROADS_X[i] - lead.x, ROADS_Z[j] - lead.z), s = (d < 45 ? 0 : 300 - d) + nextRandom(w) * 60;
-      if (s > best) { best = s; c.fromI = i; c.fromJ = j; }
+      const i = Math.floor(nextRandom(s) * ROADS_X.length), j = Math.floor(nextRandom(s) * ROADS_Z.length);
+      if (exits(w, i, j).length < 2) continue; // a van needs a way in and a way out
+      const d = Math.hypot(ROADS_X[i] - lead.x, ROADS_Z[j] - lead.z), v = (d < 45 ? 0 : 300 - d) + nextRandom(s) * 60;
+      if (v > best) { best = v; c.fromI = i; c.fromJ = j; }
     }
     c.x = ROADS_X[c.fromI]; c.z = ROADS_Z[c.fromJ];
-    [c.toI, c.toJ] = exits(c.fromI, c.fromJ)[0];
+    [c.toI, c.toJ] = exits(w, c.fromI, c.fromJ)[0];
     c.hp = c.max = C.van.hp * grow(w); c.limit = C.van.limit;
   } else if (kind === 'shakedown') {
-    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 130 && !w.crimes.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 40); });
+    const far = spots(35, 130).filter((q) => !(n >= 0 ? w.trail : w.crimes).some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 40));
     // A run opens with a fight in plain sight, straight up the alley from where the hero stands.
-    const opening = wait && !w.solved && !w.lost && Math.hypot(PLAZA.x - lead.x, PLAZA.z - lead.z) < 60;
-    const s = opening ? PLAZA : pick(w, far.length ? far : FIGHT_SPOTS);
-    c.x = s.x; c.z = s.z; c.hp = C.shakedown.safety; c.limit = C.shakedown.limit;
+    const at = n === 0 ? PLAZA : pick(s, far.length ? far : FIGHT_SPOTS);
+    c.x = at.x; c.z = at.z; c.hp = C.shakedown.safety; c.limit = C.shakedown.limit;
     c.waves = w.solved >= 6 ? 2 : w.solved >= 2 ? 1 : 0;
     crew(w, c, 3 + w.players.length + Math.min(3, Math.floor(w.solved / 2)), w.solved >= 1 ? 1 : 0);
-    for (let n = 0; n < 3; n++) w.civs.push({ id: w.nextId++, y: 0, x: s.x + (n - 1) * 1.7, z: s.z + (n % 2) * 1.4, crime: c.id, t: n, safe: false });
+    for (let n = 0; n < 3; n++) w.civs.push({ id: w.nextId++, y: 0, x: at.x + (n - 1) * 1.7, z: at.z + (n % 2) * 1.4, crime: c.id, t: n, safe: false });
   } else if (kind === 'locks' || kind === 'roofs') {
-    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 30 && d < 130; }), s = pick(w, far.length ? far : FIGHT_SPOTS);
-    c.x = s.x; c.z = s.z;
+    const far = spots(30, 130), at = pick(s, far.length ? far : FIGHT_SPOTS);
+    c.x = at.x; c.z = at.z;
     if (kind === 'locks') {
       for (let k = 0; k < 400 && c.spots.length < C.locks.count; k++) {
-        const x = s.x + range(w, -46, 46), z = s.z + range(w, -46, 46);
+        const x = at.x + range(s, -46, 46), z = at.z + range(s, -46, 46);
         if (isOpen(x, z, 1.4) && c.spots.every((q) => Math.hypot(q.x - x, q.z - z) > 17)) c.spots.push({ x, y: 0, z, done: false });
       }
       c.limit = 14 + c.spots.length * C.locks.each;
     } else {
-      const roofs = CITY.filter((b) => b.base === 0 && b.top >= 4 && b.top <= 13 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && Math.hypot((b.x0 + b.x1) / 2 - s.x, (b.z0 + b.z1) / 2 - s.z) < 60);
+      const roofs = CITY.filter((b) => b.base === 0 && b.top >= 4 && b.top <= 13 && b.x1 - b.x0 > 5 && b.z1 - b.z0 > 5 && Math.hypot((b.x0 + b.x1) / 2 - at.x, (b.z0 + b.z1) / 2 - at.z) < 60);
       for (let k = 0; k < 200 && c.spots.length < C.roofs.count && roofs.length; k++) {
-        const b = pick(w, roofs), x = (b.x0 + b.x1) / 2 - 1, z = (b.z0 + b.z1) / 2 - 1;
+        const b = pick(s, roofs), x = (b.x0 + b.x1) / 2 - 1, z = (b.z0 + b.z1) / 2 - 1;
         if (CITY.some((q) => q.top > b.top && x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) continue; // a tower stands on this one
         if (c.spots.every((q) => Math.hypot(q.x - x, q.z - z) > 8)) c.spots.push({ x, y: b.top, z, done: false });
       }
@@ -73,51 +82,55 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
     }
     c.hp = c.max = c.spots.length;
   } else if (kind === 'blimp') {
-    const a = nextRandom(w) * 6.28;
-    c.x = Math.max(-120, Math.min(90, lead.x + Math.sin(a) * 70)); c.z = Math.max(-40, Math.min(130, lead.z + Math.cos(a) * 70)); c.y = C.blimp.y;
-    c.angle = Math.atan2(-c.x, 40 - c.z); c.hp = c.max = C.blimp.hp * grow(w); c.limit = C.blimp.limit;
+    const a = nextRandom(s) * 6.28;
+    c.x = Math.max(sky.x0, Math.min(sky.x1, lead.x + Math.sin(a) * 70)); c.z = Math.max(sky.z0, Math.min(sky.z1, lead.z + Math.cos(a) * 70)); c.y = C.blimp.y;
+    c.angle = Math.atan2((w.area === 'port' ? 0 : sky.x) - c.x, sky.z - c.z); c.hp = c.max = C.blimp.hp * grow(w); c.limit = C.blimp.limit;
   } else if (kind === 'party' || kind === 'parcel') {
-    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 130 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
-    c.x = s.x; c.z = s.z;
+    const far = spots(35, 130).filter((q) => isOpen(q.x, q.z, 5)), at = pick(s, far.length ? far : FIGHT_SPOTS);
+    c.x = at.x; c.z = at.z;
     if (kind === 'party') {
       c.limit = C.party.time;
-      for (let n = 0; n < 7; n++) w.civs.push({ id: w.nextId++, y: 0, x: s.x + Math.sin(n * 0.9) * 3.2, z: s.z + Math.cos(n * 0.9) * 3.2, crime: c.id, t: n * 0.4, safe: false });
+      for (let n = 0; n < 7; n++) w.civs.push({ id: w.nextId++, y: 0, x: at.x + Math.sin(n * 0.9) * 3.2, z: at.z + Math.cos(n * 0.9) * 3.2, crime: c.id, t: n * 0.4, safe: false });
     } else { // somewhere out at sea that is a decent run away
       let q = { x: 160, z: 0 }, best = Infinity;
       for (let n = 0; n < 200; n++) {
-        const x = range(w, SEA.x0 + 12, SEA.x1 - 12), z = range(w, SEA.z0 + 12, SEA.z1 - 12), d = Math.hypot(x - s.x, z - s.z);
+        const x = range(s, SEA.x0 + 12, SEA.x1 - 12), z = range(s, SEA.z0 + 12, SEA.z1 - 12), d = Math.hypot(x - at.x, z - at.z);
         if (d < 70 || d > 190 || ![[0, 0], [11, 0], [-11, 0], [0, 11], [0, -11]].every(([a, b]) => isWater(x + a, z + b))) continue;
-        const e = Math.abs(d - 105) + nextRandom(w) * 30; if (e < best) { best = e; q = { x, z }; }
+        const e = Math.abs(d - 105) + nextRandom(s) * 30; if (e < best) { best = e; q = { x, z }; }
       }
       c.spots.push({ x: q.x, y: 0, z: q.z, done: false });
-      c.limit = C.parcel.time + Math.hypot(q.x - s.x, q.z - s.z) * 0.08;
+      c.limit = C.parcel.time + Math.hypot(q.x - at.x, q.z - at.z) * 0.08;
     }
   } else if (kind === 'ship') moor(c, grow(w));
-  else if (kind === 'chase') hide(w, c, lead, grow(w));
+  else if (kind === 'chase') hide(s, c, lead, grow(w));
   else if (kind === 'press') fire(c, grow(w));
   else if (kind === 'heist') caseJoint(c);
   else if (kind === 'wheel') jam(c, grow(w));
   else if (kind === 'march') muster(w, c, grow(w));
+  else if (kind === 'convoy') setOut(c, grow(w));
+  else if (kind === 'runaway') letGo(c, grow(w));
+  else if (kind === 'breakin') crackIt(c, grow(w));
   else if (kind === 'duel') {
-    const far = FIGHT_SPOTS.filter((s) => { const d = Math.hypot(s.x - lead.x, s.z - lead.z); return d > 35 && d < 120 && isOpen(s.x, s.z, 5); }), s = pick(w, far.length ? far : FIGHT_SPOTS);
-    c.x = s.x; c.z = s.z; c.limit = 1e9;
-    const e = spawnEnemy(w, 'lieutenant', s.x, s.z, c.id);
+    const far = spots(35, 120).filter((q) => isOpen(q.x, q.z, 5)), at = pick(s, far.length ? far : FIGHT_SPOTS);
+    c.x = at.x; c.z = at.z; c.limit = 1e9;
+    const e = spawnEnemy(w, 'lieutenant', at.x, at.z, c.id);
     e.variant = w.cast[w.act % 2]; e.hp = e.max = e.hp * (w.act ? 1.25 : 0.85); c.hp = c.max = e.max;
-    if (w.act && rule(w, REMATCH)) { const o = spawnEnemy(w, 'lieutenant', s.x + 3.5, s.z + 3.5, c.id); o.variant = w.cast[0]; o.hp = o.max = o.hp * T.surcharge.rematch; }
+    if (w.act && rule(w, 'rematch')) { const o = spawnEnemy(w, 'lieutenant', at.x + 3.5, at.z + 3.5, c.id); o.variant = w.cast[0]; o.hp = o.max = o.hp * T.surcharge.rematch; }
   } else {
     c.x = TRAM_START; c.z = 0; c.angle = Math.PI / 2; c.hp = C.tram.momentum;
     c.limit = C.tram.warn;
   }
   c.px = c.x; c.pz = c.z; c.home = kind === 'heist' ? districtAt(BANK.x, BANK.z) : districtAt(c.x, c.z); // the van is parked right on the border
   w.crimes.push(c);
+  if (n >= 0) { w.trail.push({ x: c.x, z: c.z, kind, reward }); if (w.trail.length > 2) w.trail.shift(); }
   if (c.twist === 'rush' && c.limit < 1e8) c.limit *= 0.75;
-  if (rule(w, RUSH) && c.limit < 1e8 && kind !== 'party' && kind !== 'tram') c.limit *= T.surcharge.time; // a party's clock is one you want to run out, and the tram's is short enough
+  if (rule(w, 'rush') && c.limit < 1e8 && kind !== 'party' && kind !== 'tram') c.limit *= T.surcharge.time; // a party's clock is one you want to run out, and the tram's is short enough
   if (!wait) begin(w, c); else emit(w, 'call', c.x, 2, c.z, 0, kind);
   return c;
 }
 
-const grow = (w: World) => 1 + w.solved * 0.07 + w.heat * T.surcharge.job;
-const exits = (i: number, j: number) => [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < ROADS_X.length && b < ROADS_Z.length && canDrive(i, j, a, b));
+const grow = (w: World) => (1 + w.solved * 0.07 + rule(w, 'skin') * T.surcharge.job) * again(w, T.endless.hp);
+const exits = (w: World, i: number, j: number) => [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < areaOf(w).roadsX.length && b < areaOf(w).roadsZ.length && areaOf(w).canDrive(i, j, a, b));
 
 /** A hero has arrived, so the clock starts. */
 function begin(w: World, c: Crime) {
@@ -129,6 +142,8 @@ function begin(w: World, c: Crime) {
   if (c.kind === 'press') stokers(w, c);
   if (c.kind === 'heist') robbers(w, c);
   if (c.kind === 'wheel') minders(w, c);
+  if (c.kind === 'breakin') guards(w, c);
+  if (c.kind === 'runaway') stowaways(w, c);
   for (const p of w.players) p.wind = !!w.up.wind;
   if (c.twist === 'drones') for (let n = 0; n < 3; n++) spawnEnemy(w, 'drone', c.x + n * 3 - 3, c.z + 4, c.id, 7).mad = true;
   if (c.kind === 'roofs' && w.solved >= 3) for (let n = 0; n < 2; n++) spawnEnemy(w, 'drone', c.x + n * 4, c.z, c.id, 9).mad = true;
@@ -138,7 +153,7 @@ function begin(w: World, c: Crime) {
 
 /** Drop a group of crooks around a crime scene. */
 function crew(w: World, c: Crime, size: number, bruisers: number) {
-  if (w.up.price) size += T.bargain.crew;
+  size += moreCrew(w);
   for (let n = 0; n < size; n++) {
     const a = n * 1.4 + nextRandom(w), r = range(w, 3, 5);
     // Newer crooks join as the run goes on, so no two crews need the same approach.
@@ -157,7 +172,7 @@ function finish(w: World, c: Crime, won: boolean) {
   for (const v of w.civs) if (v.crime === c.id) { v.safe = true; v.t = 0; }
   if (won) {
     if (c.kind === 'duel') { w.act++; w.notices = Math.max(0, w.notices - 1); } else w.solved++; // a lieutenant's fall buys back a mistake
-    loosen(w, c.kind === 'duel' ? T.grip.duel : T.grip.job);
+    loosen(w, c.kind === 'duel' ? T.grip.duel : w.mode === 'endless' ? T.endless.job : T.grip.job);
     w.picks += c.kind === 'duel' ? 2 : 1; w.offerT = 1.6; w.bias = c.reward;
     const p = nearestHero(w, c);
     dropTokens(w, p.x, p.y, p.z, (c.reward === 'tokens' ? 28 : 8) * (c.twist ? 1.5 : 1));
@@ -176,9 +191,9 @@ function finish(w: World, c: Crime, won: boolean) {
 }
 
 /** How many failed jobs it takes to bring the boss early. */
-export const noticesMax = (w: World) => (rule(w, MERCY) ? T.notice.mercy : T.notice.most);
+export const noticesMax = (w: World) => (rule(w, 'mercy') ? T.notice.mercy : T.notice.most);
 /** Seconds until the Levy settles a call its own way. */
-export const patience = (w: World, c: Crime) => (rule(w, RUSH) ? T.surcharge.expire : C.expire) - c.idle;
+export const patience = (w: World, c: Crime) => (rule(w, 'rush') ? T.surcharge.expire : C.expire) - c.idle;
 
 export function stepCrimes(w: World, dt: number) {
   for (const c of w.crimes) {
@@ -202,8 +217,8 @@ export function stepCrimes(w: World, dt: number) {
     else if (c.kind === 'party') party(w, c, dt);
     else if (c.kind === 'parcel') parcel(w, c);
     else if (c.kind === 'heist') { if (c.waves) stepBank(w, c, grow(w), dt); else van(w, c, dt); }
-    else if (c.kind === 'ship' || c.kind === 'chase' || c.kind === 'press' || c.kind === 'wheel' || c.kind === 'march') {
-      const end = { ship: stepShip, chase: stepChase, press: stepPress, wheel: stepWheel, march: stepMarch }[c.kind](w, c, dt);
+    else if (c.kind === 'ship' || c.kind === 'chase' || c.kind === 'press' || c.kind === 'wheel' || c.kind === 'march' || c.kind === 'convoy' || c.kind === 'runaway' || c.kind === 'breakin') {
+      const end = { ship: stepShip, chase: stepChase, press: stepPress, wheel: stepWheel, march: stepMarch, convoy: stepConvoy, runaway: stepRunaway, breakin: stepBreakin }[c.kind](w, c, dt);
       if (end) { finish(w, c, end === 'won'); clearOut(w, c); }
     }
     else shakedown(w, c, dt);
@@ -212,21 +227,21 @@ export function stepCrimes(w: World, dt: number) {
   for (const v of w.civs) { v.t += dt; if (v.safe) v.x += (v.id % 2 ? 1 : -1) * dt * 2 * Math.max(0, v.t - 2.2); }
   w.civs = w.civs.filter((v) => !v.safe || v.t < 5);
 
-  if (w.phase !== 'city' || w.final || w.offer || w.picks > 0) return;
+  if (!hasJobs(w) || w.phase !== 'city' || w.final || w.offer || w.picks > 0) return;
   w.crimeT -= dt;
   if (w.crimeT > 0) return;
-  const live = w.crimes.filter((c) => c.after <= 0), duelDue = w.act < 2 && w.solved >= (w.act + 1) * C.perAct;
+  const live = w.crimes.filter((c) => c.after <= 0), duelDue = w.act < 2 && jobsNow(w) >= (w.act + 1) * (w.mode === 'endless' ? T.endless.perAct : C.perAct);
   if (duelDue) {
     if (live.some((c) => c.kind === 'duel' || !c.wait)) return;
     for (const c of live) drop(w, c);
     startCrime(w, 'duel', true);
   } else if (w.grip > 0 && live.length < (w.solved ? 2 : 1) && !live.some((c) => c.kind === 'duel')) { // two calls at once: pick your job
-    if (!w.bag.length) {
-      w.bag = shuffled(w);
+    if (!w.bag.length) { // whatever came last goes to the back of the new queue
+      const old = w.trail.map((t) => t.kind); w.bag = (w.area === 'port' ? shuffled(w) : bagWest(w)).sort((a, b) => +old.includes(a) - +old.includes(b));
     }
-    const spare = w.bag.map((k) => !w.crimes.some((c) => c.kind === k)), close = w.bag.findIndex((k, i) => spare[i] && !tooFar(w, k)), next = close >= 0 ? close : spare.indexOf(true);
-    if (next >= 0) startCrime(w, w.bag.splice(next, 1)[0], true); else w.bag = [];
     w.crimeT = 1;
+    const next = Math.max(0, w.bag.findIndex((k) => !tooFar(w, k)));
+    if (!w.crimes.some((c) => c.kind === w.bag[next])) startCrime(w, w.bag.splice(next, 1)[0], true); // never two of a kind: wait for the other to clear
   }
 }
 
@@ -236,17 +251,19 @@ function drop(w: World, c: Crime) {
   w.enemies = w.enemies.filter((e) => e.crime !== c.id); w.civs = w.civs.filter((v) => v.crime !== c.id);
 }
 
-/** Jobs with a home of their own. Nobody is sent across the whole map for one if something else will do. */
-const HOMES: Partial<Record<CrimeKind, { x: number; z: number }>> = { ship: SHIP, chase: CANAL_QUARTER, press: PRESS, heist: BANK, wheel: WHEEL, march: { x: MARCH.from, z: MARCH.z } };
+/** Jobs with a home of their own. Nobody is sent across the whole map for one, counting from the call before, if something else will do. */
+/** Built when it is first asked for: some of these files load each other, and the places may not exist yet while this one loads. */
+const homes = (): Partial<Record<CrimeKind, { x: number; z: number }>> => ({ ship: SHIP, chase: CANAL_QUARTER, press: PRESS, heist: BANK, wheel: WHEEL, march: { x: MARCH.from, z: MARCH.z } });
 function tooFar(w: World, k: CrimeKind) {
-  const at = HOMES[k], p = anyHero(w);
+  const at = homes()[k], p = w.trail[w.trail.length - 1];
   return !!at && Math.hypot(at.x - p.x, at.z - p.z) > C.trek;
 }
 
 /** Every kind of job once, in a new order. */
 export function shuffled(w: World): CrimeKind[] {
   const bag: CrimeKind[] = ['van', 'shakedown', 'tram', 'locks', 'roofs', 'blimp', 'party', 'parcel', 'ship', 'chase', 'press', 'heist', 'wheel', 'march'];
-  for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(w) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  const s = stream(w.seed, BAG, w.bags++);
+  for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(s) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
   return bag;
 }
 
@@ -258,7 +275,7 @@ function party(w: World, c: Crime, dt: number) {
   c.cd -= dt;
   if (c.cd <= 0 && c.t < c.limit - 6 && crooks.length < 9) {
     c.cd = R.every;
-    const from = nextRandom(w) * 6.28, n = 3 + Math.min(3, Math.floor(w.solved / 2));
+    const from = nextRandom(w) * 6.28, n = 3 + Math.min(3, Math.floor(w.solved / 2)) + Math.min(1, moreCrew(w));
     for (let k = 0, tries = 0; k < n && tries < 50; tries++) {
       const a = from + (k - n / 2) * 0.3 + nextRandom(w) * tries * 0.12, x = c.x + Math.sin(a) * 19, z = c.z + Math.cos(a) * 19;
       if (!isOpen(x, z, 1)) continue;
@@ -331,12 +348,12 @@ function blimp(w: World, c: Crime, dt: number) {
   if (c.hp <= 0) { emit(w, 'crash', c.x, c.y, c.z, 2); return finish(w, c, true); }
   if (c.t > c.limit) return finish(w, c, false);
   // Sweeps in wide curves so it never sits still, and never leaves the city.
-  const home = Math.atan2(-20 - c.x, 40 - c.z);
+  const { sky, near } = areaOf(w), home = Math.atan2(sky.x - c.x, sky.z - c.z);
   let turn = (home - c.angle) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2;
-  c.angle += (Math.hypot(c.x + 20, c.z - 40) > 75 ? Math.sign(turn) * 0.5 : Math.sin(c.t * 0.3) * 0.25) * dt;
+  c.angle += (Math.hypot(c.x - sky.x, c.z - sky.z) > 75 ? Math.sign(turn) * 0.5 : Math.sin(c.t * 0.3) * 0.25) * dt;
   c.speed = C.blimp.speed;
   c.x += Math.sin(c.angle) * c.speed * dt; c.z += Math.cos(c.angle) * c.speed * dt;
-  const roof = CITY.reduce((m, b) => (c.x > b.x0 - 4 && c.x < b.x1 + 4 && c.z > b.z0 - 4 && c.z < b.z1 + 4 ? Math.max(m, b.top) : m), 0);
+  const roof = near.at(c.x, c.z).reduce((m, i) => { const b = near.boxes[i]; return c.x > b.x0 - 4 && c.x < b.x1 + 4 && c.z > b.z0 - 4 && c.z < b.z1 + 4 ? Math.max(m, b.top) : m; }, 0);
   c.y += (Math.max(C.blimp.y, roof + 5) - c.y) * Math.min(1, dt * 1.5);
   c.cd -= dt;
   const p = w.players.find((q) => q.ko <= 0 && q.rider < 0 && Math.hypot(q.x - c.x, q.z - c.z) < 30);
@@ -379,12 +396,12 @@ function van(w: World, c: Crime, dt: number) {
   const top = c.stall > 0 ? 0 : (c.kind === 'heist' ? C.heist.speed : C.van.speed) * (0.72 + 0.28 * (c.hp / c.max));
   c.speed += Math.max(-40 * dt, Math.min(11 * dt, top - c.speed));
 
-  const tx = ROADS_X[c.toI], tz = ROADS_Z[c.toJ], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz), go = c.speed * dt;
+  const { roadsX: ROADS_X, roadsZ: ROADS_Z } = areaOf(w), tx = ROADS_X[c.toI], tz = ROADS_Z[c.toJ], dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz), go = c.speed * dt;
   if (d <= go + 0.05) {
     c.x = tx; c.z = tz;
     const back = [c.fromI, c.fromJ], lead = nearestHero(w, c);
     let best = -Infinity, bi = c.fromI, bj = c.fromJ;
-    for (const [i, j] of exits(c.toI, c.toJ)) {
+    for (const [i, j] of exits(w, c.toI, c.toJ)) {
       if (i === back[0] && j === back[1]) continue;
       const s = Math.hypot(ROADS_X[i] - lead.x, ROADS_Z[j] - lead.z) * 0.5 + nextRandom(w) * 30;
       if (s > best) { best = s; bi = i; bj = j; }

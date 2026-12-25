@@ -186,6 +186,17 @@ export class Sound {
         case 'finale': this.tone('sine', 150, 28, 0.9, 0.85); this.hiss(3800, 120, 0.7, 0.55); this.tune([12, 19, 24], 0.09, 'square', 0.12); break;
         case 'stunt': this.tune([19, 24, 31, 36], 0.05, 'triangle', 0.24); break;
         case 'retake': this.tune([3, 2, -4, -9], 0.12, 'sawtooth', 0.11); break;
+        case 'tick': this.tone('square', 880, 880, 0.08, 0.14); break;
+        case 'extra': this.tune([12, 19, 24], 0.05, 'square', 0.13); break;
+        case 'timeup': this.tune([12, 12, 12, 0], 0.16, 'sawtooth', 0.15); this.tone('sine', 110, 34, 1.2, 0.5); break;
+        case 'round': this.tune([-12, 0, -5, 7, 0, 12], 0.12, 'sawtooth', 0.14); break;
+        case 'bout': this.tune([-12, -5, 0, -12], 0.13, 'sawtooth', 0.15); this.tone('sine', 85, 36, 0.8, 0.45); break;
+        case 'boutWon': this.tune([0, 4, 7, 12, 16, 19], 0.07, 'square', 0.13); break;
+        case 'star': this.tune([0, 7, 12, 7, 12, 19].slice(0, 2 + e.n).map((n) => n + e.n), 0.07, 'square', 0.13); break;
+        case 'squad': this.tune([12, 7, 12, 7, 12], 0.1, 'sawtooth', 0.09); break;
+        case 'collector': this.tone('sawtooth', 140, 620, 0.7, 0.16); this.hiss(900, 3200, 0.7, 0.3); break;
+        case 'hunter': this.tune([-12, -5, -6, -12, -11, -12], 0.14, 'sawtooth', 0.16); this.tone('sine', 80, 34, 1, 0.5); break;
+        case 'hunterDown': this.tune([0, 7, 12, 16, 19, 24], 0.08, 'square', 0.14); break;
         case 'final': this.tune([-12, -11, -12, -11, -6], 0.17, 'sawtooth', 0.16); this.tone('sine', 90, 34, 1.2, 0.5); break;
         case 'beaten': this.tune([7, 3, 0, -5, -12], 0.22, 'sawtooth', 0.13); break;
         case 'bargain': this.tune([0, 1, 6, 12], 0.09, 'sawtooth', 0.12); break;
@@ -205,6 +216,14 @@ export class Sound {
         case 'horn': this.tone('sawtooth', 110, 108, 1.3, 0.2); this.tone('sawtooth', 138, 136, 1.3, 0.16); break;
         case 'engine': this.tone('sine', 140, 30, 0.6, 0.7); this.hiss(3600, 300, 0.9, 0.55); break;
         case 'giveslip': this.hiss(2600, 400, 0.45, 0.35); this.tune([12, 11, 16], 0.08, 'square', 0.1); break;
+        case 'bridge': this.tune([0, 4, 7, 12, 7, 12, 16, 19], 0.11, 'triangle', 0.26); break;
+        case 'cross': this.tune([0, 7, 12, 16, 19, 24, 28], 0.09, 'square', 0.13); this.tone('sine', 90, 40, 0.8, 0.4); break;
+        case 'leap': this.tone('sawtooth', 90, 640, 1.1, 0.26); this.hiss(500, 3600, 1.2, 0.5); break;
+        case 'tired': this.tune([9, 7, 5, 4, 2], 0.09, 'triangle', 0.24); break;
+        case 'gun': this.tone('sine', 220, 50, 0.3, 0.45); this.hiss(1600, 300, 0.2, 0.35); this.tone('sine', 1500, 500, 0.9, 0.06, now + 0.1); break;
+        case 'turned': this.hiss(3200, 300, 0.5, 0.5); this.tune([12, 19, 24], 0.07, 'square', 0.13); break;
+        case 'toppled': case 'uncouple': this.tone('sine', 120, 30, 0.6, 0.7); this.hiss(3000, 160, 0.6, 0.55); this.tone('square', 260, 80, 0.25, 0.18); break;
+        case 'disarm': this.tone('square', 880, 220, 0.4, 0.14); this.hiss(3800, 500, 0.3, 0.4); break;
         case 'denied': this.tone('square', 150, 120, 0.12, 0.1); break;
       }
     }

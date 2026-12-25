@@ -1,7 +1,9 @@
 import { Sound } from './audio/audio';
 import { T } from './config/tuning';
 import { Input } from './input/input';
-import { bank as bankRun, pool, save, settings, store, storeSettings } from './meta';
+import { newSeed, poolFor, readCode, type RunCode } from './sim/code';
+import { bank as bankRun, bestOf, counts, noteDaily, openDaily, pool, save, settings, store, storeSettings } from './meta';
+import { dailyFor, today } from './sim/daily';
 import { carryOn, Guest, Host } from './net/coop';
 import { cleanCode, Line, type Trouble } from './net/peer';
 import { View } from './render/view';
@@ -16,7 +18,13 @@ const saved = localStorage.getItem('ml.quality');
 const low = saved ? saved === 'low' : coarse;
 
 const view = new View(canvas, low ? 0 : 1), input = new Input(canvas), hud = new Hud(input, view), sound = new Sound();
-const fresh = (mate?: BaseHero) => createWorld((Math.random() * 2 ** 31) | 0, mate ? 2 : 1, { hero: save.hero, mate, heat: save.heat, pool: pool() });
+/** The run somebody typed in or followed a link to. The next game uses it once. */
+let code: RunCode | null = null;
+function fresh(mate?: BaseHero): World {
+  const day = !code && !mate && save.mode === 'daily' ? today() : 0, set = day ? dailyFor(day) : code;
+  if (set) return createWorld(set.seed, mate ? 2 : 1, { hero: day ? dailyFor(day).hero : save.hero, mate, rules: set.rules, mode: set.mode, pool: poolFor(set.unlocked), day });
+  return createWorld(newSeed(), mate ? 2 : 1, { hero: save.hero, mate, rules: save.rules, mode: save.mode === 'daily' ? 'classic' : save.mode, pool: pool() }); // the day's run is for one
+}
 
 let world: World = fresh();
 let mode: 'title' | 'play' | 'pause' | 'end' = 'title';
@@ -32,18 +40,20 @@ function stage() {
   return w;
 }
 function title() {
-  if (mode === 'pause' && world.solved > 0) bankRun(world);
+  if (mode === 'pause' && (world.score > 0 || world.day)) bankRun(world);
   hangUp(); setMode('title'); view.reset(); world = stage(); hud.show(false);
   hud.titleScreen(low, {
     play, duo: () => lobby(), quality: () => { localStorage.setItem('ml.quality', low ? 'high' : 'low'); location.reload(); },
     hero: (h: BaseHero) => { save.hero = h; store(); view.reset(); world = stage(); },
-    heat: (n: number) => { save.heat = n; store(); view.reset(); world = stage(); },
-  });
+    rules: (r) => { save.rules = r; store(); },
+    mode: (m) => { save.mode = m; store(); view.reset(); world = stage(); },
+    code: (typed) => { const c = typed === null ? null : readCode(typed); if (typed !== null && !c) return false; code = c; view.reset(); world = stage(); return true; },
+  }, () => code);
 }
 function play() { begin(fresh(), 0); }
 function begin(w: World, me: number) {
-  sound.unlock(); view.reset(); world = w; view.me = hud.me = view.cam.me = me; hud.duo = !!link; held = false; hud.banner(''); view.cam.snap(world);
-  input.clear(); hud.closeScreen(); hud.show(true); hud.opening(); bank = 0; setMode('play');
+  openDaily(w); sound.unlock(); view.reset(); world = w; view.me = hud.me = view.cam.me = me; hud.duo = !!link; held = false; hud.banner(''); view.cam.snap(world);
+  input.clear(); hud.closeScreen(); hud.show(true); hud.opening(w); code = null; bank = 0; setMode('play');
   if (input.device === 'touch') document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   input.capture(canvas);
   if (link && document.hidden) pause(); // busy sending the code to a friend, most likely
@@ -98,16 +108,21 @@ function gone(why: Trouble) {
 function resume() { link?.pause(false); hud.banner(held ? 'Partner paused' : ''); hud.closeScreen(); input.clear(); setMode('play'); if (!world.offer) input.capture(canvas); }
 function pause() {
   if (mode === 'pause') resume();
-  else if (mode === 'play') { setMode('pause'); link?.pause(true); hud.banner(''); hud.pauseScreen(world, resume, title, () => { resume(); input.press(Btn.Swap); setTimeout(() => input.release(Btn.Swap), 80); }); }
+  else if (mode === 'play') { setMode('pause'); noteDaily(world); link?.pause(true); hud.banner(''); hud.pauseScreen(world, resume, title, () => { resume(); input.press(Btn.Swap); setTimeout(() => input.release(Btn.Swap), 80); }); }
 }
-function finish() { setMode('end'); const best = save.best, news = bankRun(world); hud.endScreen(world, best, news, link instanceof Guest ? null : again, title); }
-function again() { if (link instanceof Host) { link.start(fresh(link.mate!)); begin(link.world!, 0); } else play(); }
+function finish() { setMode('end'); const best = bestOf(world), counted = counts(world), news = bankRun(world); hud.endScreen(world, best, news, counted, link instanceof Guest ? null : again, title); }
+/** Another go: the very same run, or a new city in the same mode. */
+function again(same: boolean) {
+  code = world.day ? null : same ? { seed: world.seed, mode: world.mode, rules: world.rules, unlocked: world.pool.length - poolFor(0).length } : { seed: newSeed(), mode: world.mode, rules: save.rules, unlocked: pool().length - poolFor(0).length };
+  if (link instanceof Host) { link.start(fresh(link.mate!)); begin(link.world!, 0); } else play();
+}
 input.onPause = hud.onPause = pause;
 hud.onMute = () => sound.toggle();
 function prefer() { input.sensitivity = settings.mouse; input.invert = settings.invert; input.rumbling = settings.rumble; sound.volume(settings.music, settings.sfx); sound.recorded = settings.recorded; view.cam.shaky = settings.shake; }
 hud.onSettings = prefer; prefer();
 input.onCompare = () => { settings.recorded = !settings.recorded; storeSettings(); prefer(); hud.shout(settings.recorded ? 'New sounds' : 'Old sounds', 'N switches'); };
 hud.onPicked = () => input.capture(canvas);
+addEventListener('pagehide', () => { if (mode === 'play' || mode === 'pause') noteDaily(world); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 
 const HEAVY = new Set<GameEvent['k']>(['heavy', 'shock', 'bossBreak', 'merge', 'perfect']);
@@ -129,6 +144,7 @@ function feel(list: GameEvent[]) {
 function report(list: GameEvent[]) {
   if (!list.length) return;
   view.events(list); hud.events(list); sound.events(list); feel(list);
+  if (list.some((e) => e.k === 'cross')) view.cam.snap(world); // look where you are going
   if (link) return; // two players share one clock, so it cannot stop for either of them
   if (list.some((e) => HEAVY.has(e.k))) freeze = 0.045;
   if (list.some((e) => e.k === 'finale')) { freeze = 0.07; drag = 0.5; }
@@ -185,6 +201,9 @@ title();
 // A friend's link opens the lobby with their code filled in.
 const invited = /^#join=([A-Za-z0-9]{5})$/.exec(location.hash)?.[1];
 if (invited) { history.replaceState(null, '', location.pathname + location.search); lobby({ code: cleanCode(invited) }); }
+// And a link to a run puts that run on the title screen, ready to play.
+const shared = /^#run=([\w-]{12,16})$/.exec(location.hash)?.[1];
+if (shared) { history.replaceState(null, '', location.pathname + location.search); code = readCode(shared); if (code) title(); else hud.codeScreen(title, (t) => !!(code = readCode(t)), shared); }
 
 // Handy while developing: inspect or drive the game from the console.
 if (import.meta.env.DEV) Object.assign(window, { ml: { get world() { return world; }, get mode() { return mode; }, get link() { return link; }, get line() { return line; }, view, input, hud, play, step, T, save } });

@@ -3,6 +3,7 @@ import { PRESS } from '../city';
 import { dropTokens, emit, hurtEnemy, hurtPlayer } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { pick } from '../rng';
+import { moreCrew } from '../wanted';
 import type { Crime, Enemy, EnemyKind, World } from '../types';
 
 const P = T.crimes.press;
@@ -17,7 +18,7 @@ export function fire(c: Crime, tough: number) {
 
 /** Stokers come up out of the yard on either side, never in the metal. */
 export function stokers(w: World, c: Crime) {
-  const kinds: EnemyKind[] = w.solved < 2 ? ['attendant'] : ['attendant', 'attendant', 'barrier', 'booter', 'charger'], n = 3 + w.players.length + (w.up.price ? T.bargain.crew : 0);
+  const kinds: EnemyKind[] = w.solved < 2 ? ['attendant'] : ['attendant', 'attendant', 'barrier', 'booter', 'charger'], n = 3 + w.players.length + moreCrew(w);
   for (let k = 0; k < n; k++) spawnEnemy(w, k === 0 && w.solved >= 4 ? 'bruiser' : k < 2 ? 'attendant' : pick(w, kinds), PRESS.x - 4.5 + (k * 9) / (n - 1), PRESS.front - 4 - (k % 2) * 2.5, c.id);
 }
 

@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run --testTimeout=30000",
+    "sweep": "node tests/sweep.mjs",
     "typecheck": "tsc --noEmit",
     "sounds": "node --env-file=.env scripts/sounds.mjs"
   },

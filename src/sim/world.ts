@@ -1,8 +1,11 @@
 import { T } from '../config/tuning';
+import { areaOf } from './area';
 import { stepBoss, startBoss } from './boss';
-import { districtAt, FIXTURES, GLOVE_SPOTS, isMolten, isWater, HEDGE, OUTPOSTS, SEA, TRIALS } from './city';
+import { lose } from './bridge';
+import { type Condition, conditionFor, gravity } from './conditions';
+import { districtAt, FIXTURES, GLOVE_SPOTS, isMolten, isWater, HEDGE, OUTPOSTS, TRIALS } from './city';
 import { collide, floorAt, TRAM } from './collision';
-import { blast, dropTokens, emit, heal, hurtEnemy, hurtPlayer, strike } from './combat';
+import { blast, dropTokens, emit, heal, hurtEnemy, hurtPlayer, over, strike } from './combat';
 import { shuffled, stepCrimes } from './crimes/crimes';
 import { spawnEnemy, stepEnemies } from './enemies/levy';
 import { addFolk, bail, stepBag, stepFolk } from './folk';
@@ -17,14 +20,19 @@ import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
 import { rivalSettled, stepRival } from './rival';
 import { chip, nearProperty, spoils, stepProperty } from './grip';
 import { nearCargo, newCranes, stepBounce, stepCranes, stepMolten, stepRides, stepSprinklers } from './rigging';
+import { stepGuns } from './guns';
+import { HIGH_ROAD, ROADS_WX, ROADS_WZ } from './mainland';
+import { stepMovers } from './movers';
 import { nextRandom } from './rng';
 import { stepMines } from './mines';
-import { layPickups, roomFor, SHORT, stepStreet, TRAFFIC } from './street';
+import { chain, hasJobs, livesFor, type Mode, newBout, stepMode } from './modes';
+import { layPickups, layWest, roomFor, SHORT, stepStreet, TRAFFIC, TRAFFIC_WEST } from './street';
 import { remember } from './memory';
 import { stepStunts, stunt, threading } from './stunts';
-import { rule, SICK } from './surcharge';
+import { rule, type Rules, tidyRules } from './surcharge';
 import { stepSurprise } from './surprise';
 import { isFree } from './turf';
+import { provoke, stepWanted } from './wanted';
 import { chooser, lv, openOffer, START_POOL, takeOffer } from './upgrades';
 import { type BaseHero, type BossKind, BLUEPRINTS, Btn, HEROES, NO_INPUT, type InputFrame, type Player, type Prop, type PropKind, type World } from './types';
 
@@ -45,11 +53,40 @@ function makePlayer(w: World, slot: number, hero: BaseHero): Player {
   };
 }
 
+const addProp = (w: World, kind: PropKind, x: number, z: number, angle = 0) => w.props.push({
+  id: w.nextId++, kind, x, y: 0, z, px: x, py: 0, pz: z, vx: 0, vy: 0, vz: 0, angle, color: Math.floor(nextRandom(w) * 5),
+  state: 'rest', hp: 2, by: -1, homeX: x, homeZ: z, homeA: angle, route: 0, dir: 1, lane: 0, driver: false, panic: 0, stuck: 0, alarm: 0,
+});
+function setOff(w: World, t: { route: number }, dir: number) {
+  const c = w.props[w.props.length - 1]; c.route = c.lane = t.route; c.dir = dir; c.state = 'drive'; c.driver = true;
+}
+
+/** Fill the mainland's streets, once somebody is on their way there. */
+export function furnish(w: World) {
+  const clear = (list: number[], v: number) => list.every((r) => Math.abs(r - v) > 8);
+  for (const rx of [-450, -408, -368, -328, -288]) for (let z = -42; z < 116; z += 11) {
+    const x = rx + (nextRandom(w) < 0.5 ? -3.8 : 3.8); if (clear(ROADS_WZ, z) && nextRandom(w) < 0.4 && roomFor(x, z - 2) && roomFor(x, z + 2)) addProp(w, 'car', x, z);
+  }
+  for (const rz of [-50, 78, 120]) for (let x = -484; x < -292; x += 11) {
+    const z = rz + (nextRandom(w) < 0.5 ? -3.8 : 3.8); if (clear(ROADS_WX, x) && nextRandom(w) < 0.36 && roomFor(x - 2, z) && roomFor(x + 2, z)) addProp(w, 'car', x, z, Math.PI / 2);
+  }
+  for (let x = -320; x < -296; x += 6) for (const z of [HIGH_ROAD.z0 + 1, HIGH_ROAD.z1 + 6]) if (roomFor(x, z)) addProp(w, 'car', x, z); // a car park under the high road
+  const extra = w.sky === 'barrels' ? T.sky.barrels : 0;
+  for (let n = 0, tries = 0; n < 52 + extra && tries < 1200; tries++) {
+    const x = -500 + nextRandom(w) * 236, z = -110 + nextRandom(w) * 240, k = n < extra ? 0.5 : nextRandom(w);
+    if (!roomFor(x, z) || Math.abs(z - 34) < 4) continue;
+    addProp(w, k < 0.4 ? 'crate' : k < 0.8 ? 'barrel' : 'cone', x, z); n++;
+  }
+  const cars = w.sky === 'gridlock' ? 8 : 4;
+  for (const t of TRAFFIC_WEST) for (let n = 0; n < cars; n++) {
+    const along = t.from + ((n + 0.2 + nextRandom(w) * 0.6) * (t.to - t.from)) / cars, dir = n % 2 ? 1 : -1;
+    addProp(w, 'car', t.route === 1 ? along : t.at + dir * 1.7, t.route === 1 ? t.at - dir * 1.7 : along); setOff(w, t, dir);
+  }
+  layWest(w);
+}
+
 function addProps(w: World) {
-  const add = (kind: PropKind, x: number, z: number, angle = 0) => w.props.push({
-    id: w.nextId++, kind, x, y: 0, z, px: x, py: 0, pz: z, vx: 0, vy: 0, vz: 0, angle, color: Math.floor(nextRandom(w) * 5),
-    state: 'rest', hp: 2, by: -1, homeX: x, homeZ: z, homeA: angle, route: 0, dir: 1, lane: 0, driver: false, panic: 0, stuck: 0, alarm: 0,
-  });
+  const add = (kind: PropKind, x: number, z: number, angle = 0) => addProp(w, kind, x, z, angle);
   // Parked along the kerbs, clear of junctions, plus loose cargo wherever it fits.
   for (const rx of [-165, -125, -85, -51, -17, 17, 51, 85, 122]) for (let z = -56; z < 146; z += 11) {
     const x = rx + (nextRandom(w) < 0.5 ? -3.8 : 3.8), gap = [-68, -34, 0, 34, 72, 112, 150].every((r) => Math.abs(r - z) > 8);
@@ -59,6 +96,11 @@ function addProps(w: World) {
     const z = rz + (nextRandom(w) < 0.5 ? -3.8 : 3.8), gap = [-165, -125, -85, -51, -17, 17, 51, 85, 122].every((r) => Math.abs(r - x) > 8);
     if (gap && nextRandom(w) < 0.26 && roomFor(x - 2, z) && roomFor(x + 2, z)) add('car', x, z, Math.PI / 2);
   }
+  const extra = w.sky === 'barrels' ? T.sky.barrels : w.mode === 'rampage' ? T.rampage.barrels : 0;
+  for (let n = 0, tries = 0; n < extra && tries < 900; tries++) { // delivered to the kerb, or near enough
+    const x = -172 + nextRandom(w) * 312, z = -98 + nextRandom(w) * 256;
+    if (Math.abs(z) > 5 && roomFor(x, z)) { add('barrel', x, z); n++; }
+  }
   for (let n = 0, tries = 0; n < 46 && tries < 900; tries++) {
     const x = -172 + nextRandom(w) * 312, z = -98 + nextRandom(w) * 256, k = nextRandom(w);
     if (!roomFor(x, z) || !roomFor(x + 2, z) || Math.abs(z) < 5 || GLOVE_SPOTS.some((g) => Math.hypot(g.x - x, g.z - z) < 4)) continue;
@@ -67,28 +109,32 @@ function addProps(w: World) {
     n++;
   }
   // Moving traffic. Grab it, kick it or hop over it like anything else.
-  for (const t of TRAFFIC) for (let n = 0; n < 4; n++) {
-    const along = -60 + n * (Math.abs(t.at) < 25 ? 28 : 48) + nextRandom(w) * 14, dir = n % 2 ? 1 : -1;
+  const cars = w.sky === 'gridlock' ? 8 : 4;
+  for (const t of TRAFFIC) for (let n = 0; n < cars; n++) {
+    const along = -60 + (n * (Math.abs(t.at) < 25 ? 28 : 48) * 4) / cars + (nextRandom(w) * 14 * 4) / cars, dir = n % 2 ? 1 : -1;
     add('car', t.route === 1 ? along : t.at + dir * 1.7, t.route === 1 ? t.at - dir * 1.7 : along, 0);
-    const c = w.props[w.props.length - 1]; c.route = c.lane = t.route; c.dir = dir; c.state = 'drive'; c.driver = true;
+    setOff(w, t, dir);
   }
 }
 
-export interface RunOptions { hero?: BaseHero; /** The second player's pick, in co-op. */ mate?: BaseHero; heat?: number; pool?: string[]; boss?: BossKind }
+export interface RunOptions { hero?: BaseHero; /** The second player's pick, in co-op. */ mate?: BaseHero; rules?: Rules; pool?: string[]; boss?: BossKind; /** What sort of day it is, instead of what the seed says. */ sky?: Condition; mode?: Mode; /** Set for a day's run. */ day?: number }
 
 export function createWorld(seed: number, players = 1, o: RunOptions = {}): World {
+  const rules = tidyRules(o.rules), mode = o.mode ?? 'classic', hot = rules.hot ? T.wanted.hot : 0;
   const w: World = {
     seed, rng: seed | 0, tick: 0, time: 0, nextId: 1, phase: 'city', players: [], enemies: [], props: [], builds: [], shots: [], civs: [], zones: [], pickups: [],
+    area: 'port', banked: -1, guns: [],
     crimes: [], boss: null, cranes: [], gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
     meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: [], bossT: 0,
     slow: 0, tokens: 0, bought: 0, atShop: -1, up: {}, pool: o.pool ?? [...START_POOL], picks: 0, offerT: 0, bias: 'tokens', offer: null,
-    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), heat: o.heat ?? 0, grip: 100, havoc: 0, free: [], swept: false, notices: 0, final: false, chances: -1, broken: FIXTURES.map(() => false), events: [],
+    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), rules, sky: o.sky ?? conditionFor(seed), mode, bout: newBout(hot), day: o.day ?? 0, lives: livesFor(mode, rules.count ?? 0, players),
+    wanted: { level: hot, shown: hot, calm: 0, squad: mode === 'rampage' ? 1.5 : 8, hunt: 6, hunter: 0, beaten: 0 }, calls: 0, bags: 0, offers: 0, trail: [{ x: 0, z: -31, kind: '', reward: 'tokens' }], grip: 100, havoc: 0, free: [], swept: false, notices: 0, final: false, chances: -1, broken: FIXTURES.map(() => false), events: [],
     folk: [], fans: 0, dark: 0, trucks: [], lastSurprise: '', bagT: 24, rival: { seen: 0, beaten: false, guard: 'dash', t: 0 }, used: {}, places: {}, stunts: {}, stuntT: 0, boomT: 0,
     chooser: players - 1, finale: o.boss ?? (seed % 2 ? 'toll' : 'impound'), cast: [[0, 1], [3, 1], [0, 3]][Math.abs(seed >> 1) % 3], mines: [],
   };
   w.gloveSpot = Math.floor(nextRandom(w) * GLOVE_SPOTS.length);
   for (let i = 0; i < players; i++) w.players.push(makePlayer(w, i, i === 0 ? o.hero ?? 'quickstep' : o.mate ?? (o.hero === 'tonnage' ? 'quickstep' : 'tonnage')));
-  addProps(w); layPickups(w); addFolk(w); w.cranes = newCranes(w);
+  addProps(w); layPickups(w); addFolk(w, w.sky === 'festival' ? T.sky.folk : 22); w.cranes = newCranes(w);
   w.bag = ['shakedown', ...shuffled(w).filter((k) => k !== 'shakedown')]; // everyone starts with a plain fight
   return w;
 }
@@ -98,7 +144,7 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   w.events = [];
   for (const list of [w.players, w.enemies, w.props, w.shots]) for (const b of list) { b.px = b.x; b.py = b.y; b.pz = b.z; }
   for (const c of w.crimes) { c.px = c.x; c.pz = c.z; }
-  if (w.boss) { w.boss.px = w.boss.x; w.boss.pz = w.boss.z; }
+  if (w.boss) { w.boss.px = w.boss.x; w.boss.py = w.boss.y; w.boss.pz = w.boss.z; }
   if (w.offer) { // the city holds its breath while an upgrade is chosen
     const n = inputs[chooser(w).slot]?.pick ?? -1;
     if (n >= 0) takeOffer(w, n);
@@ -110,6 +156,7 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   w.slow = Math.max(0, w.slow - dt);
   const edt = w.slow > 0 ? dt * T.dodge.slowTo : dt; // everyone but the heroes
 
+  stepMovers(w, dt);
   w.players.forEach((p, n) => stepPlayer(w, p, inputs[n] ?? NO_INPUT, inputs, dt));
   for (const p of w.players) p.prev = (inputs[p.slot] ?? NO_INPUT).buttons;
   stepProperty(w);
@@ -125,16 +172,21 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   stepCrimes(w, edt);
   stepZones(w, dt);
   stepMines(w, edt);
+  stepGuns(w, edt);
   stepSurprise(w, edt);
   stepRival(w, edt);
+  stepWanted(w, edt);
   stepStreet(w, dt);
-  stepBag(w, edt, (x, z) => { spawnEnemy(w, 'attendant', x, z, -80).bag = true; });
+  if (w.mode !== 'rush') stepBag(w, edt, (x, z) => { spawnEnemy(w, 'attendant', x, z, -80).bag = true; });
   findGlove(w);
-  if (w.phase === 'city' && !w.picks && (w.final || (w.grip <= 0 && w.act >= 2 && rivalSettled(w)))) {
+  if (hasJobs(w) && w.phase === 'city' && !w.picks && (w.final || (w.grip <= 0 && w.act >= 2 && rivalSettled(w)))) {
     w.bossT += dt;
     if (w.bossT > T.notice.delay) startBoss(w);
   }
   stepBoss(w, edt);
+  stepMode(w, dt);
+  // Counted out: let the last knockout land, then it is over.
+  if (w.lives === 0 && !over(w) && w.boss?.state !== 'dead' && w.players.some((p) => p.ko > 0 && p.ko < 1)) { const p = w.players[0]; lose(w); emit(w, 'beaten', p.x, 4, p.z, 0, 'count'); }
   stepStunts(w, dt);
   stepFolk(w, edt);
 
@@ -176,7 +228,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
     return;
   }
   const home = w.phase === 'city' && isFree(w, p.x, p.z); // people look after you in a district you have freed
-  if (p.hurtT > T.regenDelay / (home ? 2 : 1) && (home || !rule(w, SICK))) heal(w, p, T.regen * (home ? T.turf.regen : 1) * dt);
+  if (p.hurtT > T.regenDelay / (home ? 2 : 1) && (home || !rule(w, 'sick'))) heal(w, p, T.regen * (home ? T.turf.regen : 1) * dt);
 
   if (i.blueprint >= 0 && i.blueprint < BLUEPRINTS.length) p.bp = i.blueprint;
   if (pressed & Btn.NextBlueprint) p.bp = (p.bp + 1) % BLUEPRINTS.length;
@@ -258,7 +310,7 @@ function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
       const climb = (f - y0) / h;
       p.y = f; p.flying = p.flying && p.vy > 0;
       p.vy = p.ground && climb > 2 && speed > 6 && f > 0 && f - y0 < 1 ? Math.min(20, climb * 0.95) : 0; // carry ramp speed into the launch
-      if (p.vy > 0) p.vy -= T.gravity * h;
+      if (p.vy > 0) p.vy -= gravity(w) * h;
       p.wall = false; p.ground = true;
     } else if (p.y - f > 0.06) p.ground = false;
   }
@@ -270,7 +322,7 @@ function movePlayer(w: World, p: Player, i: InputFrame, dt: number) {
   }
 
   // Past the buoys a stiff current turns everyone back toward the city.
-  const push = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? hi - v : 0), ox = push(p.x, SEA.x0, SEA.x1), oz = push(p.z, SEA.z0, SEA.z1);
+  const { sea } = areaOf(w), push = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? hi - v : 0), ox = push(p.x, sea.x0, sea.x1), oz = push(p.z, sea.z0, sea.z1);
   if (ox || oz) { p.vx += ox * 26 * dt; p.vz += oz * 26 * dt; }
 
   if (p.y <= 0.02 && isWater(p.x, p.z)) {
@@ -298,7 +350,7 @@ function smash(w: World, o: Prop, x: number, y: number, z: number) {
   else if (o.hp <= 0) { // a wreck goes up, and can set off the next one
     blast(w, by, x, Math.max(0, y - 0.5), z, T.street.boomR, T.street.boomDmg, 15); emit(w, 'boom', x, y + 0.5, z, T.street.boomR); emit(w, 'wreck', x, Math.max(0, y), z);
     remember(w, x, z, 0, by ? 0.5 : 0);
-    if (by) { spoils(w, T.grip.wreck.score, T.grip.wreck.meter); dropTokens(w, x, Math.max(0, y), z, 1); chip(w, T.grip.car); }
+    if (by) { spoils(w, T.grip.wreck.score, T.grip.wreck.meter); dropTokens(w, x, Math.max(0, y), z, 1); chip(w, T.grip.car); provoke(w, T.wanted.wreck); chain(w); }
     o.burnt = true; o.hp = 1; o.route = o.lane = 0; o.alarm = 0; // what is left stays on the street, good for one more throw
     const hulls = w.props.filter((q) => q.burnt && q.hp > 0);
     if (hulls.length > T.memory.wrecks) { const far = hulls.sort((a, b) => dist(w, b) - dist(w, a))[0]; if (far !== o) far.hp = 0; }
@@ -328,7 +380,7 @@ function stepZones(w: World, dt: number) {
 function drive(w: World, o: Prop, dt: number) {
   const alongX = o.route === 1, ax = alongX ? o.dir : 0, az = alongX ? 0 : o.dir;
   const busy = (q: { x: number; y: number; z: number }) => { const dx = q.x - o.x, dz = q.z - o.z, f = dx * ax + dz * az; return f > 0.5 && f < 7 && Math.abs(dx * az - dz * ax) < 1.9 && q.y < 2; };
-  const R = T.traffic, city = districtAt(o.x, o.z) === 'downtown' && w.players.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < R.near);
+  const R = T.traffic, here = districtAt(o.x, o.z), city = (here === 'downtown' || here === 'interchange') && w.players.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < R.near);
   const rush = (o.panic = Math.max(0, (o.panic || 0) - dt)) > 0, me = w.players.some(busy);
   if (city) for (const p of w.players) { // stepping out right in front of one is on you
     const dx = p.x - o.x, dz = p.z - o.z, f = dx * ax + dz * az;
@@ -348,7 +400,8 @@ function drive(w: World, o: Prop, dt: number) {
   } else o.stuck = 0;
   o.vx = ax * s; o.vz = az * s; o.x += o.vx * dt; o.z += o.vz * dt; o.y = 0;
   o.angle = Math.atan2(ax, az);
-  const u = alongX ? o.x : o.z, lo = alongX ? -165 : -66, hi = alongX ? 122 : Math.abs(o.x) < 25 ? SHORT : 148; // the Gardens cut two streets short
+  const west = w.area === 'mainland' ? TRAFFIC_WEST.find((t) => t.route === o.route && Math.abs(t.at - (alongX ? o.z : o.x)) < 4) : null;
+  const u = alongX ? o.x : o.z, lo = west ? west.from : alongX ? -165 : -66, hi = west ? west.to : alongX ? 122 : Math.abs(o.x) < 25 ? SHORT : 148; // the Gardens cut two streets short
   if ((u > hi && o.dir > 0) || (u < lo && o.dir < 0)) { o.dir *= -1; if (alongX) o.z += o.dir * -3.4; else o.x += o.dir * 3.4; o.px = o.x; o.pz = o.z; o.vx = o.vz = 0; }
 }
 
@@ -360,7 +413,7 @@ function stepProps(w: World, dt: number) {
     if (o.state !== 'flying') continue;
     o.route = 0;
     const spec = PROP[o.kind], towed = w.players.some((p) => p.id === o.by && p.spT > 0);
-    o.vy -= T.gravity * dt;
+    o.vy -= gravity(w) * dt;
     o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
     o.angle += dt * 5;
     const c = collide(w, o, spec.r);

@@ -1,8 +1,9 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import {
-  BANK, blockRect, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START,
+  BANK, blockRect, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START, WEST,
 } from '../sim/city';
+import { HIGH_ROAD, HQ, LAND_WEST, LINES, LOW_ROAD, ROADS_WX, ROADS_WZ, hasRoadWest, SEA_WEST, SLOPES_WEST, TABLES, VAULT, YARD } from '../sim/mainland';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
 
@@ -59,7 +60,7 @@ function dry(poly: Pt[]): Pt[][] {
 }
 const rect = (x0: number, x1: number, z0: number, z1: number): Pt[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 
-const PAVE: Record<District, number> = { downtown: 0xd8d0c0, docks: 0xb9b2a4, boardwalk: 0xe6c79a, oldtown: 0xd9b79a, foundry: 0xa9a49c, gardens: 0x8fbf6a };
+const PAVE: Record<District, number> = { downtown: 0xd8d0c0, docks: 0xb9b2a4, boardwalk: 0xe6c79a, oldtown: 0xd9b79a, foundry: 0xa9a49c, gardens: 0x8fbf6a, interchange: 0xc4bdb0, railyard: 0x9d9488, heights: 0xd9cfd6 };
 
 export interface CityView { wheel: Mesh; setTrail(spot: number, visible: boolean): void }
 
@@ -96,18 +97,20 @@ export function buildCityView(scene: Scene, m: Materials): CityView {
   for (let x = TRAM_START - 3; x < TRAM_END + 4; x += 1.8) area(x, x + 0.45, -1.3, 1.3, 0.04, 0x474b5b);
   for (let z = -66; z < 156; z += 2) land.slab(128, 142, z, z + 0.14, 0.01, 0x9b7248);
   for (const p of PIERS) for (let z = p.z0; z < p.z1; z += 1.8) land.slab(p.x0, p.x1, z, z + 0.14, 0.04, 0x80603f);
+  mainlandGround(land, area);
   const ground = finish(land.build('ground', scene)); ground.alwaysSelectAsActiveMesh = true;
 
-  const water = new Geo(0).slab(-420, 400, -340, 410, -0.9, 0xffffff).build('water', scene);
+  const water = new Geo(0).slab(-800, 400, -340, 410, -0.9, 0xffffff).build('water', scene);
   water.material = m.water; water.freezeWorldMatrix(); water.alwaysSelectAsActiveMesh = true;
 
   CITY.forEach((b, i) => building(at((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2), b, i));
-  furniture(at);
+  WEST.forEach((b, i) => building(at((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2), b, i + 500));
+  furniture(at); mainlandFurniture(at);
   for (const [k, g] of tiles) if (!g.empty) finish(g.build('tile' + k, scene));
 
   // Soft-edged shadows would cost too much, so each building gets one flat printed shadow.
   const sh = new Geo(0);
-  for (const b of CITY) {
+  for (const b of [...CITY, ...WEST]) {
     if (b.kind === 'ship') continue;
     const pts: Pt[] = [];
     for (const x of [b.x0, b.x1]) for (const z of [b.z0, b.z1]) for (const y of [b.base, b.top]) pts.push([x + SUN.x * y, z + SUN.z * y]);
@@ -256,6 +259,55 @@ function furniture(at: (x: number, z: number) => Geo) {
   for (const x of [TRAM_START - 5, TRAM_END + 5]) at(x, 0).box(x, 0.8, 0, 0.8, 1.6, 3.6, 0xd95d39).box(x, 1.2, 0, 0.9, 0.4, 3.7, 0xf6f1e4);
 }
 
+/** Ground across the bridge: land, streets, pavements and railway lines. */
+function mainlandGround(land: Geo, area: (x0: number, x1: number, z0: number, z1: number, y: number, c: number) => void) {
+  const tone = { city: 0x5b6072, grass: 0x86b562, rock: 0x9a9488 }, low = { city: 0, grass: -0.04, rock: -0.06 };
+  for (const l of LAND_WEST) land.plate(l.pts, low[l.kind], tone[l.kind], 2.4, 0x8b8577);
+  const pave = (x0: number, x1: number, z0: number, z1: number, c: number) => { area(x0 - 0.25, x1 + 0.25, z0 - 0.25, z1 + 0.25, 0.03, 0x77736c); area(x0, x1, z0, z1, 0.05, c); };
+  const X = [-505, ...ROADS_WX, -262], Z = [...ROADS_WZ, 132];
+  for (let i = 0; i < X.length - 1; i++) for (let j = 0; j < Z.length - 1; j++) {
+    const west = X[i] < -368.1, x0 = X[i] + (i ? 5.5 : 0), x1 = X[i + 1] - (i < X.length - 2 ? 5.5 : 0), z0 = Z[j] + 5.5, z1 = Z[j + 1] - (j < Z.length - 2 ? 5.5 : 0);
+    if ((i === 1 || i === 2) && (j === 1 || j === 2)) continue;
+    pave(x0, x1, z0, z1, west ? PAVE.heights : PAVE.interchange);
+  }
+  // Headquarters and its square, under one floor.
+  pave(-486.5, -413.5, -2.5, 72.5, PAVE.heights);
+  for (let u = 0; u < 7; u++) for (let v = 0; v < 12; v++) if ((u + v) % 2) area(-444 + u * 4, -440 + u * 4, 10 + v * 4, 14 + v * 4, 0.07, 0xb58a98);
+  area(-505, -262, -111, -56, 0.03, PAVE.railyard);
+  for (let k = 0; k < 90; k++) { const r = noise(k + 3), x = -500 + r(1) * 232, z = -110 + r(2) * 52; area(x, x + 1 + r(3) * 3, z, z + 0.6 + r(4), 0.035, k % 2 ? 0x8a8176 : 0xaea598); }
+  for (const z of [...LINES.filter((l) => l.kind === 'train').map((l) => l.z), YARD.main]) {
+    for (let x = YARD.west; x < YARD.east; x += 1.8) area(x, x + 0.5, z - 1.5, z + 1.5, 0.045, z === YARD.main ? 0x7a4a38 : 0x5c4a3c);
+    for (const s of [-0.85, 0.85]) area(YARD.west, YARD.east, z + s - 0.1, z + s + 0.1, 0.06, 0xc7ccd6);
+  }
+  const line = 0xf4e7b4, busy = (v: number, list: number[]) => list.some((r) => Math.abs(v - r) < 7.5);
+  ROADS_WX.forEach((x, i) => { for (let j = 0; j < ROADS_WZ.length - 1; j++) if (hasRoadWest(i, j, i, j + 1)) for (let z = ROADS_WZ[j]; z < ROADS_WZ[j + 1]; z += 4) if (!busy(z, ROADS_WZ)) area(x - 0.13, x + 0.13, z, z + 2, 0.03, line); });
+  ROADS_WZ.forEach((z, j) => { for (let i = 0; i < ROADS_WX.length - 1; i++) if (hasRoadWest(i, j, i + 1, j)) for (let x = ROADS_WX[i]; x < ROADS_WX[i + 1]; x += 4) if (!busy(x, ROADS_WX)) area(x, x + 2, z - 0.13, z + 0.13, 0.03, line); });
+  for (let x = -284; x < -254; x += 4) area(x, x + 2, 33.87, 34.13, 0.03, line);
+}
+
+function mainlandFurniture(at: (x: number, z: number) => Geo) {
+  const buoy = (x: number, z: number) => at(x, z).cyl(x, -0.3, z, 0.9, 0.7, 1.2, 7, 0xd95d39).cyl(x, 0.9, z, 0.5, 0.15, 1.4, 6, 0xf6f1e4).box(x, 1.8, z, 0.3, 0.3, 0.3, 0xffd34d, { glow: true }), S = SEA_WEST;
+  for (let x = S.x0; x < -215; x += 24) { buoy(x, S.z0); buoy(x, S.z1); }
+  for (let z = S.z0; z <= S.z1; z += 24) buoy(S.x0, z);
+  // A gate over the end of the bridge.
+  for (const z of [28.6, 39.4]) at(-260, z).box(-260, 4.5, z, 1.6, 9, 1.4, 0x8c2f45).box(-260, 9.4, z, 2, 0.8, 1.8, 0xf6bf26);
+  at(-260, 34).box(-260, 8, 34, 1, 1.8, 10, 0x8c2f45).box(-259.4, 8, 34, 0.2, 1, 7, 0xffe39a, { ink: 0, glow: true });
+  for (const s of SLOPES_WEST) {
+    const g = at(s.x, s.z); g.wedge(s.x, 0, s.z, s.wid, s.top, s.len, 0x9aa1ad, { ry: s.angle });
+    for (let u = -0.4; u < 0.45; u += 0.1) g.box(s.x, s.top * (u + 0.5) + 0.06, s.z + Math.cos(s.angle) * u * s.len, 0.3, 0.06, 1.3, 0xf4e7b4, { ry: s.angle, rx: -Math.atan2(s.top, s.len), ink: 0 });
+  }
+  for (let z = LOW_ROAD.z0 + 3; z < LOW_ROAD.z1; z += 17) if (Math.abs(z - 34) > 6) for (const x of [LOW_ROAD.x0 + 0.7, LOW_ROAD.x1 - 0.7]) at(x, z).box(x, 2.9, z, 1, 5.8, 1, 0x8b97a3).box(x, 1, z, 1.1, 0.5, 1.1, 0xf6bf26, { ink: 0 });
+  for (let x = HIGH_ROAD.x0 + 20; x < HIGH_ROAD.x1; x += 14) if (Math.abs(x + 328) > 6 && Math.abs(x + 288) > 6) for (const z of [HIGH_ROAD.z0 + 0.7, HIGH_ROAD.z1 - 0.7]) at(x, z).box(x, 5.9, z, 1.2, 11.8, 1.2, 0x8b97a3).box(x, 1, z, 1.3, 0.5, 1.3, 0xf6bf26, { ink: 0 });
+  // The Treasury's front.
+  const V = at(VAULT.x, VAULT.z); V.box(VAULT.x, 2.3, VAULT.z - 0.1, 5, 4.6, 0.2, 0x3c4658, { ink: 0.04 }).box(VAULT.x, 5.6, VAULT.z - 0.5, 14, 0.8, 1, 0xf6f1e4).box(VAULT.x, 6.6, VAULT.z - 0.4, 10, 1.2, 0.8, 0xf6f1e4, { taper: 0.6 });
+  for (const s of [-6, -4.2, 4.2, 6]) V.cyl(VAULT.x + s, 2.6, VAULT.z - 0.6, 0.42, 0.36, 5.2, 8, 0xf6f1e4);
+  // Banners down the front of headquarters, and a coin the size of a house on its roof.
+  for (const z of [14, 24, 44, 54]) { const g = at(HQ.x1, z); g.box(HQ.x1 + 0.12, 5, z, 0.14, 6.4, 3, 0xd3423a, { ink: 0.05 }).cyl(HQ.x1 + 0.26, 5.8, z, 0.9, 0.9, 0.1, 10, 0xf6bf26, { rz: Math.PI / 2, ink: 0.03 }); }
+  for (const z of [HQ.bz0 + 0.8, HQ.bz1 - 0.8]) at(HQ.x0, z).cyl(HQ.x0 + 1, HQ.roof + 3, z, 0.18, 0.1, 6, 6, 0x3c4658).box(HQ.x0 + 2.4, HQ.roof + 5, z, 2.6, 1.6, 0.1, 0xd3423a);
+  at(HQ.x0, 34).cyl(HQ.x0 - 0.6, HQ.roof + 4, 34, 4.4, 4.4, 0.8, 16, 0xf6bf26, { rz: Math.PI / 2, ink: 0.1 }).box(HQ.x0 - 0.1, HQ.roof + 4, 34, 0.3, 5, 1, 0x8c2f45, { ink: 0.04 }).box(HQ.x0 - 0.6, HQ.roof, 34, 1.4, 1.2, 3, 0x3c4658);
+  for (const t of TABLES) for (let k = 0; k < 12; k++) { const a = k * 0.5236; at(t.x, t.z).box(t.x + Math.sin(a) * 6.1, 0.12, t.z + Math.cos(a) * 6.1, 1.6, 0.2, 0.5, k % 2 ? 0xf6bf26 : 0x3c4658, { ry: a, ink: 0.03 }); }
+}
+
 function building(g: Geo, b: Box, seed: number) {
   const w = b.x1 - b.x0, d = b.z1 - b.z0, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, h = b.top, rnd = noise(seed);
   const dark = mix(b.color, 0x20243c, 0.45), pale = mix(b.color, 0xffffff, 0.4), glass = 0x3f6f8c, lit = 0xffe39a, accent = [0xd95d39, 0x2f7f86, 0xe3a72f, 0x7a5c99][seed % 4];
@@ -299,10 +351,34 @@ function building(g: Geo, b: Box, seed: number) {
       for (let a = 0; a < 12; a++) g.cyl(x + Math.sin(a * 0.5236) * (w / 2 + 0.7), 2.6, z + Math.cos(a * 0.5236) * (w / 2 + 0.7), 0.3, 0.3, 5.2, 6, 0xf6f1e4);
       return;
     case 'deck':
+      if (d > w) { // runs north and south
+        g.box(x, (b.base + h) / 2, z, w, h - b.base, d, b.color, { ink: 0 }).slab(b.x0 + 0.5, b.x1 - 0.5, b.z0, b.z1, h + 0.02, 0x5b6072);
+        for (let v = b.z0 + 1; v < b.z1 - 1; v += 4) g.slab(x - 0.13, x + 0.13, v, v + 2, h + 0.04, 0xf4e7b4);
+        for (const s of [b.x0 + 0.15, b.x1 - 0.15]) g.box(s, h + 0.35, z, 0.3, 0.7, d, 0xd8d0c0, { ink: 0.04 });
+        return;
+      }
       g.box(x, (b.base + h) / 2, z, w, h - b.base, d, b.color, { ink: 0 }).slab(b.x0, b.x1, b.z0 + 0.5, b.z1 - 0.5, h + 0.02, 0x5b6072);
       for (let u = b.x0 + 1; u < b.x1; u += 4) g.slab(u, u + 2, z - 0.13, z + 0.13, h + 0.04, 0xf4e7b4);
       for (const s of [b.z0 + 0.15, b.z1 - 0.15]) g.box(x, h + 0.35, s, w, 0.7, 0.3, 0xd8d0c0, { ink: 0.04 });
       for (const f of faces.slice(0, 2)) for (let u = -w / 2 + 1; u < w / 2; u += 3) flatOn(f, u, h - 0.6, 1.4, 0.4, 0xe3a72f);
+      return;
+    case 'portal': { // a tunnel mouth at each end
+      body(); trim(dark);
+      const lines = b.top > 15 ? [HIGH_ROAD.z0 + 5] : b.z0 < -90 ? [YARD.main] : [-66, -76], floor = b.top > 15 ? HIGH_ROAD.top : 0;
+      for (const f of faces.slice(2)) for (const l of lines) { const u = (l - z) * -f.nx; boxOn(f, u, floor + 2.3, 0.05, (b.top > 15 ? 9 : 5.4), 4.8, 0.3, pale); flatOn(f, u, floor + 2, b.top > 15 ? 8 : 4.4, 4, 0x14142a, false, 0.24); }
+      return;
+    }
+    case 'hq':
+      body();
+      for (const f of faces) {
+        for (let y = h - 1.6; y > (h > 12 ? 10 : 2); y -= 3) { flatOn(f, 0, y, f.len - 1, 1.5, glass); for (let u = -f.len / 2 + 1; u < f.len / 2; u += 2.4) { flatOn(f, u, y, 0.3, 1.6, dark, false, 0.1); if (rnd(u + y) > 0.7) flatOn(f, u + 1.2, y, 1.5, 1.4, lit, true, 0.1); } }
+        flatOn(f, 0, h - 0.4, f.len, 0.5, 0xf6bf26, false, 0.12); if (h < 12) flatOn(f, 0, 0.6, f.len, 1.2, dark);
+      }
+      g.slab(b.x0 + 0.6, b.x1 - 0.6, b.z0 + 0.6, b.z1 - 0.6, h + 0.03, pale); g.slab(b.x0 + 1.4, b.x1 - 1.4, b.z0 + 1.4, b.z1 - 1.4, h + 0.05, mix(b.color, 0xffffff, 0.25));
+      return;
+    case 'vault':
+      body(); trim(0xf6bf26);
+      for (const f of faces) for (let u = -f.len / 2 + 2; u < f.len / 2 - 1; u += 3) { boxOn(f, u, h / 2, 0.1, 0.8, h - 1, 0.4, pale); if (h > 12) flatOn(f, u + 1.5, h - 2.4, 1, 1.8, lit, true); }
       return;
     case 'ship':
       g.box(x, 1.2, z, w, 6.6, d, b.color, { ink: 0.12 }).box(b.x0 - 3, 1.4, z, 6, 6.4, d * 0.62, b.color, { ink: 0.12, taper: 1.2 }).box(x, 0.2, z, w + 0.1, 0.7, d + 0.1, 0xd3423a, { ink: 0 }).box(x, 4.4, z, w + 0.3, 0.3, d + 0.3, 0xf6f1e4);

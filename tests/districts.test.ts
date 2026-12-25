@@ -223,7 +223,7 @@ it('rooftop rescues never put anyone inside a taller building', () => {
 });
 
 it('offers each new job only when it is not across the map', () => {
-  const next = (x: number, z: number, bag: CrimeKind[]) => { const w = createWorld(5); w.bagT = 1e9; w.solved = 1; w.crimeT = 0; w.bag = bag; place(w, x, z); run(w, 0.1); return w.crimes.map((c) => c.kind); };
+  const next = (x: number, z: number, bag: CrimeKind[]) => { const w = createWorld(5); w.bagT = 1e9; w.solved = 1; w.crimeT = 0; w.bag = bag; w.trail = [{ x, z, kind: '', reward: 'tokens' }]; run(w, 0.1); return w.crimes.map((c) => c.kind); };
   expect(next(120, 130, ['ship', 'chase', 'van'])[0]).toBe('van'); expect(next(SHIP.x, -72, ['ship', 'van'])[0]).toBe('ship');
   expect(next(CANAL_QUARTER.x, 34, ['chase', 'van'])[0]).toBe('chase'); expect(next(120, 130, ['chase'])[0]).toBe('chase'); // better far away than nothing at all
 });

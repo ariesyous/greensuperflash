@@ -1,5 +1,6 @@
 import { T } from '../config/tuning';
-import { CITY, isWater } from './city';
+import { areaOf } from './area';
+import { isWater } from './city';
 import { dropTokens, emit, score } from './combat';
 import { chip } from './grip';
 import type { GameEvent, Player, Prop, World } from './types';
@@ -29,15 +30,15 @@ export function stunt(w: World, id: string, p: { x: number; y: number; z: number
 }
 
 /** Is there a wall close by on both sides? Checked across the direction of travel. */
-export function tight(o: { x: number; y: number; z: number; vx: number; vz: number }) {
+export function tight(w: World, o: { x: number; y: number; z: number; vx: number; vz: number }) {
   const v = Math.hypot(o.vx, o.vz) || 1, sx = o.vz / v, sz = -o.vx / v;
-  const wall = (s: number) => { for (let d = 1.6; d <= T.stunt.gap; d += 0.6) { const x = o.x + sx * s * d, z = o.z + sz * s * d; if (CITY.some((b) => b.top - b.base > 4 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && o.y + 1 < b.top && o.y + 1 > b.base)) return true; } return false; };
+  const { near } = areaOf(w), wall = (s: number) => { for (let d = 1.6; d <= T.stunt.gap; d += 0.6) { const x = o.x + sx * s * d, z = o.z + sz * s * d; if (near.at(x, z).some((i) => { const b = near.boxes[i]; return b.top - b.base > 4 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && o.y + 1 < b.top && o.y + 1 > b.base; })) return true; } return false; };
   return wall(1) && wall(-1);
 }
 
 /** A thrown car, once a step while it is in the air. */
 export function threading(w: World, o: Prop) {
-  if (o.kind !== 'car' || o.threaded || o.by < 0 || Math.hypot(o.vx, o.vz) < 18 || w.tick % 2 || !tight(o)) return;
+  if (o.kind !== 'car' || o.threaded || o.by < 0 || Math.hypot(o.vx, o.vz) < 18 || w.tick % 2 || !tight(w, o)) return;
   o.threaded = true; stunt(w, 'needle', o);
 }
 

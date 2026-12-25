@@ -1,12 +1,14 @@
+import { buildWest, GUNS, hasRoadWest, LAND_WEST, LIFT_R, LIFTS, OUTPOSTS_WEST, ROADS_WX, ROADS_WZ, SHOPS_WEST, SHORE, SLOPES_WEST, TABLE_R, TABLES, TRIALS_WEST } from './mainland';
 import { nextRandom } from './rng';
 
-export type BoxKind = 'tower' | 'office' | 'brick' | 'house' | 'shop' | 'warehouse' | 'container' | 'silo' | 'stack' | 'shed' | 'arcade' | 'hedge' | 'dome' | 'deck' | 'ship' | 'clock' | 'press';
-export type District = 'downtown' | 'docks' | 'boardwalk' | 'oldtown' | 'foundry' | 'gardens';
+export type BoxKind = 'tower' | 'office' | 'brick' | 'house' | 'shop' | 'warehouse' | 'container' | 'silo' | 'stack' | 'shed' | 'arcade' | 'hedge' | 'dome' | 'deck' | 'ship' | 'clock' | 'press' | 'portal' | 'hq' | 'vault';
+export type District = 'downtown' | 'docks' | 'boardwalk' | 'oldtown' | 'foundry' | 'gardens' | 'interchange' | 'railyard' | 'heights';
 export interface Box { x0: number; x1: number; z0: number; z1: number; top: number; base: number; kind: BoxKind; color: number }
 type Pt = [number, number];
 
 export const DISTRICT_NAMES: Record<District, string> = {
   downtown: 'Downtown', docks: 'The Docks', boardwalk: 'Gull Boardwalk', oldtown: 'Canal Quarter', foundry: 'The Foundry', gardens: 'Observatory Gardens',
+  interchange: 'The Interchange', railyard: 'The Railyard', heights: 'Levy Heights',
 };
 
 /** Centre lines of the streets. Blocks sit between them. */
@@ -77,6 +79,7 @@ const nearRoad = (list: number[], v: number) => list.some((r) => Math.abs(r - v)
 
 export function isWater(x: number, z: number): boolean {
   for (const p of PIERS) if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return false;
+  if (x < SHORE) return !LAND_WEST.some((l) => inside(l.pts, x, z));
   for (const [i, c] of CANALS.entries()) if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1) return i === 0 ? !nearRoad(ROADS_Z, z) : !nearRoad(ROADS_X, x);
   return !LAND.some((l) => inside(l.pts, x, z));
 }
@@ -99,6 +102,7 @@ export function districtOf(i: number, j: number): District {
 }
 export function districtAt(x: number, z: number): District {
   const cell = (list: number[], v: number) => { let n = 0; while (n < list.length - 2 && v > list[n + 1]) n++; return n; };
+  if (x < SHORE) return z < -55 ? 'railyard' : x > -368 ? 'interchange' : 'heights';
   if (x > 126) return 'boardwalk';
   return districtOf(cell(ROADS_X, x), cell(ROADS_Z, z));
 }
@@ -144,6 +148,7 @@ const PALETTE: Record<BoxKind, number[]> = {
   house: [0xe8b86d, 0xe59a86, 0x9cc6a5, 0xf0d9a0, 0xa9c4dd, 0xe7a9b4], shop: [0xf2c14e, 0xf08a5d, 0x6cc4a1, 0xe6d5b8, 0x7fc8d8], warehouse: [0x7d8b99, 0xa35d4c, 0x5f7f86],
   container: [0xd95d39, 0x2f7f86, 0xe3a72f, 0x4c6a92, 0x8a9a5b], silo: [0xcfd4d8, 0xb9a88f, 0x9fb0b8], stack: [0x9a5a45, 0x8b6a5c], shed: [0x8b6f5c, 0x6f7a80, 0xa0705a],
   arcade: [0xe85d75, 0x4fb8c4, 0xf2a03d, 0x9b7fd1], hedge: [0x5d9a48, 0x6aa84f], dome: [0xe9e2d0], deck: [0xaab0ba], ship: [0x34506b], clock: [0xd8b48a], press: [0x4b5263],
+  portal: [0x6f6a78, 0x7a7480], hq: [0x8c2f45], vault: [0xb9a88f, 0xc9b896],
 };
 export const TRAM_START = -88;
 export const TRAM_END = 88;
@@ -217,14 +222,21 @@ function buildCity(): Box[] {
   return out.filter((b) => b.x1 - b.x0 > 0.3 && b.z1 - b.z0 > 0.3);
 }
 export const CITY: Box[] = buildCity();
+/** The mainland's buildings, kept apart so the port never has to think about them. */
+export const WEST: Box[] = buildWest((kind, roll) => PALETTE[kind][Math.floor(roll * PALETTE[kind].length * 0.999)]);
+
+/** Nothing is left standing about on a railway line. */
+const onRails = (z: number, pad: number) => [-66, -76, -96].some((t) => Math.abs(z - t) < 1.6 + pad);
 
 /** Is the ground clear of buildings (and dry) in a circle? */
 export function isOpen(x: number, z: number, pad: number): boolean {
-  if (CITY.some((b) => b.base < 3 && x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad)) return false;
-  if (SLOPES.some((s) => {
+  const west = x < SHORE;
+  if ((west ? WEST : CITY).some((b) => b.base < 3 && x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad)) return false;
+  if ((west ? SLOPES_WEST : SLOPES).some((s) => {
     const side = Math.abs(Math.sin(s.angle)) > 0.5;
     return Math.abs(x - s.x) < (side ? s.len : s.wid) / 2 + pad && Math.abs(z - s.z) < (side ? s.wid : s.len) / 2 + pad;
   })) return false;
+  if (west && (LIFTS.some((r) => !r.y && Math.hypot(r.x - x, r.z - z) < LIFT_R + pad) || TABLES.some((t) => Math.hypot(t.x - x, t.z - z) < TABLE_R + pad) || onRails(z, pad))) return false;
   if (RIDES.some((r) => Math.hypot(r.x - x, r.z - z) < RIDE_R + pad)) return false;
   if (MOLTEN.some((m) => x > m.x0 - pad && x < m.x1 + pad && z > m.z0 - pad && z < m.z1 + pad)) return false;
   return !isWater(x, z) && !isWater(x + pad, z) && !isWater(x - pad, z) && !isWater(x, z + pad) && !isWater(x, z - pad);
@@ -237,9 +249,9 @@ export const FIGHT_SPOTS = [
 ];
 /** Levy toll booths squatting on junctions. */
 export const OUTPOSTS = [
-  { x: -85, z: 34 }, { x: 85, z: 34 }, { x: -51, z: -68 }, { x: 122, z: -34 }, { x: -165, z: 34 }, { x: -125, z: 150 }, { x: 51, z: 112 }, { x: 85, z: 150 }, { x: -125, z: -68 }, { x: 51, z: -34 },
+  { x: -85, z: 34 }, { x: 85, z: 34 }, { x: -51, z: -68 }, { x: 122, z: -34 }, { x: -165, z: 34 }, { x: -125, z: 150 }, { x: 51, z: 112 }, { x: 85, z: 150 }, { x: -125, z: -68 }, { x: 51, z: -34 }, ...OUTPOSTS_WEST,
 ];
-export const SHOPS = [{ x: -10, z: 24 }, { x: 133, z: 20 }, { x: -88, z: 100 }, { x: -26, z: 122 }];
+export const SHOPS = [{ x: -10, z: 24 }, { x: 133, z: 20 }, { x: -88, z: 100 }, { x: -26, z: 122 }, ...SHOPS_WEST];
 
 /** Timed gate runs. Each gate is a hoop in the air or on the ground. */
 export const TRIALS: { name: string; x: number; z: number; time: number; gates: { x: number; y: number; z: number }[] }[] = [
@@ -247,46 +259,50 @@ export const TRIALS: { name: string; x: number; z: number; time: number; gates: 
   { name: 'Canal Dash', x: -105, z: 0, time: 5, gates: [22, 50, 80, 100, 130].map((z) => ({ x: -105, y: 0, z })).concat([{ x: -105, y: 0, z: 172 }, { x: -60, y: 0, z: 182 }]) },
   { name: 'Harbor Hoops', x: 26, z: -73, time: 6, gates: [[26, 8, -88], [50, 14, -104], [90, 16, -98], [124, 18, -80], [135, 14, -48], [135, 9, -10]].map(([x, y, z]) => ({ x, y, z })) },
   { name: 'High Rise', x: -17, z: 20, time: 6, gates: [[-34, 12, 17], [-51, 18, 2], [-34, 24, -17], [0, 26, -17], [34, 20, -17], [34, 12, 17]].map(([x, y, z]) => ({ x, y, z })) },
+  ...TRIALS_WEST,
 ];
 
 /** Things the Levy has put up to charge, watch or nag people. All of it can be smashed, and stays smashed for the run. */
 export interface Fixture { kind: 'meter' | 'camera' | 'billboard'; x: number; y: number; z: number; /** Which way it faces. */ a: number; /** Half its width, and its height. */ r: number; h: number }
 
-function putUp(): Fixture[] {
-  const r = { rng: 4711 }, out: Fixture[] = [], busy = [...GLOVE_SPOTS, ...SHOPS, ...TRIALS, ...OUTPOSTS.map((o) => ({ x: o.x + 6.5, z: o.z + 6.5 }))];
+function putUp(seed: number, RX: number[], RZ: number[], road: typeof hasRoad, boxes: Box[]): Fixture[] {
+  const r = { rng: seed }, out: Fixture[] = [], busy = [...GLOVE_SPOTS, ...SHOPS, ...TRIALS, ...OUTPOSTS.map((o) => ({ x: o.x + 6.5, z: o.z + 6.5 }))];
   const add = (kind: Fixture['kind'], x: number, z: number, a: number, y = 0) => {
     if (!y && (!isOpen(x, z, 0.6) || busy.some((q) => Math.hypot(q.x - x, q.z - z) < 4.5))) return;
     if (out.some((q) => Math.hypot(q.x - x, q.z - z) < (kind === 'billboard' ? 26 : 3))) return;
     out.push({ kind, x, y, z, a, ...{ meter: { r: 0.45, h: 1.9 }, camera: { r: 0.5, h: 4.6 }, billboard: { r: 2, h: 4.4 } }[kind] });
   };
   // A row beside the starting street and another at the far end of the alley, so there is something to break at once.
-  for (const x of [-9, -5, 5, 9]) { add('meter', x, -28.4, Math.PI); add('meter', x, -5.6, 0); }
-  add('camera', 6, 6, Math.PI * 0.75);
+  if (boxes === CITY) {
+    for (const x of [-9, -5, 5, 9]) { add('meter', x, -28.4, Math.PI); add('meter', x, -5.6, 0); }
+    add('camera', 6, 6, Math.PI * 0.75);
+  }
   // Parking meters in short rows along the kerb.
-  for (let i = 0; i < ROADS_X.length; i++) for (let j = 0; j < ROADS_Z.length; j++) for (const across of [0, 1]) {
+  for (let i = 0; i < RX.length; i++) for (let j = 0; j < RZ.length; j++) for (const across of [0, 1]) {
     const i2 = i + across, j2 = j + 1 - across;
-    if (i2 >= ROADS_X.length || j2 >= ROADS_Z.length || !hasRoad(i, j, i2, j2)) continue;
-    const roll = nextRandom(r), side = nextRandom(r) < 0.5 ? 5.7 : -5.7, mx = (ROADS_X[i] + ROADS_X[i2]) / 2, mz = (ROADS_Z[j] + ROADS_Z[j2]) / 2;
+    if (i2 >= RX.length || j2 >= RZ.length || !road(i, j, i2, j2)) continue;
+    const roll = nextRandom(r), side = nextRandom(r) < 0.5 ? 5.7 : -5.7, mx = (RX[i] + RX[i2]) / 2, mz = (RZ[j] + RZ[j2]) / 2;
     if (roll < 0.2) for (const k of [-4.5, 0, 4.5]) if (across) add('meter', mx + k, mz + side, side > 0 ? Math.PI : 0); else add('meter', mx + side, mz + k, side > 0 ? -Math.PI / 2 : Math.PI / 2);
   }
   // Cameras watching the junctions.
-  for (const x of ROADS_X) for (const z of ROADS_Z) {
+  for (const x of RX) for (const z of RZ) {
     const roll = nextRandom(r), sx = nextRandom(r) < 0.5 ? 1 : -1, sz = nextRandom(r) < 0.5 ? 1 : -1;
     if (roll < 0.4) add('camera', x + sx * 6, z + sz * 6, Math.atan2(-sx, -sz));
   }
   // Billboards on low roofs, facing the nearest street. A reason to go up.
-  for (const b of CITY) {
-    if (b.base || b.top < 4 || b.top > 15 || b.kind === 'dome' || b.kind === 'silo' || b.kind === 'stack' || b.kind === 'press' || nextRandom(r) > 0.6) continue;
+  for (const b of boxes) {
+    if (b.base || b.top < 4 || b.top > 15 || b.kind === 'portal' || b.kind === 'hq' || b.kind === 'vault' || b.kind === 'dome' || b.kind === 'silo' || b.kind === 'stack' || b.kind === 'press' || nextRandom(r) > 0.6) continue;
     const gap = (list: number[], v: number) => Math.min(...list.map((q) => Math.abs(q - v))), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
     const [side] = [
-      { d: gap(ROADS_X, b.x0), x: b.x0 + 0.9, z: cz, a: -Math.PI / 2, wide: b.z1 - b.z0 }, { d: gap(ROADS_X, b.x1), x: b.x1 - 0.9, z: cz, a: Math.PI / 2, wide: b.z1 - b.z0 },
-      { d: gap(ROADS_Z, b.z0), x: cx, z: b.z0 + 0.9, a: Math.PI, wide: b.x1 - b.x0 }, { d: gap(ROADS_Z, b.z1), x: cx, z: b.z1 - 0.9, a: 0, wide: b.x1 - b.x0 },
+      { d: gap(RX, b.x0), x: b.x0 + 0.9, z: cz, a: -Math.PI / 2, wide: b.z1 - b.z0 }, { d: gap(RX, b.x1), x: b.x1 - 0.9, z: cz, a: Math.PI / 2, wide: b.z1 - b.z0 },
+      { d: gap(RZ, b.z0), x: cx, z: b.z0 + 0.9, a: Math.PI, wide: b.x1 - b.x0 }, { d: gap(RZ, b.z1), x: cx, z: b.z1 - 0.9, a: 0, wide: b.x1 - b.x0 },
     ].filter((q) => q.wide >= 5.5).sort((p, q) => p.d - q.d);
-    if (side && side.d < 9 && !CITY.some((q) => q.top > b.top && side.x > q.x0 - 2 && side.x < q.x1 + 2 && side.z > q.z0 - 2 && side.z < q.z1 + 2)) add('billboard', side.x, side.z, side.a, b.top);
+    if (side && side.d < 9 && !GUNS.some((g) => Math.hypot(g.x - side.x, g.z - side.z) < 4) && !boxes.some((q) => q.top > b.top && side.x > q.x0 - 2 && side.x < q.x1 + 2 && side.z > q.z0 - 2 && side.z < q.z1 + 2)) add('billboard', side.x, side.z, side.a, b.top);
   }
   return out;
 }
-export const FIXTURES: Fixture[] = putUp();
+/** The port's come first. The mainland's follow, so a run that never crosses the bridge cannot tell they are there. */
+export const FIXTURES: Fixture[] = [...putUp(4711, ROADS_X, ROADS_Z, hasRoad, CITY), ...putUp(5150, ROADS_WX, ROADS_WZ, hasRoadWest, WEST)];
 
 /** Gantry cranes along the quay. Each one swings a box between the street and the water. */
 export const CRANES = [-66, -27, 30, 70].map((x) => ({ x, z: -75 }));

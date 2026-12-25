@@ -20,6 +20,8 @@ The Levy charges Port Meridian for everything, and the bar at the top shows thei
 6. The Adjuster crashes up to three jobs, ready for the move you use most. Beat them on the last visit to win a unique power.
 7. With the grip gone, after seven to nine jobs and two lieutenants, one of two bosses arrives: the Toll Collector, or the Impounder, a car crusher that walks.
 
+Beat the boss and you choose: cash out with the win, or cross the bridge (see below).
+
 Every job decides one of six districts. Win and it is free: you heal faster there, and each free district weakens the boss. Fail, or leave a call too long, and the Levy moves back in, rebuilds and tightens its grip. Three failed jobs are a Final Notice: the boss comes early, tougher, and three knockouts end the run. Beating a lieutenant clears one notice.
 
 Every district has its own toys and its own job. At the Docks, cranes drop their box on anyone who lingers underneath, crooks included, and a smuggler's ship has to be boarded and stopped before it leaves the bay. In the Canal Quarter, awnings and washing lines bounce you up to the roofs, where a cat burglar has to be caught three times. The Foundry has troughs of molten metal to knock crooks into, and a coin press to shut down before the pressure blows it. Downtown has traffic that does not brake for crooks, and a bank heist that turns into a van chase. On the Boardwalk, teacups fling you the way you are heading and high strikers shoot you straight up, and riders have to be caught off a runaway Ferris wheel. The Gardens have sprinklers that send crooks sprawling, two hedge mazes with tokens in the middle, and a protest march to see safely across.
@@ -28,9 +30,47 @@ Now and then the third upgrade on offer is a devil's bargain, with a lot of powe
 
 The city reacts. People run, cheer and film, and a crowd fills your Merge meter faster. Drivers honk, panic and bail out, and wrecks explode. The city also remembers: burnt-out wrecks and scorch marks stay, and districts come to love or fear you. Nine stunts pay tokens, listed in the pause menu.
 
-Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Winning unlocks up to five Surcharge levels, and each adds a rule of its own, from tighter deadlines to two lieutenants at once. Progress is saved in your browser.
+Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Progress is saved in your browser.
 
 Repeating one move makes it weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
+
+## Across the bridge
+
+Crossing takes your upgrades and your stars to the mainland, which is about as large as the port and tougher. Lose there and you still keep the first win. Beat the Chief Collector and you earn a bonus on top. Only Classic runs can cross.
+
+- **The Interchange**: lorries circle the stacked highways without stopping. Ride them, or knock crooks in front of them. A toll convoy has to be stopped before it reaches headquarters.
+- **The Railyard**: freight trains run through, and turntables fling whatever stands on them. A runaway train has to be uncoupled one wagon at a time, from the back.
+- **Levy Heights**: rooftop guns fire at you until you smash them, and then they work for you. The treasury has alarms to smash before its vault can be cracked.
+- **The Chief Collector** fights on the forecourt, then the terrace, then the roof of Levy headquarters. Teal launch pads take you up after them. They tire after a few attacks, and that is the time to hit back.
+
+## Modes
+
+Everything above is a **Classic** run. Pick another on the title screen:
+
+- **Rampage**: three minutes, no jobs, pure destruction. Stars come fast and each new one is an upgrade. Long chains win a little more time, knockouts cost some, and whatever you smash goes back up once you are out of sight.
+- **Endless**: beat the boss and the Levy retakes the city, tougher each round, while you keep your upgrades. Three knockouts end it.
+- **Boss rush**: three lieutenants, the Adjuster and both bosses in a row, with an upgrade after each. Your fastest win is kept.
+- **Daily**: the same city, hero and rules for everyone, new at midnight UTC, with every upgrade unlocked. Only your first try counts, and leaving uses it up. After that it is practice. The result can be copied to send to friends. Nothing is uploaded and scores are not checked.
+
+Each mode keeps its own best score, and all but Daily can be played together.
+
+## Difficulty
+
+Pick **Relaxed**, **Standard**, **Hard** or **Brutal** on the title screen, or mix your own from twelve rules under **Custom**. All of it is open from the start. Harder rules pay more points and reputation. On every setting but Relaxed, running out of knockouts ends the run.
+
+Chaos also earns wanted stars. Every star pays more points and tokens, and sends more after you:
+
+1. Bigger crews
+2. Tougher crooks who give less warning
+3. Response squads, even between jobs
+4. Collectors, who fly after you over roofs and water and dive at you
+5. A lieutenant, who hunts you until one of you goes down. Win for an extra upgrade
+
+Lie low to cool off. A knockout costs you two stars, and stars never drop below what your finished jobs have earned.
+
+## Run codes
+
+Every run has a code, shown on the pause and results screens. It holds the city, the mode, the rules and the upgrades on offer, so anyone who types it in, or opens the link, gets the same jobs, upgrades, lieutenants and boss. The streets are always the same, but the day is not: some cities have a night shift, light gravity, gridlock, a street festival or barrels everywhere.
 
 ## Playing together
 
@@ -58,6 +98,7 @@ Two browsers are introduced by PeerJS's free public service and then connect to 
 npm install
 npm run dev      # play locally
 npm test         # simulation tests, including bots that finish full runs
+npm run sweep    # bots play every hero on Standard and Hard, and count who wins
 npm run build    # type check and build to dist/
 ```
 

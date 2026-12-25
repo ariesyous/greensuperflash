@@ -6,19 +6,19 @@ import { heal, hurtPlayer, strike } from '../src/sim/combat';
 import { noticesMax, startCrime } from '../src/sim/crimes/crimes';
 import { spawnEnemy } from '../src/sim/enemies/levy';
 import { loosen, tighten } from '../src/sim/grip';
-import { SURCHARGES } from '../src/sim/surcharge';
-import { DISTRICTS } from '../src/sim/turf';
+import type { Rules } from '../src/sim/surcharge';
+import { districtsOf } from '../src/sim/turf';
 import { byId, openOffer, START_POOL, takeOffer, UPGRADES } from '../src/sim/upgrades';
 import { Btn, type Crime, type World } from '../src/sim/types';
 import { createWorld, step } from '../src/sim/world';
 import { input, place, quiet, run } from './helpers';
 
-const still = (heat = 0) => { const w = quiet(); w.bagT = 1e9; w.heat = heat; return w; };
+const still = (rules: Rules = {}) => { const w = quiet(); w.bagT = 1e9; w.rules = rules; return w; };
 /** A job that is over as soon as the clock is looked at: every meter smashed, or no time left. */
 const settle = (w: World, won: boolean): Crime => { const c = startCrime(w, 'locks'); w.enemies = []; if (won) c.spots.forEach((s) => { s.done = true; }); else c.limit = 0; run(w, 0.1); expect(c.state).toBe(won ? 'won' : 'lost'); return c; };
 
 describe('territory', () => {
-  it('covers the whole city', () => { expect(new Set(FIXTURES.map((f) => districtAt(f.x, f.z))).size).toBe(6); expect(DISTRICTS.length).toBe(6); });
+  it('covers the whole city', () => { expect(new Set(FIXTURES.map((f) => districtAt(f.x, f.z))).size).toBe(9); expect(districtsOf(quiet()).length).toBe(6); });
   it('is won with a job, and the district stays free', () => { const w = still(), c = settle(w, true); expect(w.free).toEqual([c.home]); expect(w.grip).toBeCloseTo(100 - T.grip.job); expect(w.notices).toBe(0); });
   it('is lost again with a failed job there, and the Levy rebuilds what nobody is looking at', () => {
     const w = still(); w.grip = 50; const c = startCrime(w, 'locks'); w.enemies = []; w.free = [c.home]; c.limit = 0;
@@ -35,13 +35,13 @@ describe('territory', () => {
   });
   it('never goes past full, and never comes back once broken', () => { const w = still(); tighten(w, 50); expect(w.grip).toBe(100); w.act = 2; loosen(w, 100); expect(w.grip).toBe(0); tighten(w, 20); expect(w.grip).toBe(0); });
   it('pays once for freeing every district', () => {
-    const w = still(); w.free = DISTRICTS.filter((d) => d !== 'foundry'); const c = startCrime(w, 'locks'); c.home = 'foundry'; c.spots.forEach((s) => { s.done = true; }); w.enemies = [];
+    const w = still(); w.free = districtsOf(w).filter((d) => d !== 'foundry'); const c = startCrime(w, 'locks'); c.home = 'foundry'; c.spots.forEach((s) => { s.done = true; }); w.enemies = [];
     run(w, 0.1); expect(w.free.length).toBe(6); expect(w.swept).toBe(true); expect(w.picks).toBe(2); expect(w.meter).toBe(100);
   });
   it('heals you faster at home and weakens the boss', () => {
     const go = (free: boolean) => { const w = still(), p = place(w, 0, 17); if (free) w.free = [districtAt(0, 17)]; p.hp = 20; p.hurtT = 99; run(w, 2); return p.hp - 20; };
     expect(go(true)).toBeCloseTo(go(false) * T.turf.regen, 1);
-    const core = (n: number) => { const w = still(); w.free = DISTRICTS.slice(0, n); startBoss(w, 'toll'); return w.boss!.coreMax; }; expect(core(6)).toBeLessThan(core(0) * 0.8);
+    const core = (n: number) => { const w = still(); w.free = districtsOf(w).slice(0, n); startBoss(w, 'toll'); return w.boss!.coreMax; }; expect(core(6)).toBeLessThan(core(0) * 0.8);
   });
 });
 
@@ -58,21 +58,20 @@ describe('Final Notice', () => {
     };
     const a = go(true); expect(a.w.phase).toBe('lost'); expect(a.seen.some((e) => e.k === 'beaten')).toBe(true); expect(go(false).w.phase).toBe('boss');
   });
-  it('can still be won', () => { const w = still(), p = place(w, 0, -8); w.final = true; startBoss(w, 'impound'); run(w, 3, () => { p.hp = 100; return input(); }); w.chances = 1; w.boss!.tanks = [0, 0, 0, 0]; run(w, 0.1); w.boss!.core = 1; strike(w, p, w.boss!.x, 2, w.boss!.z, 2, 50, 0, null, null, 4, 'slam'); run(w, 5); expect(w.phase).toBe('won'); });
+  it('can still be won', () => { const w = still(), p = place(w, 0, -8); w.final = true; startBoss(w, 'impound'); run(w, 3, () => { p.hp = 100; return input(); }); w.chances = 1; w.boss!.tanks = [0, 0, 0, 0]; run(w, 0.1); w.boss!.core = 1; strike(w, p, w.boss!.x, 2, w.boss!.z, 2, 50, 0, null, null, 4, 'slam'); run(w, 5); expect(w.phase).toBe('boss'); step(w, [input({ pick: 0 })]); expect(w.phase).toBe('won'); });
   it('knockouts in the city cost ground, not the run', () => { const w = still(), p = place(w, 0, 17); w.grip = 50; for (let n = 0; n < 5; n++) { p.ko = p.invuln = 0; p.hp = 1; hurtPlayer(w, p, 50, 0, 0, 0); } expect(w.grip).toBeCloseTo(50 + 5 * T.turf.ko); expect(w.phase).toBe('city'); });
 });
 
-describe('Surcharge', () => {
-  it('has a rule for each of its five levels', () => { expect(SURCHARGES.length).toBe(5); });
-  it('1: less time on the clock', () => { const lim = (h: number) => { const w = still(h); return startCrime(w, 'blimp').limit; }; expect(lim(1)).toBeCloseTo(lim(0) * T.surcharge.time); });
-  it('2: a bruiser at every booth', () => { const go = (h: number) => { const w = still(h), o = OUTPOSTS[0]; place(w, o.x, o.z - 12); run(w, 0.1); return w.enemies.some((e) => e.kind === 'bruiser'); }; expect(go(2)).toBe(true); expect(go(1)).toBe(false); });
-  it('3: wounds close only on free ground', () => { const go = (free: boolean) => { const w = still(3), p = place(w, 0, 17); if (free) w.free = [districtAt(0, 17)]; p.hp = 20; p.hurtT = 99; run(w, 1); return p.hp; }; expect(go(false)).toBe(20); expect(go(true)).toBeGreaterThan(25); });
-  it('4: the second duel is against both, and both must fall', () => {
-    const w = still(4); startCrime(w, 'duel'); expect(w.enemies.length).toBe(1); w.enemies = []; run(w, 0.1); w.crimes = [];
+describe('the first five rules', () => {
+  it('Rush hour: less time on the clock', () => { const lim = (r: Rules) => startCrime(still(r), 'blimp').limit; expect(lim({ rush: 1 })).toBeCloseTo(lim({}) * T.surcharge.time); });
+  it('Tough patrols: a bruiser at every booth', () => { const go = (r: Rules) => { const w = still(r), o = OUTPOSTS[0]; place(w, o.x, o.z - 12); run(w, 0.1); return w.enemies.some((e) => e.kind === 'bruiser'); }; expect(go({ patrols: 1 })).toBe(true); expect(go({ rush: 1 })).toBe(false); });
+  it('No sick pay: wounds close only on free ground', () => { const go = (free: boolean) => { const w = still({ sick: 1 }), p = place(w, 0, 17); if (free) w.free = [districtAt(0, 17)]; p.hp = 20; p.hurtT = 99; run(w, 1); return p.hp; }; expect(go(false)).toBe(20); expect(go(true)).toBeGreaterThan(25); });
+  it('Rematch: the second duel is against both, and both must fall', () => {
+    const w = still({ rematch: 1 }); startCrime(w, 'duel'); expect(w.enemies.length).toBe(1); w.enemies = []; run(w, 0.1); w.crimes = [];
     const c = startCrime(w, 'duel'), both = w.enemies.filter((e) => e.kind === 'lieutenant'); expect(new Set(both.map((e) => e.variant)).size).toBe(2);
     both[0].state = 'down'; both[0].t = 0; run(w, 0.1); expect(c.state).toBe('active'); both[1].state = 'down'; both[1].t = 0; run(w, 0.1); expect(c.state).toBe('won'); expect(w.act).toBe(2);
   });
-  it('5: two notices are enough, and every boss can end the run', () => { const w = still(5); expect(noticesMax(w)).toBe(2); startBoss(w, 'toll'); expect(w.chances).toBe(T.notice.chances); });
+  it('No mercy: two notices are enough, and every boss can end the run', () => { const w = still({ mercy: 1 }); expect(noticesMax(w)).toBe(2); startBoss(w, 'toll'); expect(w.chances).toBe(T.notice.chances); });
 });
 
 describe("devil's bargains", () => {

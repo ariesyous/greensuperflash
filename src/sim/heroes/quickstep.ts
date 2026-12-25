@@ -1,4 +1,5 @@
 import { T } from '../../config/tuning';
+import { gravity } from '../conditions';
 import { aimAt, emit, hurtEnemy, strike, targets } from '../combat';
 import { Btn, type InputFrame, type Player, type World } from '../types';
 import { lv } from '../upgrades';
@@ -22,7 +23,7 @@ export function stepQuickstep(w: World, p: Player, i: InputFrame, pressed: numbe
       p.vx = d.x * s; p.vz = d.z * s; p.vy = Math.min(p.vy, 4);
       if (lv(w, 'skip') && p.hits.length) { p.vy = 11; p.ground = false; } // bounce on to the next one
     }
-  } else if (p.dodgeT > 0) p.vy -= T.gravity * dt;
+  } else if (p.dodgeT > 0) p.vy -= gravity(w) * dt;
   else if (p.wall) {
     p.wallSpeed -= Q.wallDrain * dt;
     p.vy = p.wallSpeed * 0.8;
@@ -34,7 +35,7 @@ export function stepQuickstep(w: World, p: Player, i: InputFrame, pressed: numbe
     } else if (p.wallSpeed < 5 || Math.hypot(i.mx, i.mz) < 0.2) p.wall = false;
   } else {
     drive(p, i, p.ground ? Q : { ...Q, grip: 2.4, friction: 6 }, dt, Q.burst, Q.burstUntil);
-    p.vy -= T.gravity * dt;
+    p.vy -= gravity(w) * dt;
     if (pressed & Btn.Jump && p.ground) {
       p.vy = Q.jump + speedOf(p) * 0.1; p.ground = false;
       emit(w, 'jump', p.x, p.y, p.z);

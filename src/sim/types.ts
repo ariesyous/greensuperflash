@@ -1,5 +1,10 @@
+import type { AreaId } from './area';
 import type { District } from './city';
+import type { Condition } from './conditions';
+import type { Gun } from './guns';
 import type { Crane } from './rigging';
+import type { Bout, Mode } from './modes';
+import type { Rules } from './surcharge';
 
 export type BaseHero = 'quickstep' | 'tonnage' | 'plumbline';
 export type HeroKind = BaseHero | 'freight';
@@ -70,7 +75,7 @@ export interface Player extends Body {
 /** What kind of move landed a hit. Repeating one makes it weaker, mixing them makes them stronger. */
 export type Tag = 'dash' | 'air' | 'slip' | 'throw' | 'punch' | 'slam' | 'charge' | 'counter' | 'draft' | 'ram' | 'burn' | 'env' | 'beam' | 'tool';
 
-export type EnemyKind = 'attendant' | 'booter' | 'bruiser' | 'barrier' | 'drone' | 'charger' | 'clerk' | 'repo' | 'coner' | 'lieutenant';
+export type EnemyKind = 'attendant' | 'booter' | 'bruiser' | 'barrier' | 'drone' | 'charger' | 'clerk' | 'repo' | 'coner' | 'collector' | 'lieutenant';
 export interface Enemy extends Body {
   kind: EnemyKind; hp: number; max: number; facing: number;
   state: 'chase' | 'windup' | 'recover' | 'stun' | 'held' | 'flung' | 'down' | 'charge';
@@ -128,7 +133,7 @@ export interface Zone { x: number; y: number; z: number; r: number; t: number; l
 }
 export interface Pickup { id: number; x: number; y: number; z: number; kind: 'token' | 'snack'; t: number }
 
-export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase' | 'press' | 'heist' | 'wheel' | 'march';
+export type CrimeKind = 'van' | 'shakedown' | 'tram' | 'locks' | 'roofs' | 'blimp' | 'party' | 'parcel' | 'duel' | 'ship' | 'chase' | 'press' | 'heist' | 'wheel' | 'march' | 'convoy' | 'runaway' | 'breakin';
 export type Twist = '' | 'rush' | 'drones' | 'volatile';
 export type Reward = 'hero' | 'glove' | 'tokens' | 'merge';
 export interface Crime {
@@ -153,15 +158,17 @@ export interface Crime {
   spots: { x: number; y: number; z: number; done: boolean; hp?: number }[];
 }
 
-export type BossKind = 'toll' | 'impound';
+export type BossKind = 'toll' | 'impound' | 'chief';
 export interface Boss {
-  /** `dx`, `dz` and `again` steer the Impounder's charge. `rise` counts how often it has got back up. */
+  /** `dx`, `dz` and `again` steer a charge. `rise` counts how often the Impounder has got back up, or which floor the Chief Collector is on. */
   kind: BossKind; dx: number; dz: number; again: number; rise: number;
-  id: number; x: number; z: number; px: number; pz: number; angle: number;
+  id: number; x: number; y: number; z: number; px: number; py: number; pz: number; angle: number;
   tanks: number[]; core: number; tankMax: number; coreMax: number; hurt: number;
-  state: 'intro' | 'walk' | 'sweepWarn' | 'sweep' | 'coins' | 'stompWarn' | 'stomp' | 'stagger' | 'dead' | 'rushWarn' | 'rush' | 'pull' | 'down';
+  state: 'intro' | 'walk' | 'sweepWarn' | 'sweep' | 'coins' | 'stompWarn' | 'stomp' | 'stagger' | 'dead' | 'rushWarn' | 'rush' | 'pull' | 'down' | 'leap';
   t: number; next: number; arm: number; ring: number; ringHit: number[];
-  coins: { x: number; z: number; t: number }[];
+  coins: { x: number; z: number; t: number; y?: number }[];
+  /** Overtime bosses only: whether a second shock ring is still to come, and seconds until help arrives. */
+  echo: boolean; help: number;
 }
 
 export type EventKind =
@@ -174,7 +181,10 @@ export type EventKind =
   | 'freed' | 'retake' | 'final' | 'beaten' | 'bargain' | 'join' | 'leave'
   | 'creak' | 'cargo' | 'bounce' | 'horn' | 'engine' | 'giveslip'
   | 'sizzle' | 'press' | 'steam' | 'alarm' | 'getaway'
-  | 'whirl' | 'soak' | 'motor' | 'breach' | 'chant';
+  | 'whirl' | 'soak' | 'motor' | 'breach' | 'chant'
+  | 'tick' | 'timeup' | 'extra' | 'round' | 'bout' | 'boutWon'
+  | 'bridge' | 'cross' | 'leap' | 'tired' | 'gun' | 'turned' | 'toppled' | 'uncouple' | 'disarm'
+  | 'star' | 'cool' | 'squad' | 'collector' | 'hunter' | 'hunterDown';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
@@ -186,6 +196,8 @@ export interface World {
   fans: number;
   crimes: Crime[]; boss: Boss | null; cranes: Crane[];
   gloveSpot: number; gloveFound: boolean;
+  /** Which side of the bridge this is, the score a first win was worth, or -1 before there is one, and the rooftop guns over there. */
+  area: AreaId; banked: number; guns: Gun[];
   score: number; combo: number; comboT: number; bestCombo: number;
   style: number; moves: Tag[]; bestStyle: number;
   meter: number; solved: number; lost: number; act: number; crimeT: number; bag: CrimeKind[]; bossT: number;
@@ -197,10 +209,22 @@ export interface World {
   chooser: number;
   outposts: { spawned: boolean; done: boolean }[];
   trial: { i: number; gate: number; t: number } | null; trialsDone: boolean[];
-  heat: number;
+  /** The extra rules this run is played under, and what sort of day it is. */
+  rules: Rules; sky: Condition;
+  /** What kind of run this is, what it has to keep track of, and which day's run it is, or 0. */
+  mode: Mode; bout: Bout; day: number;
+  /** Knockouts left before the whole run is over, or -1 when they are not being counted. */
+  lives: number;
+  /** How badly the Levy wants the heroes gone. `level` runs from 0 to just under 6, whole numbers being stars. `calm` is how long since anyone
+   *  caused trouble, `squad` and `hunt` count down to the next arrivals, and `hunter` is the id of the lieutenant on their trail, or 0. */
+  wanted: { level: number; shown: number; calm: number; squad: number; hunt: number; hunter: number; beaten: number };
+  /** How many calls, bags of jobs and upgrade offers there have been. Each gets its own random stream, so the same seed gives the same run. */
+  calls: number; bags: number; offers: number;
+  /** Where the last few calls were. The next one is placed by these, not by where the heroes happen to be. */
+  trail: { x: number; z: number; kind: CrimeKind | ''; reward: Reward }[];
   /** The Levy's hold on the city, 100 down to 0, and how much of that came from plain smashing. */
   grip: number; havoc: number;
-  /** Districts the Levy has been thrown out of, and whether all six have been free at once. */
+  /** Districts the Levy has been thrown out of, and whether all of them have been free at once. */
   free: District[]; swept: boolean;
   /** Failed jobs held against you. Too many and `final` brings the boss early. */
   notices: number; final: boolean;

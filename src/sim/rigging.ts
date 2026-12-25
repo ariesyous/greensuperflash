@@ -1,4 +1,5 @@
 import { T } from '../config/tuning';
+import { gravity } from './conditions';
 import { BOUNCERS, type Bouncer, CRANES, isMolten, isWater, MOLTEN, rideAt, SPRINKLERS } from './city';
 import { floorAt, toLocal } from './collision';
 import { blast, emit, hurtEnemy, hurtPlayer } from './combat';
@@ -21,7 +22,7 @@ export function stepCranes(w: World, dt: number) {
       if (w.players.some((p) => p.ko <= 0 && p.rider < 0 && p.y < C.y - 3 && Math.hypot(p.x - x, p.z - c.z) < C.trip)) { c.state = 'warn'; c.t = 0; c.by = -1; emit(w, 'creak', x, c.y, c.z); }
     } else if (c.state === 'warn') { if (c.t > C.warn) { c.state = 'fall'; c.t = 0; } }
     else if (c.state === 'fall') {
-      c.y -= (6 + c.t * T.gravity * 1.6) * dt;
+      c.y -= (6 + c.t * gravity(w) * 1.6) * dt;
       const f = floorAt(w, x, c.z, Math.max(0.1, c.y), 1);
       if (c.y <= f) land(w, c, x, f);
     } else if (c.t > C.hoist) { c.state = 'hang'; c.t = 0; c.y = C.y; }

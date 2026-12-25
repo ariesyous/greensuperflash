@@ -3,6 +3,8 @@ import { PLAZA } from './city';
 import { emit, hurtEnemy, hurtPlayer } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { nextRandom, range } from './rng';
+import { layMine } from './mines';
+import { rule } from './surcharge';
 import type { Boss, Player, World } from './types';
 import { isOpenCore } from './weak';
 
@@ -16,7 +18,7 @@ const go = (b: Boss, s: Boss['state']) => { b.state = s; b.t = 0; };
 export function stepImpounder(w: World, b: Boss, near: Player | null, nd: number, dt: number) {
   const hurtNear = (x: number, z: number, r: number, dmg: number, kb: number) => { for (const p of w.players) { const d = Math.hypot(p.x - x, p.z - z); if (d < r && p.y < 3.4) hurtPlayer(w, p, dmg, (p.x - x) / (d + 0.1), (p.z - z) / (d + 0.1), kb); } };
   if (isOpenCore(b) && b.state !== 'down' && b.state !== 'dead') { go(b, 'down'); b.coins = []; b.ring = -1; emit(w, 'shock', b.x, 0.3, b.z, 9); }
-  const wild = b.core < b.coreMax * 0.5;
+  const late = rule(w, 'overtime') > 0, wild = late || b.core < b.coreMax * 0.5;
 
   switch (b.state) {
     case 'intro': if (b.t > 2.6) go(b, 'walk'); break;
@@ -41,6 +43,7 @@ export function stepImpounder(w: World, b: Boss, near: Player | null, nd: number
       hurtNear(b.x + b.dx * 2, b.z + b.dz * 2, I.r + 1, I.rushDmg, 30);
       for (const e of w.enemies) if (e.state !== 'down' && Math.hypot(e.x - b.x, e.z - b.z) < I.r + 1) hurtEnemy(w, e, 90, b.dx, b.dz, 26);
       if (b.t > I.rushTime) {
+        if (late) for (let n = 0; n < 3; n++) layMine(w, b.x + b.dz * (n - 1) * 5, b.z - b.dx * (n - 1) * 5); // overtime: it drops cones as it goes
         // Now and then it cannot stop itself coming straight back.
         if (wild && near && b.again < 1) { b.again++; b.dx = (near.x - b.x) / (nd || 1); b.dz = (near.z - b.z) / (nd || 1); go(b, 'rushWarn'); b.t = I.rushWarn * 0.4; } else { b.again = 0; go(b, 'walk'); }
       }
@@ -51,7 +54,7 @@ export function stepImpounder(w: World, b: Boss, near: Player | null, nd: number
         const d = Math.hypot(p.x - b.x, p.z - b.z); if (p.ko > 0 || p.rider >= 0 || d > I.pullR || d < 2) continue;
         const f = I.pull * (p.y > 4 ? 0.55 : 1) * (p.hero === 'freight' ? 0.3 : 1) * dt; p.x -= ((p.x - b.x) / d) * f; p.z -= ((p.z - b.z) / d) * f;
       }
-      if (b.t > I.pullTime) { go(b, 'stomp'); b.ring = I.r; b.ringHit = []; hurtNear(b.x, b.z, I.r + 2.6, I.clampDmg, 24); emit(w, 'stomp', b.x, 0.3, b.z, T.boss.stompR); }
+      if (b.t > I.pullTime) { go(b, 'stomp'); b.ring = I.r; b.ringHit = []; b.echo = late; hurtNear(b.x, b.z, I.r + 2.6, I.clampDmg, 24); emit(w, 'stomp', b.x, 0.3, b.z, T.boss.stompR); }
       break;
     case 'stomp': if (b.t > 0.9) go(b, 'walk'); break;
     case 'stagger':

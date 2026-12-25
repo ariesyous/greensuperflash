@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { choosing } from '../src/sim/bridge';
 import { T } from '../src/config/tuning';
 import { startBoss } from '../src/sim/boss';
 import { hurtEnemy, strike } from '../src/sim/combat';
@@ -28,7 +29,7 @@ describe('the Impounder', () => {
     expect(pulled).toBeGreaterThan(10); expect(w.props.some((o) => o.burnt)).toBe(true); expect(Math.hypot(b.x, b.z - 17)).toBeLessThan(T.impounder.leash + 0.1);
   });
   it('dies when its engine is spent, and the run is won', () => {
-    const { w, b, p } = fight(); b.tanks = [0, 0, 0, 0]; run(w, 0.1); b.core = 1; strike(w, p, b.x, 2, b.z, 2, 50, 0, null, null, 4, 'slam'); run(w, 5); expect(w.phase).toBe('won');
+    const { w, b, p } = fight(); b.tanks = [0, 0, 0, 0]; run(w, 0.1); b.core = 1; strike(w, p, b.x, 2, b.z, 2, 50, 0, null, null, 4, 'slam'); run(w, 5); expect(choosing(w)).toBe(true);
   });
   it('takes turns with the Toll Collector, depending on the run', () => {
     const all = [1, 2, 3, 4, 5, 6, 7, 8].map((s) => createWorld(s)); expect(new Set(all.map((w) => w.finale)).size).toBe(2); expect(new Set(all.map((w) => w.cast.join())).size).toBe(3);

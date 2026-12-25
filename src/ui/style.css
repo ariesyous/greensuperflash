@@ -57,7 +57,7 @@ button { font: inherit; color: inherit; }
 .grip.hit { animation: jolt .22s; } .grip.big { animation: jolt .22s 3; } .grip.big b { color: var(--gold); }
 @keyframes jolt { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 6px)) rotate(-1deg); } 70% { transform: translateX(calc(-50% + 5px)) rotate(1deg); } }
 .grip:not([hidden]) ~ .job { top: 84px; }
-.turf { display: flex; gap: 3px; margin-top: 4px; } .turf span { flex: 1 1 auto; padding: 0 2px; font: 700 10px/14px var(--body); background: #8e2f35; border: 2px solid var(--ink); overflow: hidden; white-space: nowrap; }
+.turf { display: flex; gap: 3px; margin-top: 4px; } .turf span { flex: 1 1 auto; padding: 0 2px; font: 700 10px/14px var(--body); background: #8e2f35; border: 2px solid var(--ink); overflow: hidden; white-space: nowrap; } .turf span[hidden] { display: none; }
 .turf .ours { background: #14776f; } .turf .ours::before { content: '✓ '; } .turf .risk { animation: risk .8s steps(2, jump-none) infinite; } @keyframes risk { to { background: var(--gold); color: var(--ink); } }
 .stamps { position: absolute; left: calc(100% + 10px); top: 18px; white-space: nowrap; font: 700 12px/1 var(--body); padding: 5px 8px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); transform: rotate(-3deg); } .stamps.last { background: var(--hot); color: var(--ink); }
 .place.ours { color: #8dffb0; }
@@ -78,6 +78,7 @@ button { font: inherit; color: inherit; }
 .slow { position: absolute; inset: 0; opacity: 0; transition: opacity .15s; box-shadow: inset 0 0 130px 30px rgb(31 158 154 / .65); }
 
 /* upgrade cards */
+.fork .deal { width: min(620px, 100%); } .fork .cards { grid-template-columns: repeat(2, 1fr); }
 .offer { background: rgb(20 20 42 / .62); } .deal { width: min(860px, 100%); } .deal h2 { color: var(--paper); text-align: center; font-weight: 400; font-size: 36px; margin: 0 0 16px; }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .up { position: relative; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 6px; min-height: 210px; padding: 14px 16px; background: var(--paper); border: 3px solid var(--ink); border-top: 14px solid var(--c, #b9a36b); box-shadow: 5px 5px 0 var(--ink); cursor: pointer; animation: deal .3s both; }
@@ -172,3 +173,42 @@ button { font: inherit; color: inherit; }
 .banner { position: absolute; left: 0; right: 0; top: 42%; z-index: 4; text-align: center; font-size: 34px; padding: 10px; background: var(--ink); color: var(--paper); pointer-events: none; }
 .up:disabled { cursor: default; opacity: .82; } .mark.mate { --c: #8dffb0; }
 @media (max-height: 460px) { .lobby .code { font-size: 48px; } .lobby p { margin: 6px 0; } }
+
+/* wanted stars, on the grip's own line */
+.grip:not([hidden]) > b { display: block; text-align: left; }
+.stars { position: absolute; right: 0; top: -2px; display: flex; gap: 1px; font-size: 25px; line-height: 1; filter: drop-shadow(2px 2px 0 var(--ink)); }
+.stars i { --f: 0%; font-style: normal; color: transparent; background: linear-gradient(90deg, var(--gold) var(--f), rgb(20 20 42 / .55) var(--f)); -webkit-background-clip: text; background-clip: text; }
+.stars.hot i { background-image: linear-gradient(90deg, var(--hot) var(--f), rgb(20 20 42 / .55) var(--f)); } .stars.pop { animation: starred .6s; }
+@keyframes starred { 0% { transform: scale(1.7) rotate(-6deg); } 40% { transform: scale(1.1) rotate(4deg); } 100% { transform: none; } }
+.is-touch .stars { right: calc(100% + 6px); top: -1px; font-size: 13px; filter: drop-shadow(1px 1px 0 var(--ink)); }
+@media (prefers-reduced-motion: reduce) { .stars.pop { animation: none; } }
+.shout .sky { color: var(--paper); font-size: clamp(15px, 2vw, 25px); margin-top: 8px; }
+
+/* Rampage: the grip bar becomes a clock */
+.grip.clock > b { font-size: 34px; font-variant-numeric: tabular-nums; } .grip.late > b { color: var(--hot); }
+.is-touch .grip.clock > b { font: 700 13px/14px var(--display); top: 1px; left: 6px; } .is-touch .grip.clock .bar { height: 17px; }
+
+/* difficulty, rules and run codes */
+.lvls { display: flex; } .lvl { flex: 1; font-family: var(--display); font-size: 17px; text-transform: uppercase; letter-spacing: .03em; padding: 8px 6px; background: rgb(255 246 224 / .12); color: var(--paper); border: 3px solid rgb(255 246 224 / .35); border-left-width: 0; cursor: pointer; } .lvl:first-child { border-left-width: 3px; }
+.lvl.sel { background: var(--gold); color: var(--ink); border-color: var(--gold); } .lvl:focus-visible, .rule:focus-visible { outline: 4px solid var(--teal); outline-offset: 2px; position: relative; z-index: 1; }
+.lvlwhat { font-size: 14px; line-height: 1.4; margin: 7px 0 16px; min-height: 1.4em; }
+.run { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 14px 0; padding: 9px 12px; border: 3px solid currentColor; } .run b { display: block; font-size: 14px; } .run .code { font: 700 17px ui-monospace, Consolas, monospace; letter-spacing: .06em; user-select: all; -webkit-user-select: all; } .run .btn { flex: none; }
+.ruled .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 20px; margin-bottom: 10px; } .ruled h2 { margin: 0; }
+.menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(218px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.rule { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-content: start; text-align: left; padding: 8px 11px; background: #fff; color: var(--ink); border: 3px solid rgb(20 20 42 / .25); cursor: pointer; } .rule b { font-size: 18px; font-weight: 400; } .rule i { font-style: normal; letter-spacing: 2px; } .rule span { grid-column: 1 / -1; font: 13px/1.35 var(--body); }
+.rule.on { background: var(--gold); border-color: var(--ink); }
+.lobby input.long { width: 11.5em; font-size: 22px; }
+@media (max-height: 460px) { .lvl { font-size: 14px; padding: 6px 4px; } .lvlwhat { font-size: 12px; margin: 4px 0 8px; } .run { margin: 8px 0; padding: 5px 10px; } .rule b { font-size: 15px; } .rule span { font-size: 11.5px; } }
+/* On a phone lying down, the name goes on one line so that everything else fits below it. */
+@media (max-height: 460px) { .logo { font-size: 15vh; white-space: nowrap; } .logo span { display: inline-block; } .logo span:last-child { margin-left: .18em; } .title p { font-size: 14px; line-height: 1.35; margin: 10px 0 9px; max-width: none; } .picks { margin-bottom: 8px; } .ruled .menu { gap: 5px; margin-bottom: 9px; } .rule { padding: 4px 8px; } }
+/* modes sit above the difficulty, and a day's run takes the place of it */
+.modes .lvl.sel { background: var(--teal); border-color: var(--teal); color: #fff; } .modes + .lvlwhat { margin-bottom: 10px; }
+.run.day { margin: 0 0 16px; } .run.day b { font-size: 16px; } .run.day span { display: block; font-size: 13.5px; line-height: 1.4; } .pick:disabled { opacity: .4; cursor: default; }
+@media (max-height: 460px) { .modes + .lvlwhat { margin: 3px 0 5px; } .run.day { margin: 4px 0 8px; } .run.day b { font-size: 13px; } .run.day span { font-size: 11.5px; } }
+/* Shorter windows give up the big logo first, then the introduction, so that Play is always on screen. */
+@media (max-height: 860px) and (min-height: 461px) { .logo { font-size: min(13vw, 13vh); } .title p { margin: 14px 0 12px; font-size: 15px; max-width: none; } .picks { margin-bottom: 12px; } .modes + .lvlwhat { margin-bottom: 8px; } .lvlwhat { margin-bottom: 12px; } .title .btn { font-size: 20px; padding: 8px 18px; } .title .btn.alt { font-size: 14px; padding: 8px 11px; } .title .row { gap: 8px; } .best { margin-top: 9px; } }
+@media (max-height: 460px) { .title p { display: none; } .title .logo { margin-bottom: 9px; } .title .btn { font-size: 16px; padding: 7px 14px; } .title .btn.alt { font-size: 12.5px; padding: 7px 8px; } .title .row { gap: 7px; } .title .best { margin-top: 5px; font-size: 11px; } .lvlwhat { margin-bottom: 6px; } }
+/* On a phone the hit count sits left of the map, under the round buttons, where nothing covers it. */
+.is-touch .score .c { position: absolute; right: 92px; top: 62px; white-space: nowrap; }
+/* Results on a phone: figures in two columns, and the buttons always in reach. */
+@media (max-height: 460px) { .ended .card { padding: 12px 18px 0; } .ended .card h2 { font-size: 26px; margin-bottom: 4px; } .ended .card p { margin: 0 0 6px; font-size: 13px; } .ended .stats { grid-template-columns: auto auto auto auto; max-width: none; font-size: 14px; gap: 2px 18px; margin: 4px 0 10px; } .ended .news { font-size: 12.5px; padding: 5px 10px; } .ended .card > .row { position: sticky; bottom: 0; margin: 0; padding: 8px 0 12px; background: var(--paper); } }

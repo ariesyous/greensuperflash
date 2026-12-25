@@ -33,8 +33,8 @@ describe('stunts', () => {
   });
   it('a gap between two buildings counts as tight, an open street does not', () => {
     let gaps = 0;
-    for (const b of CITY) for (const c of CITY) if (b !== c && b.base === 0 && c.base === 0 && Math.min(b.top, c.top) > 6 && c.x0 - b.x1 > 3 && c.x0 - b.x1 < 9 && Math.min(b.z1, c.z1) - Math.max(b.z0, c.z0) > 4) { if (tight({ x: (b.x1 + c.x0) / 2, y: 2, z: (Math.max(b.z0, c.z0) + Math.min(b.z1, c.z1)) / 2, vx: 0, vz: 30 })) gaps++; }
-    expect(gaps).toBeGreaterThan(5); expect(tight({ x: 0, y: 2, z: 0, vx: 0, vz: 30 })).toBe(false);
+    for (const b of CITY) for (const c of CITY) if (b !== c && b.base === 0 && c.base === 0 && Math.min(b.top, c.top) > 6 && c.x0 - b.x1 > 3 && c.x0 - b.x1 < 9 && Math.min(b.z1, c.z1) - Math.max(b.z0, c.z0) > 4) { if (tight(quiet(), { x: (b.x1 + c.x0) / 2, y: 2, z: (Math.max(b.z0, c.z0) + Math.min(b.z1, c.z1)) / 2, vx: 0, vz: 30 })) gaps++; }
+    expect(gaps).toBeGreaterThan(5); expect(tight(quiet(), { x: 0, y: 2, z: 0, vx: 0, vz: 30 })).toBe(false);
   });
   it('one throw that flattens three is noticed', () => {
     const w = quiet(), p = place(w, -20, -34); w.bagT = 1e9; for (let i = 0; i < 4; i++) spawnEnemy(w, 'attendant', i * 0.8, -34 + (i % 2), -1).hp = 5;

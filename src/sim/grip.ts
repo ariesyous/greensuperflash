@@ -3,7 +3,9 @@ import { FIXTURES } from './city';
 import { dropTokens, emit, score } from './combat';
 import { speedOf } from './heroes/shared';
 import { remember } from './memory';
+import { chain, hasJobs } from './modes';
 import type { Player, World } from './types';
+import { provoke } from './wanted';
 import { lv } from './upgrades';
 
 const G = T.grip;
@@ -18,7 +20,7 @@ export function loosen(w: World, n: number): number {
 
 /** The Levy wins some of the city back. Once their grip is broken it stays broken. */
 export function tighten(w: World, n: number) {
-  if (w.phase === 'city' && w.grip > 0) w.grip = Math.min(100, w.grip + n);
+  if (hasJobs(w) && w.phase === 'city' && w.grip > 0) w.grip = Math.min(100, w.grip + n);
 }
 
 /** How much more plain chaos can do before the next lieutenant is beaten. */
@@ -26,7 +28,7 @@ export const havocLeft = (w: World) => Math.max(0, G.havoc * (w.act + 1) - w.hav
 
 /** Breaking things. It always counts for something, but never replaces the jobs, which is where upgrades come from. */
 export function chip(w: World, n: number) {
-  if (w.phase !== 'city') return;
+  if (w.phase !== 'city' || !hasJobs(w)) return;
   w.havoc += loosen(w, Math.min(n, havocLeft(w)));
 }
 
@@ -40,7 +42,7 @@ function smash(w: World, i: number) {
   const f = FIXTURES[i], s = G[f.kind];
   w.broken[i] = true;
   emit(w, 'smash', f.x, f.y + f.h * 0.7, f.z, i, f.kind);
-  spoils(w, s.score, s.meter); dropTokens(w, f.x, f.y, f.z, s.tokens); remember(w, f.x, f.z, G.love, 0); chip(w, s.grip);
+  spoils(w, s.score, s.meter); dropTokens(w, f.x, f.y, f.z, s.tokens); remember(w, f.x, f.z, G.love, 0); chip(w, s.grip); provoke(w, T.wanted[f.kind]); chain(w);
 }
 
 /** Which bits of Levy property stand within r of a point, between two heights. */

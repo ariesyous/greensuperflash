@@ -9,9 +9,9 @@ import type { Crime, World } from '../types';
 const C = T.crimes.chase;
 
 /** A cat burglar on the rooftops of the Canal Quarter. `fromI` and `toI` are the roofs being leapt between, `waves` the catches still to make, `cd` how long they cannot be touched. */
-export function hide(w: World, c: Crime, lead: { x: number; z: number }, tough: number) {
+export function hide(s: { rng: number }, c: Crime, lead: { x: number; z: number }, tough: number) {
   const all = ROOFS.map((_, i) => i), d = (i: number) => Math.hypot(ROOFS[i].x - lead.x, ROOFS[i].z - lead.z), far = all.filter((i) => d(i) > 45 && d(i) < 130);
-  c.fromI = c.fromJ = pick(w, far.length ? far : all); c.toI = c.fromI;
+  c.fromI = c.fromJ = pick(s, far.length ? far : all); c.toI = c.fromI;
   const r = ROOFS[c.fromI]; c.x = r.x; c.y = r.y; c.z = r.z;
   c.hp = c.max = C.hp * tough; c.limit = C.limit; c.waves = C.catches;
 }

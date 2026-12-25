@@ -1,7 +1,9 @@
 import { T } from '../config/tuning';
+import { choosing, decide } from './bridge';
 import { emit, heal } from './combat';
 import { tighten } from './grip';
-import { nextRandom, pick } from './rng';
+import { CREDIT, nextRandom, OFFER, pick, stream } from './rng';
+import { rule } from './surcharge';
 import type { BaseHero, World } from './types';
 
 export interface Upgrade { id: string; name: string; for: BaseHero | 'any' | 'glove' | 'merge'; max: number; text: string;
@@ -72,13 +74,13 @@ const fits = (w: World, u: Upgrade) => lv(w, u.id) < u.max && (u.for === 'any' |
 
 export function openOffer(w: World) {
   w.chooser = (w.chooser + 1) % w.players.length;
-  const hero = chooser(w).base;
+  const hero = chooser(w).base, s = stream(w.seed, OFFER, w.offers++), most = rule(w, 'slim') ? 2 : 3;
   const open = UPGRADES.filter((u) => w.pool.includes(u.id) && fits(w, u));
   const out = UPGRADES.filter((u) => u.from && !lv(w, u.id) && u.from.every((q) => lv(w, q)) && (u.for === 'any' || u.for === hero)).slice(0, 1).map((u) => u.id);
-  const deals = UPGRADES.filter((u) => u.cost && !lv(w, u.id)), deal = w.solved > 1 && nextRandom(w) < T.bargain.chance && deals.length ? pick(w, deals) : null;
-  while (out.length < (deal ? 2 : 3) && open.length) {
+  const deals = UPGRADES.filter((u) => u.cost && !lv(w, u.id)), deal = w.solved > 1 && nextRandom(s) < T.bargain.chance && deals.length ? pick(s, deals) : null;
+  while (out.length < (deal ? most - 1 : most) && open.length) {
     const weight = open.map((u) => (u.for === hero ? 2.4 : 1) * (lv(w, u.id) ? 1.3 : 1) * (partners(w, u.id).some((q) => lv(w, q.other)) && !lv(w, u.id) ? 2.6 : 1) * ((w.bias === 'hero' && u.for === hero) || (w.bias === 'glove' && u.for === 'glove') || (w.bias === 'merge' && u.for === 'merge') ? 3 : 1));
-    let r = nextRandom(w) * weight.reduce((a, b) => a + b, 0), k = 0;
+    let r = nextRandom(s) * weight.reduce((a, b) => a + b, 0), k = 0;
     while (k < open.length - 1 && (r -= weight[k]) > 0) k++;
     out.push(open.splice(k, 1)[0].id);
   }
@@ -91,6 +93,7 @@ export function openOffer(w: World) {
 }
 
 export function takeOffer(w: World, n: number) {
+  if (choosing(w)) { decide(w, n); return; }
   const id = w.offer?.[n];
   if (!id) return;
   w.up[id] = lv(w, id) + 1;
@@ -99,7 +102,8 @@ export function takeOffer(w: World, n: number) {
   const p = chooser(w);
   if (byId(id).cost) emit(w, 'bargain', p.x, p.y + 2, p.z, 0, id);
   if (id === 'print') {
-    for (let n = 0; n < 2; n++) { const open = UPGRADES.filter((u) => w.pool.includes(u.id) && fits(w, u)); if (open.length) { const u = pick(w, open); w.up[u.id] = lv(w, u.id) + 1; emit(w, 'upgrade', p.x, p.y + 1, p.z, w.up[u.id], u.id); } }
+    const s = stream(w.seed, CREDIT);
+    for (let n = 0; n < 2; n++) { const open = UPGRADES.filter((u) => w.pool.includes(u.id) && fits(w, u)); if (open.length) { const u = pick(s, open); w.up[u.id] = lv(w, u.id) + 1; emit(w, 'upgrade', p.x, p.y + 1, p.z, w.up[u.id], u.id); } }
     tighten(w, T.bargain.grip);
   }
   for (const q of w.players) q.invuln = Math.max(q.invuln, 1);

@@ -1,10 +1,12 @@
 import { T } from '../config/tuning';
+import { HIGH_ROAD, HQ, LOW_ROAD, TABLES } from './mainland';
 import { CITY, DECK, isOpen, isWater, MAZES, OUTPOSTS, SHOPS, TRIALS } from './city';
 import { dropTokens, emit, heal, score } from './combat';
 import { spawnEnemy } from './enemies/levy';
 import { chip } from './grip';
 import { nextRandom } from './rng';
-import { PATROLS, rule } from './surcharge';
+import { rule } from './surcharge';
+import { provoke } from './wanted';
 import { nearestHero } from './who';
 import type { World } from './types';
 import { lv } from './upgrades';
@@ -22,6 +24,18 @@ export function layPickups(w: World) {
   CITY.forEach((b, i) => { if (b.base === 0 && b.top > 5 && b.top < 18 && i % 5 === 0) add((b.x0 + b.x1) / 2 - 1.5, b.top, (b.z0 + b.z1) / 2 - 1.5); });
   for (const m of MAZES) for (let k = 0; k < 6; k++) add(m.x + Math.sin(k * 1.05) * 1.5, 0, m.z + Math.cos(k * 1.05) * 1.5); // the middle of a maze ought to be worth finding
   for (const [x, z] of [[-196, 92], [171, -99], [0, -99], [-170, 60], [0, 160], [165, 64]]) if (!isWater(x, z)) { add(x, 0, z, 'snack'); for (let k = 0; k < 5; k++) add(x + Math.sin(k * 1.26) * 2.5, 0, z + Math.cos(k * 1.26) * 2.5); }
+}
+
+/** The same for the mainland, laid out when a hero first gets there. */
+export function layWest(w: World) {
+  const add = (x: number, y: number, z: number, kind: 'token' | 'snack' = 'token') => w.pickups.push({ id: w.nextId++, x, y, z, kind, t: FOREVER });
+  for (let x = -200; x > -262; x -= 9) add(x, 0, 34 + Math.sin(x * 0.12) * 3);
+  for (let z = LOW_ROAD.z0 + 6; z < LOW_ROAD.z1; z += 9) add(-348, LOW_ROAD.top, z);
+  for (let x = HIGH_ROAD.x0 + 8; x < HIGH_ROAD.x1 - 4; x += 10) add(x, HIGH_ROAD.top, 56);
+  for (const t of TABLES) for (let k = 0; k < 6; k++) add(t.x + Math.sin(k * 1.05) * 3.4, 0, t.z + Math.cos(k * 1.05) * 3.4);
+  for (let k = 0; k < 5; k++) { add(-450, HQ.terrace, 14 + k * 10); add(-477, HQ.roof, 22 + k * 6); }
+  for (let z = -40; z < 110; z += 13) add(-257 - (z % 2), 0, z);
+  for (const [x, z] of [[-350, -81], [-280, 66], [-480, 70], [-430, 74]]) if (isOpen(x, z, 0.5)) add(x, 0, z, 'snack');
 }
 
 function stepPickups(w: World, dt: number) {
@@ -54,10 +68,10 @@ function stepOutposts(w: World) {
       s.spawned = true;
       const extra = (['booter', 'barrier', 'charger', 'drone'] as const)[Math.min(3, Math.floor(nextRandom(w) * (1.5 + w.act * 1.3)))];
       spawnEnemy(w, 'attendant', o.x + 3, o.z + 2, id); spawnEnemy(w, 'attendant', o.x - 3, o.z + 2, id); spawnEnemy(w, extra, o.x, o.z - 3, id, extra === 'drone' ? 5 : 0);
-      if (rule(w, PATROLS)) spawnEnemy(w, 'bruiser', o.x, o.z + 4, id);
+      if (rule(w, 'patrols')) spawnEnemy(w, 'bruiser', o.x, o.z + 4, id);
     } else if (!w.enemies.some((e) => e.crime === id && e.state !== 'down')) {
       s.done = true;
-      score(w, 400); w.meter = Math.min(100, w.meter + 10); chip(w, T.grip.booth);
+      score(w, 400); w.meter = Math.min(100, w.meter + 10); chip(w, T.grip.booth); provoke(w, T.wanted.booth);
       dropTokens(w, o.x, 0.2, o.z, T.outpost.tokens);
       w.pickups.push({ id: w.nextId++, x: o.x, y: 0, z: o.z, kind: 'snack', t: 40 });
       emit(w, 'outpost', o.x, 2, o.z);
@@ -104,11 +118,18 @@ function stepShops(w: World) {
 }
 
 export function stepStreet(w: World, dt: number) {
-  stepPickups(w, dt); stepOutposts(w); stepTrials(w, dt); stepShops(w);
+  stepPickups(w, dt);
+  if (w.mode !== 'rush') { stepOutposts(w); stepTrials(w, dt); } // one thing at a time
+  stepShops(w);
 }
 
 /** Where traffic turns round on the two streets that run into the Gardens. */
 export const SHORT = 58;
 /** Spots where traffic can start, one per through road. */
 export const TRAFFIC = [-125, -51, -17, 17, 51, 85].map((x) => ({ route: 2, at: x })).concat([-34, 34].map((z) => ({ route: 1, at: z })));
+/** The mainland's streets, and where each one stops. */
+export const TRAFFIC_WEST = [
+  { route: 2, at: -288, from: -48, to: 118 }, { route: 2, at: -328, from: -48, to: 118 }, { route: 2, at: -368, from: -48, to: 118 }, { route: 2, at: -408, from: -48, to: 118 },
+  { route: 1, at: 34, from: -404, to: -290 }, { route: 1, at: -50, from: -490, to: -290 }, { route: 1, at: 120, from: -490, to: -290 },
+];
 export const roomFor = (x: number, z: number) => isOpen(x, z, 0.9);

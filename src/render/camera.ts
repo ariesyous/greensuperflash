@@ -1,4 +1,5 @@
-import { CITY, SLOPES } from '../sim/city';
+import { AREAS, areaOf } from '../sim/area';
+import type { Box } from '../sim/city';
 import { toLocal } from '../sim/collision';
 import type { Look, World } from '../sim/types';
 
@@ -16,7 +17,7 @@ export class ChaseCam {
   follow = 1;
   /** Which player this screen belongs to, and how much of the shake to show. */
   me = 0; shaky = 1;
-  private punch = 0;
+  private punch = 0; private area = AREAS.port;
   /** Lean in for a moment, for the hit that ends a fight. */
   lunge() { this.punch = 1; }
   private aim = 0.22; private lift = 0;
@@ -43,6 +44,7 @@ export class ChaseCam {
   get gap() { return Math.hypot(this.x - this.pivot.x, this.y - this.pivot.y, this.z - this.pivot.z); }
 
   update(w: World, k: number, dt: number, title: boolean) {
+    this.area = areaOf(w);
     const own = w.players[this.me] ?? w.players[0], p = w.players.find((q) => q.id === own.rider) ?? own; // riding along: watch the driver
     const v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep', aims = p.hero === 'plumbline' && !title;
     this.up = aims ? -1.05 : -0.75; this.low = aims ? 1.4 : 1.15; this.aim = Math.max(this.up, Math.min(this.low, this.aim));
@@ -91,10 +93,10 @@ export class ChaseCam {
   /** Fraction of the way from the hero to the wanted spot before something solid is in the way. */
   private clear(q: { x: number; y: number; z: number }, ox: number, oy: number, oz: number) {
     let best = 1;
-    for (const b of CITY) {
+    const see = (b: Box) => {
       // Keep off walls, by less when the hero is hugging one: starting inside the margin would skip the wall entirely.
       const apart = Math.max(b.x0 - q.x, q.x - b.x1, b.z0 - q.z, q.z - b.z1, b.base - q.y, q.y - b.top);
-      if (apart <= 0) continue;
+      if (apart <= 0) return;
       const pad = Math.min(0.4, apart * 0.8);
       let t0 = 0, t1 = best;
       for (const [o, d, lo, hi] of [[q.x, ox, b.x0 - pad, b.x1 + pad], [q.y, oy, b.base - pad, b.top + pad], [q.z, oz, b.z0 - pad, b.z1 + pad]] as const) {
@@ -102,8 +104,9 @@ export class ChaseCam {
         const a = (lo - o) / d, c = (hi - o) / d; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
       }
       if (t0 < t1 && t0 > 0) best = t0;
-    }
-    for (const s of SLOPES) if (Math.hypot(s.x - q.x, s.z - q.z) < 24) for (let t = 0.1; t < best; t += 0.1) {
+    };
+    this.area.near.along(q.x, q.z, ox, oz, () => best, see);
+    for (const s of this.area.slopes) if (Math.hypot(s.x - q.x, s.z - q.z) < 24) for (let t = 0.1; t < best; t += 0.1) {
       const l = toLocal(s, q.x + ox * t, q.z + oz * t), y = s.top * Math.max(0, Math.min(1, l.u / s.len + 0.5));
       if (Math.abs(l.u) < s.len / 2 + 0.3 && Math.abs(l.v) < s.wid / 2 + 0.3 && q.y + oy * t < y + 0.3) best = t;
     }

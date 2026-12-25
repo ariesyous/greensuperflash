@@ -3,6 +3,7 @@ import { SHIP } from '../collision';
 import { emit } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { pick, range } from '../rng';
+import { moreCrew } from '../wanted';
 import type { Crime, EnemyKind, World } from '../types';
 
 const S = T.crimes.ship;
@@ -16,7 +17,7 @@ export function moor(c: Crime, tough: number) {
 
 /** Hands on deck, and loaders on the quay right under the crane. */
 export function boardCrew(w: World, c: Crime) {
-  const extra = w.up.price ? T.bargain.crew : 0, deck = 2 + w.players.length + Math.min(2, Math.floor(w.solved / 3)) + extra;
+  const extra = moreCrew(w), deck = 2 + w.players.length + Math.min(2, Math.floor(w.solved / 3)) + extra;
   const kinds: EnemyKind[] = w.solved < 2 ? ['attendant', 'booter'] : ['attendant', 'attendant', 'booter', 'barrier', 'repo', 'charger'];
   for (let n = 0; n < deck; n++) spawnEnemy(w, n === 0 && w.solved >= 4 ? 'bruiser' : pick(w, kinds), c.x + range(w, -3, 3), c.z + 10 - n * (20 / deck), c.id, SHIP.top);
   for (let n = 0; n < 3; n++) spawnEnemy(w, 'attendant', c.x - 3 + n * 3, -72, c.id);

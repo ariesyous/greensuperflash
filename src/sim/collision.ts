@@ -1,4 +1,7 @@
-import { BOUNDS, CITY, SLOPES, type Slope } from './city';
+import { areaOf } from './area';
+import type { Slope } from './city';
+import { moversOf } from './movers';
+import { PAD } from './near';
 import type { Build, World } from './types';
 
 export const STEP = 0.6;
@@ -28,14 +31,17 @@ const slopeHeight = (s: Slope, u: number) => s.top * clamp((u + s.len / 2) / s.l
 /** Highest surface a body at height y can stand on. */
 export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): number {
   let best = 0;
-  for (const b of CITY) {
+  const area = areaOf(w);
+  for (const i of area.near.at(x, z)) {
+    const b = area.near.boxes[i];
     if (b.top > best && y >= b.top - STEP && x > b.x0 - r * 0.5 && x < b.x1 + r * 0.5 && z > b.z0 - r * 0.5 && z < b.z1 + r * 0.5) best = b.top;
   }
-  for (const s of SLOPES) {
+  for (const s of area.slopes) {
     if (Math.abs(x - s.x) > 13 || Math.abs(z - s.z) > 13) continue;
     const { u, v } = toLocal(s, x, z), h = slopeHeight(s, u);
     if (Math.abs(u) <= s.len / 2 + 0.2 && Math.abs(v) <= s.wid / 2 && h > best && y >= h - 1.6) best = h;
   }
+  for (const m of moversOf(w)) if (m.top > best && y >= m.top - STEP && Math.abs(x - m.x) < m.len / 2 + r * 0.5 && Math.abs(z - m.z) < m.wid / 2 + r * 0.5) best = m.top;
   for (const b of w.builds) {
     if (!solid(b)) continue;
     const { u, v } = toLocal(b, x, z), s = size(b);
@@ -53,7 +59,8 @@ export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): num
 
 /** Would a small object at this point be inside something solid? */
 export function blocked(w: World, x: number, y: number, z: number): boolean {
-  if (CITY.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < b.top && y > b.base)) return true;
+  const near = areaOf(w).near;
+  if (near.at(x, z).some((i) => { const b = near.boxes[i]; return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < b.top && y > b.base; })) return true;
   return w.builds.some((b) => { if (b.kind !== 'wall') return false; const l = toLocal(b, x, z); return Math.abs(l.u) < (WALL.len * b.scale) / 2 && Math.abs(l.v) < (WALL.wid * b.scale) / 2 && y < b.y + WALL.top * b.scale; });
 }
 
@@ -71,7 +78,7 @@ export function raycast(w: World, ox: number, oy: number, oz: number, dx: number
     if (t0 > 0) best = t0;
   };
   const o = [ox, oy, oz], d = [dx, dy, dz];
-  for (const b of CITY) slab(o, d, [b.x0, b.base, b.z0], [b.x1, b.top, b.z1]);
+  areaOf(w).near.along(ox, oz, dx, dz, () => best, (b) => slab(o, d, [b.x0, b.base, b.z0], [b.x1, b.top, b.z1]));
   for (const b of w.builds) if (b.kind === 'wall') {
     const l = toLocal(b, ox, oz), s = Math.sin(b.angle), c = Math.cos(b.angle), u = (WALL.len * b.scale) / 2, v = (WALL.wid * b.scale) / 2;
     slab([l.u, oy, l.v], [dx * s + dz * c, dy, dx * c - dz * s], [-u, b.y, -v], [u, b.y + WALL.top * b.scale, v]);
@@ -103,12 +110,17 @@ function pushBox(p: { x: number; z: number }, r: number, x0: number, x1: number,
 /** Push a circle out of anything solid at its height. Moves p in place. */
 export function collide(w: World, p: { x: number; y: number; z: number }, r: number, ignoreTram = false): Contact {
   const out: Contact = { hit: false, nx: 0, nz: 0, top: 0, build: -1 };
-  for (const b of CITY) {
+  const area = areaOf(w), { boxes } = area.near;
+  let list = r > PAD ? area.near.all : area.near.at(p.x, p.z);
+  for (let k = 0; k < list.length; k++) {
+    const i = list[k], b = boxes[i];
     if (p.y >= b.top - STEP || p.y < b.base - 2.4) continue;
     if (p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) continue;
-    pushBox(p, r, b.x0, b.x1, b.z0, b.z1, out, b.top);
+    if (!pushBox(p, r, b.x0, b.x1, b.z0, b.z1, out, b.top) || r > PAD) continue;
+    const next = area.near.at(p.x, p.z); // pushed into another square: carry on from the same place in its list
+    if (next !== list) { list = next; k = 0; while (k < list.length && list[k] <= i) k++; k--; }
   }
-  for (const s of SLOPES) {
+  for (const s of area.slopes) {
     const l = toLocal(s, p.x, p.z), hl = s.len / 2, hw = s.wid / 2;
     if (Math.abs(l.u) > hl + r || Math.abs(l.v) > hw + r || p.y >= slopeHeight(s, l.u) - 1.6) continue;
     const q = { x: l.u, z: l.v };
@@ -138,11 +150,12 @@ export function collide(w: World, p: { x: number; y: number; z: number }, r: num
     if (p.y < SHIP.top - STEP) pushBox(p, r, c.x - SHIP.wid / 2, c.x + SHIP.wid / 2, c.z - SHIP.len / 2, c.z + SHIP.len / 2, out, SHIP.top);
     else if (p.y < SHIP.top + 2) for (const s of c.spots) if (!s.done) pushBox(p, r, s.x - 1, s.x + 1, s.z - 1, s.z + 1, out, SHIP.top + 2.3);
   }
+  for (const m of moversOf(w)) if (p.y < m.top - STEP && p.y > m.y - 2.4) pushBox(p, r, m.x - m.len / 2, m.x + m.len / 2, m.z - m.wid / 2, m.z + m.wid / 2, out, m.top);
   if (!ignoreTram) for (const c of w.crimes) {
     if (c.kind !== 'tram' || c.after > 0 || p.y >= TRAM.top - STEP) continue;
     pushBox(p, r, c.x - TRAM.len / 2, c.x + TRAM.len / 2, c.z - TRAM.wid / 2, c.z + TRAM.wid / 2, out, TRAM.top);
   }
-  p.x = clamp(p.x, BOUNDS.x0, BOUNDS.x1);
-  p.z = clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+  p.x = clamp(p.x, area.bounds.x0, area.bounds.x1);
+  p.z = clamp(p.z, area.bounds.z0, area.bounds.z1);
   return out;
 }

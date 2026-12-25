@@ -55,6 +55,8 @@ export const T = {
     clerk: { hp: 46, speed: 8.6, dmg: 0, r: 0.7, range: 0 },
     repo: { hp: 84, speed: 6, dmg: 9, r: 0.8, range: 24 },
     coner: { hp: 58, speed: 8.4, dmg: 0, r: 0.7, range: 14 },
+    /** Sent at four stars. Flies on a jet pack, so roofs and water do not stop it. */
+    collector: { hp: 130, speed: 15, dmg: 17, r: 0.8, range: 15 },
     lieutenant: { hp: 1050, speed: 7.4, dmg: 22, r: 1.5, range: 15 },
   },
   wardRange: 11,
@@ -80,6 +82,10 @@ export const T = {
     wheel: { limit: 95, share: 0.45, motor: 260, slow: 0.3, fast: 1.9, settle: 7, reach: 2.7, grab: 1.7 },
     /** A march walks at `walk`, or at `led` with a hero within `lead`. Each crook close by costs it `drain` nerve a second. */
     march: { limit: 105, walk: 1.5, led: 3, lead: 13, drain: 2.6, block: 130 },
+    /** The mainland's jobs. A convoy is three trucks `gap` apart. The runaway gains `gain` metres a second for each carriage it loses. */
+    convoy: { hp: 480, speed: 10, gap: 14, bump: 10, coins: 9 },
+    runaway: { limit: 100, coupling: 150, engine: 260, speed: 11, gain: 1.5 },
+    breakin: { limit: 110, alarm: 100, door: 360, coins: 34 },
     /** Jobs that only happen in one place are left for later when the heroes are further away than this. */
     trek: 150,
   },
@@ -98,8 +104,31 @@ export const T = {
   turf: { failed: 5, ignored: 3, taken: 3, ko: 1, unseen: 24, regen: 2.5, help: 0.04, koScore: 0.03, failScore: 0.05 },
   /** Final Notice: this many failed jobs bring the boss early and angry. In that fight only so many knockouts are allowed. */
   notice: { most: 3, mercy: 2, delay: 5, hp: 1.3, dmg: 1.25, chances: 3, duoChances: 5 },
-  /** What each Surcharge level adds to health, damage and job toughness, on top of its rule. */
-  surcharge: { hp: 0.18, dmg: 0.16, job: 0.15, time: 0.8, expire: 65, rematch: 0.55 },
+  /** How strong the rules are. `hp` and `job` count once for each rank of Thick skin, `dmg` lists the ranks of Heavy hands, and `temper` is how much warning is left. */
+  surcharge: { hp: 0.2, dmg: [0, 0.4, 0.8, 1.5], job: 0.15, time: 0.8, expire: 65, rematch: 0.55, temper: 0.74 },
+  /**
+   * The wanted level. The first line is what raises it by how much of a star, `steep` being how much harder each star is than the last.
+   * It cools at `cool` a second after `calm` quiet seconds. Response squads come every `squad` seconds at three, four and five stars.
+   */
+  wanted: {
+    knockout: 0.06, elite: 0.12, boss: 0.5, meter: 0.1, camera: 0.13, billboard: 0.22, wreck: 0.16, booth: 0.25, creep: 0.006, steep: 0.35,
+    calm: 9, cool: 0.045, catchUp: 0.03, floor: 0.35, floorMost: 3, hot: 2, ko: 2, pay: 0.15, biteJob: 0.04, biteStar: 0.08, elites: 0.06, warn: 0.86, warnMost: 0.76,
+    squad: [24, 20, 16], again: 14, most: 18, leave: 85, hunter: 0.7,
+  },
+  /** A Collector's dive: when it stops following you, when it goes, how fast and for how long. */
+  collector: { lock: 0.45, warn: 0.75, dive: 40, time: 0.62, rest: 1.25, fast: 38 },
+  /** City conditions. */
+  sky: { light: 0.6, sight: 0.62, ambush: 1.5, barrels: 70, folk: 36, fans: 2 },
+  /**
+   * Rampage: `time` seconds on the clock. A chain of `every` hits wins `extra` more, and takes `dearer` more hits for each second already won. Beating a hunter wins `hunter`, up to `most` in all, and a knockout costs `ko`.
+   * Crooks get tougher every `pace` seconds. `rage` and `creep` are how much faster stars come, and `squad` how often crews drop in at each star.
+   */
+  rampage: { time: 180, pace: 25, every: 30, dearer: 2, extra: 3, hunter: 9, most: 60, ko: 5, unseen: 40, rage: 2.2, creep: 4, squad: [9, 10, 10, 11, 12, 12], barrels: 45 },
+  /** Endless: `count` is the rank of Counted out it always has. Rounds are shorter than a classic run, and each adds this share of toughness. */
+  endless: { count: 2, perAct: 2, job: 16, rest: 3, picks: 1, hp: 0.22, dmg: 0.16, boss: 0.25, elites: 0.06 },
+  /** Boss rush: seconds before the first fight and between fights, how tough each lieutenant is, and what a win brings. */
+  rush: { first: 1.2, rest: 2.5, hp: [0.8, 1, 1.2], picks: 1, meter: 30, pace: 2 },
+  overtime: { coins: 12, help: 17 },
   bargain: { chance: 0.34, dmg: 2, special: 2, cost: 4, grip: 12, meter: 2, spill: 9, tokens: 3, crew: 2 },
 
   boss: {
@@ -115,6 +144,18 @@ export const T = {
     rushWarn: 0.85, rushSpeed: 24, rushTime: 0.75, rushDmg: 26, spitWarn: 1.2, spitR: 3, spitDmg: 18,
     pull: 11, pullR: 26, pullTime: 2.3, clampDmg: 24, downTime: 8,
   },
+  /** The Chief Collector, at the end of the mainland. The lists run square, terrace, roof. `guard` is the share of damage that gets through while it is on its feet, and `rest` how long it stops for. */
+  chief: {
+    hp: 2500, r: 1.9, walk: 5.2, guard: 0.5, pause: [1.25, 1.05, 0.85], rest: 3, leap: 1.5,
+    rushWarn: 0.75, rushSpeed: 31, rushTime: 0.7, rushDmg: 24, stompWarn: 0.75, coins: [5, 7, 8], coinWarn: 1.1, coinR: 2.5, coinDmg: 17,
+  },
+  /** Crossing to the mainland: where the grip starts, a free upgrade to go with, and what beating the Chief Collector pays. */
+  bridge: { grip: 62, delay: 1.5, picks: 1, offer: 3, bonus: 20000 },
+  /** Lorries and trains, the turntables in the yard, launch pads, and the guns over Levy Heights. */
+  mover: { hurt: 15, dmg: 100, big: 45, kb: 24 },
+  table: { dmg: 40, fling: 27, up: 12 },
+  lift: { over: 3, out: 8, loose: 0.85 },
+  gun: { hp: 95, every: 4.6, again: 2.2, warn: 1.15, reach: 46, r: 3.1, dmg: 14, foe: 44 },
   /** Dock cranes and the cloth of the Canal Quarter. */
   crane: { y: 10.5, swing: 0.45, reach: 9, trip: 2.7, warn: 0.95, hoist: 8, r: 4.4, dmg: 75, hurt: 22 },
   bounce: { up: 20, high: 26, push: 1.15, top: 40, style: 4 },

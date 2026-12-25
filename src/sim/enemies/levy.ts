@@ -3,15 +3,18 @@ import { isMolten, isOpen, isWater, rideAt } from '../city';
 import { collide, floorAt } from '../collision';
 import { emit, hurtEnemy, hurtPlayer, knockout, strike, warded } from '../combat';
 import { nearestHero } from '../who';
-import { PATROLS, rule } from '../surcharge';
+import { gravity } from '../conditions';
+import { again, progress } from '../modes';
+import { rule } from '../surcharge';
+import { stars, warning } from '../wanted';
 import { thinkSpecial } from './specials';
 import { turnTo } from '../heroes/shared';
 import { nextRandom } from '../rng';
 import type { Enemy, EnemyKind, World } from '../types';
 
 export function spawnEnemy(w: World, kind: EnemyKind, x: number, z: number, crime: number, y = 0): Enemy {
-  const tough = rule(w, PATROLS), elite = (w.solved >= 3 || tough) && kind !== 'lieutenant' && nextRandom(w) < 0.08 + w.act * 0.08 + (tough ? 0.14 : 0);
-  const hp = T.enemies[kind].hp * (w.players.length > 1 ? T.duo.hp : 1) * (1 + w.solved * 0.05 + w.heat * T.surcharge.hp) * (elite ? 1.8 : 1);
+  const tough = rule(w, 'patrols') > 0, hot = Math.max(0, stars(w) - 1), far = progress(w), elite = (far >= 3 || tough || hot > 0) && kind !== 'lieutenant' && nextRandom(w) < 0.08 + w.act * 0.08 + w.bout.round * T.endless.elites + (tough ? 0.14 : 0) + hot * T.wanted.elites;
+  const hp = T.enemies[kind].hp * (w.players.length > 1 ? T.duo.hp : 1) * (1 + far * 0.05 + rule(w, 'skin') * T.surcharge.hp) * again(w, T.endless.hp) * (elite ? 1.8 : 1);
   const e: Enemy = {
     id: w.nextId++, kind, x, y, z, px: x, py: y, pz: z, vx: 0, vy: 0, vz: 0, hp, max: hp,
     facing: nextRandom(w) * 6.28, state: 'chase', t: nextRandom(w), crime, hurt: 0, mad: false, ground: true, elite, ward: false, variant: 0, next: 0, dx: 0, dz: 1, dy: 0, rate: 1, team: 0, bag: false,
@@ -31,18 +34,19 @@ function stepEnemy(w: World, e: Enemy, dt: number) {
   e.t += dt; e.hurt -= dt;
   if (e.state === 'held') return;
 
-  const special = e.kind === 'drone' || e.kind === 'charger' || e.kind === 'clerk' || e.kind === 'repo' || e.kind === 'coner' || e.kind === 'lieutenant';
+  const special = e.kind === 'drone' || e.kind === 'charger' || e.kind === 'clerk' || e.kind === 'repo' || e.kind === 'coner' || e.kind === 'collector' || e.kind === 'lieutenant';
   if (special && e.state !== 'down' && e.state !== 'stun' && e.state !== 'flung') thinkSpecial(w, e, dt);
   else if (e.state === 'chase' || e.state === 'windup' || e.state === 'recover') think(w, e, dt);
   else if (e.ground) { const k = Math.exp(-6 * dt); e.vx *= k; e.vz *= k; }
   if (e.state === 'stun' && e.t > (e.kind === 'charger' ? 2.4 : 0.75) && (e.ground || e.kind === 'drone')) { e.state = 'chase'; e.t = 0; }
 
-  if (e.kind !== 'drone' || e.state === 'down') e.vy -= T.gravity * dt;
+  // Drones fly until they are beaten. A Collector's jet pack also cuts out whenever it takes a proper hit.
+  if (e.state === 'down' || (e.kind !== 'drone' && (e.kind !== 'collector' || e.state === 'stun' || e.state === 'flung'))) e.vy -= gravity(w) * dt;
   e.x += e.vx * dt; e.y += e.vy * dt; e.z += e.vz * dt;
   const flungSpeed = Math.hypot(e.vx, e.vz);
   const c = collide(w, e, spec.r);
   if (c.hit) {
-    if (e.state === 'charge') { // ran itself into a wall: this is your opening
+    if (e.state === 'charge' && e.vx * c.nx + e.vz * c.nz < 0) { // ran itself into a wall: this is your opening
       e.state = 'stun'; e.t = 0; e.vx = c.nx * 5; e.vz = c.nz * 5; e.hp -= e.kind === 'lieutenant' ? 0 : 20;
       emit(w, 'crash', e.x, e.y + 1, e.z, 0);
     } else if (e.state === 'flung' || (e.state === 'stun' && flungSpeed > 16)) {
@@ -75,7 +79,7 @@ function think(w: World, e: Enemy, dt: number) {
   const spec = T.enemies[e.kind];
   if (e.bag) { scarper(w, e, dt); return; }
   let tx = e.x, tz = e.z, ty = 0, d = Infinity, hero = null, foe: Enemy | null = null;
-  const sight = w.dark > 0 ? 9 : 17; // nobody sees far in a blackout
+  const sight = w.dark > 0 ? 9 : w.sky === 'night' ? 17 * T.sky.sight : 17; // nobody sees far in a blackout
   for (const p of w.players) {
     if (p.ko > 0 || p.rider >= 0) continue;
     const q = Math.hypot(p.x - e.x, p.z - e.z);
@@ -100,7 +104,7 @@ function think(w: World, e: Enemy, dt: number) {
 
   if (e.state === 'windup') {
     e.vx *= 0.8; e.vz *= 0.8;
-    if (e.t < (e.kind === 'bruiser' ? 0.75 : e.kind === 'barrier' ? 0.6 : 0.5)) return;
+    if (e.t < (e.kind === 'bruiser' ? 0.75 : e.kind === 'barrier' ? 0.6 : 0.5) * warning(w)) return;
     e.state = 'recover'; e.t = 0;
     if (!hero && !foe) return;
     if (hero && (e.kind === 'booter' || e.next === 9)) {
@@ -127,7 +131,7 @@ function think(w: World, e: Enemy, dt: number) {
   }
   if (e.state === 'recover') {
     e.vx *= 0.85; e.vz *= 0.85;
-    if (e.t > (e.kind === 'booter' ? 1.5 : 0.8)) { e.state = 'chase'; e.t = 0; }
+    if (e.t > (e.kind === 'booter' ? 1.5 : 0.8) * warning(w)) { e.state = 'chase'; e.t = 0; }
     return;
   }
 
