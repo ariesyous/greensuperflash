@@ -212,3 +212,10 @@ button { font: inherit; color: inherit; }
 .is-touch .score .c { position: absolute; right: 92px; top: 62px; white-space: nowrap; }
 /* Results on a phone: figures in two columns, and the buttons always in reach. */
 @media (max-height: 460px) { .ended .card { padding: 12px 18px 0; } .ended .card h2 { font-size: 26px; margin-bottom: 4px; } .ended .card p { margin: 0 0 6px; font-size: 13px; } .ended .stats { grid-template-columns: auto auto auto auto; max-width: none; font-size: 14px; gap: 2px 18px; margin: 4px 0 10px; } .ended .news { font-size: 12.5px; padding: 5px 10px; } .ended .card > .row { position: sticky; bottom: 0; margin: 0; padding: 8px 0 12px; background: var(--paper); } }
+
+/* controller */
+.padbar, .is-pad .up kbd { display: none; } .is-pad, .is-pad * { cursor: none !important; }
+.is-pad .padbar { display: flex; gap: 20px; position: absolute; right: 14px; bottom: 10px; padding: 5px 12px; background: var(--ink); color: var(--paper); font-size: 14px; pointer-events: none; } .padbar kbd { font: 700 13px var(--body); padding: 1px 7px; background: var(--paper); color: var(--ink); border-radius: 5px; }
+.is-pad .screen :is(button, input):focus { outline: 5px solid var(--orange); outline-offset: 3px; position: relative; z-index: 1; } .is-pad .up:focus { translate: 0 -5px; }
+.is-pad .card { max-height: calc(100% - 34px); margin-bottom: 34px; }
+.note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 6; padding: 8px 16px; background: var(--ink); color: var(--paper); font-size: 15px; pointer-events: none; }

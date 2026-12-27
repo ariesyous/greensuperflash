@@ -55,7 +55,7 @@ function begin(w: World, me: number) {
   openDaily(w); sound.unlock(); view.reset(); world = w; view.me = hud.me = view.cam.me = me; hud.duo = !!link; held = false; hud.banner(''); view.cam.snap(world);
   input.clear(); hud.closeScreen(); hud.show(true); hud.opening(w); code = null; bank = 0; setMode('play');
   if (input.device === 'touch') document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-  input.capture(canvas);
+  input.capture(canvas); if (input.device === 'pad') setTimeout(() => { if (sound.waiting) hud.note('Click or press any key once to turn the sound on'); }, 1500);
   if (link && document.hidden) pause(); // busy sending the code to a friend, most likely
 }
 
@@ -122,6 +122,8 @@ function prefer() { input.sensitivity = settings.mouse; input.invert = settings.
 hud.onSettings = prefer; prefer();
 input.onCompare = () => { settings.recorded = !settings.recorded; storeSettings(); prefer(); hud.shout(settings.recorded ? 'New sounds' : 'Old sounds', 'N switches'); };
 hud.onPicked = () => input.capture(canvas);
+// A browser may not count a controller's button as permission to make noise. Any key or click does.
+for (const k of ['keydown', 'pointerdown']) addEventListener(k, () => { if (sound.waiting) sound.unlock(); });
 addEventListener('pagehide', () => { if (mode === 'play' || mode === 'pause') noteDaily(world); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play') pause(); });
 
@@ -192,6 +194,7 @@ function advance(dt: number) {
 view.engine.runRenderLoop(() => {
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  input.poll(dt);
   const turn = input.look(dt);
   view.cam.follow = input.device === 'touch' ? 1.7 : input.device === 'pad' ? 1.1 : 0.7;
   if (mode === 'play') { if (!world.offer) view.cam.look(turn.x, turn.y); advance(dt); }

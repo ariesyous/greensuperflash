@@ -91,17 +91,19 @@ Two browsers are introduced by PeerJS's free public service and then connect to 
 
 ## Controls
 
-| | Keyboard and mouse | Gamepad | Touch |
-|---|---|---|---|
-| Move | WASD | Left stick | Left thumb |
-| Look | Mouse or arrow keys | Right stick | Drag on the right |
-| Attack, grab, throw. Hold for a heavy blow or the beam | Left click or J | X | Hit / Beam |
-| Special | Right click or K | Y | Slip / Drop / Tool / Stop |
-| Jump, fly up / down | Space / C | A / Left bumper | Jump / Down |
-| Dodge | Shift | B | Dodge |
-| Merge | E | Right bumper | Merge |
-| Draft / choose blueprint | F / 1 to 6, Q, R or wheel | Right / left trigger | Draft / tap one |
-| Pause, switch hero | Esc or P | Start | II |
+| | Keyboard and mouse | Xbox controller | PlayStation controller | Touch |
+|---|---|---|---|---|
+| Move | WASD | Left stick | Left stick | Left thumb |
+| Look | Mouse or arrow keys | Right stick | Right stick | Drag on the right |
+| Attack, grab, throw. Hold for a heavy blow or the beam | Left click or J | RT or X | R2 or □ | Hit / Beam |
+| Special | Right click or K | Y | △ | Slip / Drop / Tool / Stop |
+| Jump, fly up / down | Space / C | LT or A / LB | L2 or ✕ / L1 | Jump / Down |
+| Dodge | Shift | B | ○ | Dodge |
+| Merge | E | RB | R1 | Merge |
+| Draft / choose blueprint | F / 1 to 6, Q, R or wheel | D-pad up / right | D-pad up / right | Draft / tap one |
+| Pause, switch hero | Esc or P | Menu | Options | II |
+
+**Controllers** work over USB or Bluetooth, menus included, and best in Chrome or Edge. Press any button once the page is open to wake it. The game shows the names printed on the one you are holding. Typing a room or run code still needs a keyboard, and the browser may want one click or key press before it plays sound.
 
 ## Development
 

@@ -17,6 +17,8 @@ export class Sound {
   private next = 0; private beat = 0; private last: Record<string, number> = {};
   muted = localStorage.getItem('ml.mute') === '1';
 
+  /** The browser has not let any sound out yet. */
+  get waiting() { return this.ctx?.state === 'suspended'; }
   /** Browsers only allow audio after a tap or key press. */
   unlock() {
     if (this.ctx) { void this.ctx.resume(); return; }

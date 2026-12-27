@@ -1,5 +1,6 @@
 import { T } from '../config/tuning';
 import type { Device, Input } from '../input/input';
+import type { Menu, PadKey } from '../input/pad';
 import type { View } from '../render/view';
 import { BANK, type Box, BOUNCERS, BOUNDS as PORT, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, MOLTEN, OUTPOSTS, RIDES, SPRINKLERS, ROADS_X, ROADS_Z, SHOPS, TRIALS, WEST } from '../sim/city';
 import { AREAS, areaOf } from '../sim/area';
@@ -89,16 +90,31 @@ const el = <E extends HTMLElement = HTMLElement>(html: string): E => { const t =
 /** Passers-by on being sent across the street. */
 const BONKED = ['Wheee!', 'Excuse me!', 'I saw that coming!', 'My hat!', 'Rude!', 'Not the face!', 'Again! Again!', 'I am fine!', 'I know your mother!', 'Ow. Worth it.', 'I pay taxes!', 'Put me down!'];
 
-const KEY_ROWS = `
-<tr><th></th><th>Keyboard and mouse</th><th>Gamepad</th></tr>
+const keyRows = (g: (k: PadKey) => string) => `
+<tr><th></th><th>Keyboard and mouse</th><th>Controller</th></tr>
 <tr><td>Move</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Left stick</td></tr>
-<tr><td>Attack. Tap for a combo, hold for a heavy blow</td><td>Left click or <kbd>J</kbd></td><td>X</td></tr>
-<tr><td>Special move</td><td>Right click or <kbd>K</kbd></td><td>Y</td></tr>
-<tr><td>Jump, fly up / fly down</td><td><kbd>Space</kbd> / <kbd>C</kbd></td><td>A / Left bumper</td></tr>
-<tr><td>Dodge. At the last moment it slows time</td><td><kbd>Shift</kbd></td><td>B</td></tr>
 <tr><td>Look around</td><td>Mouse or arrow keys</td><td>Right stick</td></tr>
-<tr><td>Merge when the meter is full</td><td><kbd>E</kbd></td><td>Right bumper</td></tr>
-<tr><td>Draft a blueprint / pick one</td><td><kbd>F</kbd> / <kbd>1</kbd> to <kbd>6</kbd>, wheel</td><td>Right / left trigger</td></tr>`;
+<tr><td>Attack. Tap for a combo, hold for a heavy blow</td><td>Left click or <kbd>J</kbd></td><td>${g('RT')} or ${g('X')}</td></tr>
+<tr><td>Special move</td><td>Right click or <kbd>K</kbd></td><td>${g('Y')}</td></tr>
+<tr><td>Jump, fly up / fly down</td><td><kbd>Space</kbd> / <kbd>C</kbd></td><td>${g('LT')} or ${g('A')} / ${g('LB')}</td></tr>
+<tr><td>Dodge. At the last moment it slows time</td><td><kbd>Shift</kbd></td><td>${g('B')}</td></tr>
+<tr><td>Merge when the meter is full</td><td><kbd>E</kbd></td><td>${g('RB')}</td></tr>
+<tr><td>Draft a blueprint / pick one</td><td><kbd>F</kbd> / <kbd>1</kbd> to <kbd>6</kbd>, wheel</td><td>D-pad up / D-pad right</td></tr>
+<tr><td>Pause</td><td><kbd>Esc</kbd> or <kbd>P</kbd></td><td>${g('Start')}</td></tr>`;
+
+/** The nearest thing that way: straight ahead beats close by. */
+function nearest(from: DOMRect, list: HTMLElement[], m: Menu) {
+  const flat = m === 'left' || m === 'right', gap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, b0 - a1, a0 - b1);
+  let best: HTMLElement | null = null, least = Infinity;
+  for (const n of list) {
+    const r = n.getBoundingClientRect(), on = m === 'left' ? from.left - r.right : m === 'right' ? r.left - from.right : m === 'up' ? from.top - r.bottom : r.top - from.bottom;
+    if (on < -8) continue;
+    const off = flat ? gap(from.top, from.bottom, r.top, r.bottom) : gap(from.left, from.right, r.left, r.right), skew = flat ? Math.abs(r.top + r.bottom - from.top - from.bottom) : Math.abs(r.left - from.left);
+    if (flat && off > 4) continue; // sideways stays in its row
+    const s = on + off * 2 + skew * 0.1; if (s < least) { least = s; best = n; }
+  }
+  return best;
+}
 
 export class Hud {
   readonly root = document.getElementById('ui')!;
@@ -160,8 +176,9 @@ export class Hud {
     this.q.mute.addEventListener('click', () => { this.q.mute.style.opacity = this.onMute() ? '.45' : '1'; this.q.mute.blur(); });
     this.q.pause.addEventListener('click', () => { this.q.pause.blur(); this.onPause(); });
     input.bindTouch(this.q.zone, this.q.look, this.q.stick, this.q.stick.firstElementChild as HTMLElement, this.hud.querySelectorAll<HTMLElement>('.pad'));
-    const dev = (d: Device) => document.body.classList.toggle('is-touch', d === 'touch');
-    input.onDevice = dev; dev(input.device);
+    const dev = (d: Device) => { document.body.classList.toggle('is-touch', d === 'touch'); document.body.classList.toggle('is-pad', d === 'pad'); this.relabel(); this.land(); };
+    input.onDevice = dev; dev(input.device); input.onMenu = (m) => this.steer(m); input.onNote = (t) => this.note(t);
+    input.onScroll = (n) => { this.menu()?.querySelector('.card')?.scrollBy(0, n); };
 
     this.map = (this.q.map as HTMLCanvasElement).getContext('2d')!;
     this.mapBase = document.createElement('canvas'); this.mapBase.width = Math.ceil((BOUNDS.x1 - BOUNDS.x0) * S); this.mapBase.height = Math.ceil((BOUNDS.z1 - BOUNDS.z0) * S);
@@ -277,24 +294,24 @@ export class Hud {
     if (!w.offer) { this.cards?.remove(); this.cards = null; return; }
     if (this.cards) return;
     if (choosing(w)) { this.fork(w); return; }
-    const picker = chooser(w), mine = picker === this.self(w), hint = this.input.device === 'pad' ? ['X', 'Y', 'B'] : ['1', '2', '3'];
+    const picker = chooser(w), mine = picker === this.self(w);
     this.cards = el(`<div class="screen offer"><div class="deal"><h2 class="disp">${mine ? 'Pick an upgrade' : `${NAMES[picker.base]} is choosing`}</h2><div class="cards">${w.offer.map((id, i) => {
       const u = byId(id), n = lv(w, id);
       const pair = partners(w, id)[0], fuse = u.from ? `${byId(u.from[0]).name} + ${byId(u.from[1]).name}` : '';
-      return `<button${mine ? '' : ' disabled'} class="up ${u.for}${u.from ? ' fusion' : ''}${u.cost ? ' bargain' : ''}" data-i="${i}"><small>${u.from ? 'Fusion' : u.cost ? "Devil's bargain" : KINDS[u.for]}</small><b class="disp">${u.name}</b><p>${u.text}</p>${u.cost ? `<p class="cost"><b>The catch:</b> ${u.cost}</p>` : ''}${pair && !n ? `<p class="pair${lv(w, pair.other) ? ' on' : ''}">${lv(w, pair.other) ? `Completes ${pair.into.name}!` : `Fuses with ${byId(pair.other).name}`}</p>` : ''}<em>${fuse || (u.cost ? 'For the rest of the run' : n ? `Level ${n + 1} of ${u.max}` : 'New')}</em>${this.input.device === 'touch' || !mine ? '' : `<kbd>${hint[i]}</kbd>`}</button>`;
-    }).join('')}</div></div></div>`);
+      return `<button${mine ? '' : ' disabled'} class="up ${u.for}${u.from ? ' fusion' : ''}${u.cost ? ' bargain' : ''}" data-i="${i}"><small>${u.from ? 'Fusion' : u.cost ? "Devil's bargain" : KINDS[u.for]}</small><b class="disp">${u.name}</b><p>${u.text}</p>${u.cost ? `<p class="cost"><b>The catch:</b> ${u.cost}</p>` : ''}${pair && !n ? `<p class="pair${lv(w, pair.other) ? ' on' : ''}">${lv(w, pair.other) ? `Completes ${pair.into.name}!` : `Fuses with ${byId(pair.other).name}`}</p>` : ''}<em>${fuse || (u.cost ? 'For the rest of the run' : n ? `Level ${n + 1} of ${u.max}` : 'New')}</em>${this.input.device === 'touch' || !mine ? '' : `<kbd>${i + 1}</kbd>`}</button>`;
+    }).join('')}</div></div>${mine ? this.padbar(false) : ''}</div>`);
     if (mine) for (const b of this.cards.querySelectorAll<HTMLElement>('.up')) b.addEventListener('click', () => { this.input.choose(+b.dataset.i!); this.onPicked(); });
-    this.root.append(this.cards);
+    this.root.append(this.cards); this.relabel(); this.land();
   }
 
   /** The port is won. Stop here, or take everything across the bridge? */
   private fork(w: World) {
-    const picker = chooser(w), mine = picker === this.self(w), hint = this.input.device === 'pad' ? ['X', 'Y'] : ['1', '2'], n = w.score.toLocaleString('en-US'), more = T.bridge.bonus.toLocaleString('en-US');
-    const card = (i: number, kind: string, small: string, name: string, text: string) => `<button${mine ? '' : ' disabled'} class="up ${kind}" data-i="${i}"><small>${small}</small><b class="disp">${name}</b><p>${text}</p>${this.input.device === 'touch' ? '' : `<kbd>${hint[i]}</kbd>`}</button>`;
+    const picker = chooser(w), mine = picker === this.self(w), n = w.score.toLocaleString('en-US'), more = T.bridge.bonus.toLocaleString('en-US');
+    const card = (i: number, kind: string, small: string, name: string, text: string) => `<button${mine ? '' : ' disabled'} class="up ${kind}" data-i="${i}"><small>${small}</small><b class="disp">${name}</b><p>${text}</p>${this.input.device === 'touch' ? '' : `<kbd>${i + 1}</kbd>`}</button>`;
     this.cards = el(`<div class="screen offer fork"><div class="deal"><h2 class="disp">${mine ? 'The port is free. Now what?' : `${NAMES[picker.base]} is choosing`}</h2><div class="cards">
-      ${card(0, 'any', 'End the run', 'Cash out', `Stop here with a win and ${n} points.`)}${card(1, 'merge', 'Keep going', 'Cross the bridge', `Take your upgrades to the mainland and go after the Chief Collector for ${more} more. Lose there and you still keep this win.`)}</div></div></div>`);
+      ${card(0, 'any', 'End the run', 'Cash out', `Stop here with a win and ${n} points.`)}${card(1, 'merge', 'Keep going', 'Cross the bridge', `Take your upgrades to the mainland and go after the Chief Collector for ${more} more. Lose there and you still keep this win.`)}</div></div>${mine ? this.padbar(false) : ''}</div>`);
     if (mine) for (const b of this.cards.querySelectorAll<HTMLElement>('.up')) b.addEventListener('click', () => { this.input.choose(+b.dataset.i!); this.onPicked(); });
-    this.root.append(this.cards);
+    this.root.append(this.cards); this.relabel(); this.land();
   }
 
   private job(w: World) {
@@ -472,23 +489,23 @@ export class Hud {
     this.tipT -= dt;
     if (this.tipT > 0) return;
     this.q.tip.hidden = true;
-    const p = this.self(w), d = this.input.device, key = (k: string, t: string, g: string) => (d === 'touch' ? `<b>${t}</b>` : `<kbd>${d === 'pad' ? g : k}</kbd>`);
+    const p = this.self(w), d = this.input.device, key = (k: string, t: string, g: PadKey) => (d === 'touch' ? `<b>${t}</b>` : `<kbd>${d === 'pad' ? this.input.label(g) : k}</kbd>`);
     const say = (id: string, when: boolean, html: string) => {
       if (!when || this.tipsSeen.has(id)) return false;
       const brief = d === 'touch'; // small screens get a short line, for a shorter time
       this.tipsSeen.add(id); this.q.tip.innerHTML = brief ? BRIEF[id] ?? html.match(/^.*?[.!](?=\s|$)/)?.[0] ?? html : html; this.q.tip.hidden = false; this.tipT = brief ? 4 : 6.5;
       return true;
     };
-    const near = (kind: string) => w.enemies.some((e) => e.kind === kind && e.state !== 'down' && Math.hypot(e.x - p.x, e.z - p.z) < 22), quick = p.base === 'quickstep', line = p.base === 'plumbline', hit = key('Click', 'Hit', 'X'), dodge = key('Shift', 'Dodge', 'B');
+    const near = (kind: string) => w.enemies.some((e) => e.kind === kind && e.state !== 'down' && Math.hypot(e.x - p.x, e.z - p.z) < 22), quick = p.base === 'quickstep', line = p.base === 'plumbline', hit = key('Click', 'Hit', 'RT'), dodge = key('Shift', 'Dodge', 'B');
     void (say('move', w.time > 0.5 && quick, `Keep moving to build speed. At a sprint you can run up walls and across water. ${hit} dashes into enemies.`)
       || say('hover', w.time > 0.5 && line, `Aim with the crosshair and hold ${hit} for the beam. ${key('Right click', 'Square', 'Y')} drafts a giant tool, and landing one refills your pen.`)
-      || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'A')} to rise. Look down and you can fire from the sky.`)
-      || say('fly', w.time > 0.5 && !quick && !line, `Hold ${key('Space', 'Jump', 'A')} to fly. ${hit} next to a car picks it up, then throws it.`)
+      || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'LT')} to rise. Look down and you can fire from the sky.`)
+      || say('fly', w.time > 0.5 && !quick && !line, `Hold ${key('Space', 'Jump', 'LT')} to fly. ${hit} next to a car picks it up, then throws it.`)
       || say('combo', w.time > 5 && !line, `Keep tapping ${hit}: the third blow is a big one. Or hold it, then let go.`)
       || say('dive', w.time > 16 && !line && !p.ground, quick ? `In the air, hold ${hit} and look where you want to go.` : `In the air, hold ${hit}, look at a building and let go.`)
       || say('walls', w.time > 10 && w.phase === 'city', 'Buildings come down if you hit them enough. Most of them, anyway.')
       || say('people', w.mode === 'sandbox' && w.time > 20, 'Everyone is fair game here. They always get back up.')
-      || say('hop', quick && w.time > 30, `Jump again in mid-air. Hold ${key('Space', 'Jump', 'A')} to glide.`)
+      || say('hop', quick && w.time > 30, `Jump again in mid-air. Hold ${key('Space', 'Jump', 'LT')} to glide.`)
       || say('smash', w.time > 7 && w.phase === 'city' && FIXTURES.some((f, i) => !w.broken[i] && Math.hypot(f.x - p.x, f.z - p.z) < 16 && Math.abs(f.y - p.y) < 9), 'Levy meters, cameras and billboards are all yours to break. Wrecks and stunts loosen their grip too.')
       || say('free', w.free.length > 0 && w.picks < 1, 'You freed a district! You heal faster there, and every free district weakens the boss.')
       || say('wanted', stars(w) > 0 && w.time > 12, 'Chaos earns stars. Each one pays better and brings more trouble. Lie low for a while to cool off.')
@@ -511,7 +528,7 @@ export class Hud {
       || say('ship', w.crimes.some((c) => c.kind === 'ship' && !c.wait && c.after <= 0), `Jump aboard and smash the engines. Each one you break slows the ship. ${quick ? 'At a sprint you can cross the water and run up its side.' : 'Knock the crew overboard if they get in the way.'}`)
       || say('chase', w.crimes.some((c) => c.kind === 'chase' && !c.wait && c.after <= 0), 'Use the awnings and washing lines to get up there. Three catches and the loot is yours.')
       || say('crane', w.cranes.some((c) => c.state === 'warn' && Math.abs(c.z - p.z) < 12) && districtAt(p.x, p.z) === 'docks', 'Cranes drop their box on anyone who lingers below. Get out of the red ring, and leave the crooks in it.')
-      || say('bounce', BOUNCERS.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 7) && !p.flying && w.time > 12, `Awnings and washing lines are springy. Drop onto one, and hold ${key('Space', 'Jump', 'A')} to go higher.`)
+      || say('bounce', BOUNCERS.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 7) && !p.flying && w.time > 12, `Awnings and washing lines are springy. Drop onto one, and hold ${key('Space', 'Jump', 'LT')} to go higher.`)
       || say('press', w.crimes.some((c) => c.kind === 'press' && !c.wait && c.after <= 0), 'Hit the furnace while the ram is up, and jump when it shakes. Stokers push the pressure up, so knock them into the metal.')
       || say('heist', w.crimes.some((c) => c.kind === 'heist' && !c.wait && c.after <= 0), 'The less of the vault they drill, the weaker the van will be. Once it goes, chase it down.')
       || say('wheel', w.crimes.some((c) => c.kind === 'wheel' && !c.wait && c.after <= 0), quick || line ? 'Smash the two motors to slow the wheel, then hop up and grab each rider as they swing past.' : 'Smash the two motors to slow the wheel, or fly up and grab the riders one by one.')
@@ -530,7 +547,7 @@ export class Hud {
       || say('duo', this.duo && w.time > 16, 'You share the Merge meter and the upgrades. You take turns choosing.')
       || say('merge2', this.duo && w.meter >= 100 && p.hero !== 'freight', `Meter full! Get close to your partner, then both press ${key('E', 'Merge', 'RB')}. Whoever presses first steers. The other aims and attacks.`)
       || say('merge', !this.duo && w.meter >= 100 && p.hero !== 'freight', `Meter full! ${key('E', 'Merge', 'RB')} calls in your partner and fuses you into Freight Train.`)
-      || say('glove', p.glove, `${key('F', 'Draft', 'RT')} drafts the chosen blueprint in solid light. Spend past empty to overcharge it, if you dare.`)
+      || say('glove', p.glove, `${d === 'pad' ? '<kbd>D-pad up</kbd>' : key('F', 'Draft', 'RT')} drafts the chosen blueprint in solid light. Spend past empty to overcharge it, if you dare.`)
       || say('chalk', w.solved > 0 && !w.gloveFound, 'Those violet chalk arrows lead somewhere. Follow them.')
       || say('shop', w.tokens >= shopPrice(w) && w.solved > 0, `You have enough tokens for an extra upgrade. Find a ★ cart. Price: ${shopPrice(w)}.`)
       || say('race', TRIALS.some((t, i) => !w.trialsDone[i] && Math.hypot(t.x - p.x, t.z - p.z) < 16), 'Step into the teal hoop to start a race.')
@@ -679,6 +696,37 @@ export class Hud {
 
   closeScreen() { this.screen?.remove(); this.screen = null; }
 
+  /** What a controller is choosing from, if anything. */
+  private menu() { return this.screen ?? this.cards; }
+  private choices() { return [...(this.menu()?.querySelectorAll<HTMLElement>('button, input') ?? [])].filter((n) => !(n as HTMLButtonElement).disabled && n.getClientRects().length); }
+  /** With a controller there is always one thing picked out. */
+  private land() {
+    const n = this.menu(); if (this.input.device !== 'pad' || !n || n.contains(document.activeElement)) return;
+    (n.querySelector<HTMLElement>('.btn:not(:disabled), .up:not(:disabled)') ?? this.choices()[0])?.focus({ preventScroll: true });
+  }
+  /** The line under every menu that says which buttons do what. It only shows for a controller. */
+  private padbar(back: boolean) { return `<div class="padbar"><span>Left stick <b>Choose</b></span><span><kbd data-k="A"></kbd> <b>Select</b></span>${back ? '<span><kbd data-k="B"></kbd> <b>Back</b></span>' : ''}</div>`; }
+  private relabel() { for (const n of this.root.querySelectorAll<HTMLElement>('[data-k]')) n.textContent = this.input.label(n.dataset.k as PadKey); }
+
+  /** Move around a menu with a controller. */
+  private steer(m: Menu) {
+    const n = this.menu(), press = (a: string) => { const b = n?.querySelector<HTMLElement>(`[data-a=${a}]`); b?.click(); return !!b; };
+    if (m === 'start') { if (!press('play') && !press('again')) this.onPause(); return; }
+    if (!n) return;
+    this.land();
+    const at = document.activeElement as HTMLElement, box = at instanceof HTMLInputElement ? at : null;
+    if (m === 'back') { if (!press('back')) press('go'); return; }
+    if (m === 'ok') { if (box && box.type !== 'checkbox' && box.type !== 'range') box.form?.requestSubmit(); else if (n.contains(at)) at.click(); return; }
+    if (box?.type === 'range' && (m === 'left' || m === 'right')) { if (m === 'left') box.stepDown(); else box.stepUp(); box.dispatchEvent(new Event('input')); return; }
+    const list = this.choices(), next = m === 'left' ? list[list.indexOf(at) - 1] : m === 'right' ? list[list.indexOf(at) + 1] : null;
+    const to = nearest(at.getBoundingClientRect(), list.filter((q) => q !== at), m) ?? (next?.parentElement === at.parentElement ? next : null); // a row that wraps carries on below
+    if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
+    else if (m === 'up' || m === 'down') n.querySelector('.card')?.scrollBy({ top: m === 'up' ? -140 : 140, behavior: 'smooth' });
+  }
+
+  /** A line at the top of the screen that goes away by itself. */
+  note(text: string) { this.root.querySelector('.note')?.remove(); const n = el('<div class="note" role="status"></div>'); n.textContent = text; this.root.append(n); setTimeout(() => n.remove(), 5000); }
+
   /** A strip across the screen for things that hold up the game, such as a partner's pause. */
   banner(text: string) { this.root.querySelector('.banner')?.remove(); if (text) { const n = el('<div class="banner disp"></div>'); n.textContent = text; this.root.append(n); } }
 
@@ -708,11 +756,13 @@ export class Hud {
   }
 
   private open(html: string, on: Record<string, () => void>) {
+    const old = this.screen, was = this.input.device === 'pad' && old?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.a : ''; // picking a hero draws the title again, and should not lose your place
     this.closeScreen();
-    const n = (this.screen = el(html));
+    const n = (this.screen = el(html)), stay = was && old!.className === n.className && n.classList.contains('title') ? n.querySelector<HTMLElement>(`[data-a="${was}"]`) : null;
+    n.insertAdjacentHTML('beforeend', this.padbar(!!(on.back ?? on.go)));
     for (const [k, f] of Object.entries(on)) n.querySelector(`[data-a="${k}"]`)?.addEventListener('click', f);
     this.root.append(n);
-    n.querySelector<HTMLElement>('.btn')?.focus({ preventScroll: true });
+    this.relabel(); (stay ?? n.querySelector<HTMLElement>('.btn'))?.focus({ preventScroll: true });
   }
 
   /** A button that copies a link to a run and says so. */
@@ -786,7 +836,7 @@ export class Hud {
     const slide = (k: 'mouse' | 'music' | 'sfx' | 'shake', label: string, lo: number, hi: number) => `<label><span>${label}</span><input type="range" data-s="${k}" min="${lo}" max="${hi}" step="5" value="${Math.round(s[k] * 100)}"><output>${Math.round(s[k] * 100)}%</output></label>`;
     const tick = (k: 'invert' | 'rumble' | 'recorded', label: string) => `<label><span>${label}</span><input type="checkbox" data-s="${k}"${s[k] ? ' checked' : ''}><output></output></label>`;
     this.open(`<div class="screen"><div class="card panel" style="width:min(560px,100%)"><h2 class="disp">Settings</h2><div class="prefs">
-      ${slide('mouse', touch ? 'Look speed' : 'Mouse and look speed', 20, 300)}${tick('invert', 'Invert up and down')}${slide('music', 'Music', 0, 100)}${slide('sfx', 'Sound effects', 0, 100)}${tick('recorded', touch ? 'New recorded sounds' : 'New recorded sounds (N)')}${slide('shake', 'Screen shake', 0, 150)}${tick('rumble', touch ? 'Vibration' : 'Gamepad vibration')}</div>
+      ${slide('mouse', touch ? 'Look speed' : 'Mouse and look speed', 20, 300)}${tick('invert', 'Invert up and down')}${slide('music', 'Music', 0, 100)}${slide('sfx', 'Sound effects', 0, 100)}${tick('recorded', touch ? 'New recorded sounds' : 'New recorded sounds (N)')}${slide('shake', 'Screen shake', 0, 150)}${tick('rumble', touch ? 'Vibration' : 'Controller vibration')}</div>
       <button class="btn" data-a="back">Done</button></div></div>`, { back });
     for (const n of this.screen!.querySelectorAll<HTMLInputElement>('[data-s]')) n.addEventListener('input', () => {
       const k = n.dataset.s as keyof typeof s;
@@ -803,7 +853,7 @@ export class Hud {
       <div><h3 class="disp" style="color:#6a48c8">Plumbline</h3><p>Hovers over anything. Aim with the crosshair, up or down, and hold attack for a beam of light. Special drafts a set square, a compass, then a crane. Landing one refills the pen.</p></div>
       <div><h3 class="disp" style="color:#c2521a">Freight Train</h3><p>A full meter fuses you with the crew for ${T.freight.time} seconds. Runs through nearly anything. Special: Full Stop shockwave.</p></div>
       <div><h3 class="disp" style="color:#6a3fd0">Drafting Glove</h3><p>Hidden nearby in every run. Follow the violet chalk, then draft planes, hammers, cannons, walls, ramps and springs out of light.</p></div></div>
-      ${this.input.device === 'touch' ? '<p style="font-size:14px">Left thumb moves. Drag on the right to look around. Hits go where you push the stick.</p>' : `<table class="keys">${KEY_ROWS}</table>`}
+      ${this.input.device === 'touch' ? '<p style="font-size:14px">Left thumb moves. Drag on the right to look around. Hits go where you push the stick.</p>' : `<table class="keys">${keyRows((k) => this.input.label(k))}</table>`}
       <p style="font-size:14px"><b>Fight:</b> tap attack and the third blow is a big one. Hold it and let go for a heavy blow, which in the air goes wherever you look. The orange ring shows who is next. Buildings come down too, if you keep at them.</p>
       <p style="font-size:14px"><b>Break the Levy's grip:</b> smash their meters, cameras, billboards and toll booths, wreck cars and show off. Jobs loosen it most and earn upgrades, and some pairs fuse into something wild. Beat two lieutenants and empty the bar, and one of two bosses comes out. Beat it, and you can cash out or cross the bridge to the mainland for a tougher second half.</p><p style="font-size:14px"><b>Hold your ground:</b> every job decides a district. Win and it is free: you heal faster there and the boss gets weaker. Fail, or leave a call too long, and the Levy moves back in. ${T.notice.most} failed jobs bring the boss early, and that is a fight you can lose.</p><p style="font-size:14px"><b>Wanted stars:</b> chaos earns them. Every star pays more points and tokens, and sends more after you: bigger crews, then response squads, then Collectors, then a lieutenant. Lie low to cool off. A knockout costs you two.</p><p style="font-size:14px"><b>Playing together:</b> stand close with a full meter and both press Merge. Whoever pressed first steers, the other aims and attacks. You take turns choosing upgrades.</p><p style="font-size:14px"><b>Other modes:</b> ${(['rampage', 'endless', 'rush'] as Mode[]).map((k) => `${KIND[k][0]}: ${KIND[k][1].replace(/^./, (c) => c.toLowerCase())}.`).join(' ')} Daily: the same city, hero and rules for everyone, new at midnight UTC, and only your first try counts.</p><button class="btn" data-a="back">Got it</button></div></div>`, { back });
   }

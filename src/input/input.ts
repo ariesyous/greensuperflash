@@ -1,4 +1,5 @@
 import { BLUEPRINTS, Btn, type InputFrame, type Look } from '../sim/types';
+import { type Menu, Pad, type PadKey } from './pad';
 
 export type Device = 'keys' | 'touch' | 'pad';
 
@@ -6,9 +7,6 @@ export type Device = 'keys' | 'touch' | 'pad';
 const KEYS: Record<string, number> = {
   Space: Btn.Jump, KeyC: Btn.Down, ShiftLeft: Btn.Dodge, ShiftRight: Btn.Dodge, KeyE: Btn.Merge, KeyF: Btn.Glove, KeyR: Btn.NextBlueprint, KeyQ: Btn.NextBlueprint,
   KeyJ: Btn.Attack, KeyK: Btn.Special,
-};
-const PAD: Record<number, number> = {
-  0: Btn.Jump, 1: Btn.Dodge, 2: Btn.Attack, 3: Btn.Special, 4: Btn.Down, 5: Btn.Merge, 7: Btn.Glove, 6: Btn.NextBlueprint, 15: Btn.NextBlueprint,
 };
 
 /** How forgiving the crosshair is, in radians. Thumbs need more help than a mouse. */
@@ -19,6 +17,11 @@ export class Input {
   device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
   onDevice: (d: Device) => void = () => {};
   onPause: () => void = () => {};
+  /** The controller moved about a menu, or scrolled it. */
+  onMenu: (m: Menu) => void = () => {}; onScroll: (n: number) => void = () => {};
+  /** Something worth saying about a controller. */
+  onNote: (text: string) => void = () => {};
+  private pad = new Pad();
   /** Swap between recorded and synthesised sound. */
   onCompare: () => void = () => {};
   private down = new Set<string>(); private held = 0; private latch = 0; private blueprint = -1;
@@ -27,7 +30,7 @@ export class Input {
   private stick = { x: 0, y: 0 };
   /** While upgrade cards are up, buttons and number keys choose a card instead. */
   choosing = false; playing = false; sensitivity = 1; invert = false; rumbling = true;
-  private pick = -1; private padWas = 0;
+  private pick = -1;
 
   constructor(canvas: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -42,7 +45,10 @@ export class Input {
     });
     window.addEventListener('keyup', (e) => { this.down.delete(e.code); if (KEYS[e.code]) this.release(KEYS[e.code]); });
     window.addEventListener('blur', () => this.clear());
+    window.addEventListener('gamepadconnected', (e) => { if (e.gamepad.mapping !== 'standard' && e.gamepad.buttons.length > 9 && !this.pad.get()) this.onNote('This browser does not know that controller. Try Chrome or Edge.'); });
+    window.addEventListener('gamepaddisconnected', () => { if (this.device !== 'pad' || this.pad.get()) return; this.onNote('Controller disconnected'); if (this.playing) this.onPause(); });
     window.addEventListener('mousemove', (e) => {
+      if (this.device === 'pad' && (!this.playing || this.choosing) && Math.hypot(e.movementX, e.movementY) > 3) this.use('keys'); // bring the pointer back
       if (this.device === 'touch' || !this.playing || this.choosing) return;
       if (document.pointerLockElement !== canvas && e.target !== canvas) return;
       // Some browsers report one huge jump when the mouse is first captured.
@@ -78,7 +84,7 @@ export class Input {
     try { void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* the camera still turns without it */ }
   }
   free() { if (document.pointerLockElement) { this.letGo = true; document.exitPointerLock(); } }
-  clear() { this.held = this.latch = 0; this.down.clear(); this.stick = { x: 0, y: 0 }; this.turn = { x: 0, y: 0 }; this.pick = -1; }
+  clear() { this.held = this.latch = 0; this.down.clear(); this.stick = { x: 0, y: 0 }; this.turn = { x: 0, y: 0 }; this.pick = -1; this.pad.clear(); }
 
   /** Hook up the on-screen stick and buttons. */
   bindTouch(zone: HTMLElement, look: HTMLElement, base: HTMLElement, knob: HTMLElement, buttons: Iterable<HTMLElement>) {
@@ -128,17 +134,22 @@ export class Input {
   /** A knock you can feel: the controller's motors, or the phone's buzzer. `power` runs from 0 to 1. */
   rumble(power: number, ms: number) {
     if (!this.rumbling) return;
-    if (this.device === 'pad') void this.pad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, power), weakMagnitude: Math.min(1, power * 0.7 + 0.15) }).catch(() => {});
+    if (this.device === 'pad') void this.pad.get()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, power), weakMagnitude: Math.min(1, power * 0.7 + 0.15) }).catch(() => {});
     else if (this.device === 'touch' && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(Math.round(ms * (0.35 + power * 0.5)));
   }
 
-  private pad() { return [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected && g.mapping === 'standard') ?? null; }
+  /** What is printed on a button of the controller in use. */
+  label(k: PadKey) { return this.pad.name(k); }
+  /** Read the controller. Call once per drawn frame, before anything else. */
+  poll(dt: number) {
+    if (this.pad.poll(dt, !this.playing || this.choosing, this.device === 'pad', { menu: (m) => (m === 'start' && this.playing ? this.onPause() : this.onMenu(m)), pause: () => this.onPause(), scroll: (n) => this.onScroll(n) })) this.use('pad');
+  }
 
   /** Camera turn since last asked. Call once per drawn frame. */
   look(dt: number) {
-    const g = this.pad();
+    const v = this.pad.view, f = Math.hypot(v.x, v.y); // gentle near the middle, for aiming
     let x = this.turn.x * this.sensitivity, y = this.turn.y * this.sensitivity;
-    if (g && Math.hypot(g.axes[2], g.axes[3]) > 0.18) { this.use('pad'); x += g.axes[2] * Math.abs(g.axes[2]) * 3.4 * dt; y += g.axes[3] * Math.abs(g.axes[3]) * 2 * dt; }
+    x += v.x * f * 3.4 * this.sensitivity * dt; y += v.y * f * 2.1 * this.sensitivity * dt;
     const k = (c: string) => (this.down.has(c) ? 1 : 0);
     x += (k('ArrowRight') - k('ArrowLeft')) * 2.4 * dt; y += (k('ArrowDown') - k('ArrowUp')) * 1.4 * dt;
     this.turn = { x: 0, y: 0 };
@@ -147,20 +158,12 @@ export class Input {
 
   /** Build this step's input. Movement is relative to where the camera is looking. `look` is the line through the middle of the screen, and `cross` is for a hero who always aims along it. */
   sample(yaw: number, look?: Omit<Look, 'ease'>, cross = !!look): InputFrame {
-    let sx = 0, sy = 0, buttons = this.held | this.latch;
+    let sx = 0, sy = 0, buttons = this.held | this.latch | this.pad.held | this.pad.latch;
     const k = (c: string) => this.down.has(c);
     if (k('KeyD')) sx++; if (k('KeyA')) sx--; if (k('KeyW')) sy++; if (k('KeyS')) sy--;
     const l = Math.hypot(sx, sy); if (l > 1) { sx /= l; sy /= l; }
 
-    const g = this.pad();
-    if (g) {
-      const gx = g.axes[0], gy = -g.axes[1]; let now = 0;
-      if (Math.hypot(gx, gy) > 0.22) { sx = gx; sy = gy; this.use('pad'); }
-      g.buttons.forEach((b, i) => { if (b.pressed) { now |= 1 << i; if (PAD[i]) { buttons |= PAD[i]; this.use('pad'); } } });
-      const hit = now & ~this.padWas; this.padWas = now;
-      if (hit & (1 << 9)) this.onPause();
-      if (this.choosing) [2, 3, 1].forEach((b, i) => { if (hit & (1 << b)) this.pick = i; });
-    }
+    const g = this.pad.stick; if (g.x || g.y) { sx = g.x; sy = g.y; }
     if (this.device === 'touch' && (this.stick.x || this.stick.y)) { sx = this.stick.x; sy = this.stick.y; }
 
     const s = Math.sin(yaw), c = Math.cos(yaw), mx = sx * c + sy * s, mz = sy * c - sx * s, m = Math.hypot(mx, mz);
@@ -168,7 +171,7 @@ export class Input {
     const aim = m > 0.25 && !cross ? { x: mx / m, z: mz / m } : { x: s, z: c };
     const out: InputFrame = { mx, mz, ax: aim.x, az: aim.z, buttons, blueprint: this.blueprint, pick: this.choosing ? this.pick : -1 };
     if (look) out.look = { ...look, ease: EASE[this.device] };
-    this.latch = 0; this.blueprint = -1; this.pick = -1;
+    this.latch = this.pad.latch = 0; this.blueprint = -1; this.pick = -1;
     return out;
   }
 }
