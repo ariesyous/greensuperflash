@@ -68,12 +68,16 @@ export interface Player extends Body {
   beam: boolean; bx: number; by: number; bz: number; pen: number; dry: boolean; tool: number;
   /** Plumbline: id of whatever the crosshair is on, or -1. */
   lock: number;
+  /** Seconds left in which an early press of Attack still counts, how long the button has been held, how hard the wound-up blow under way is (0 to 1), and how fast it climbs. */
+  buf: number; hold: number; pow: number; climb: number;
+  /** Whoever was hit last, so a combination stays on them, and whether the jump in mid-air has been used. */
+  mark: number; hopped: boolean;
   /** Running tallies for stunts: time in the air and where it began, distance on water, and cars slipped past. */
   run: { t: number; x: number; z: number; downs: number; wet: number; cars: number; carT: number; seen: number[]; flew: boolean };
 }
 
 /** What kind of move landed a hit. Repeating one makes it weaker, mixing them makes them stronger. */
-export type Tag = 'dash' | 'air' | 'slip' | 'throw' | 'punch' | 'slam' | 'charge' | 'counter' | 'draft' | 'ram' | 'burn' | 'env' | 'beam' | 'tool';
+export type Tag = 'dash' | 'air' | 'slip' | 'throw' | 'punch' | 'slam' | 'charge' | 'counter' | 'draft' | 'ram' | 'burn' | 'env' | 'beam' | 'tool' | 'heavy';
 
 export type EnemyKind = 'attendant' | 'booter' | 'bruiser' | 'barrier' | 'drone' | 'charger' | 'clerk' | 'repo' | 'coner' | 'collector' | 'lieutenant';
 export interface Enemy extends Body {
@@ -106,10 +110,10 @@ export interface Prop extends Body {
   threaded?: boolean; burnt?: boolean;
 }
 
-/** A passer-by. They react to whatever happens around them and are never hurt. */
+/** A passer-by. They react to whatever happens around them. A hero can send them flying, but they always get up and complain about it. */
 export interface Folk {
   id: number; x: number; y: number; z: number; px: number; py: number; pz: number; vy: number; facing: number; look: number;
-  mood: 'stroll' | 'flee' | 'cheer' | 'film' | 'gawp' | 'angry' | 'throw'; t: number;
+  mood: 'stroll' | 'flee' | 'cheer' | 'film' | 'gawp' | 'angry' | 'throw' | 'flung'; t: number;
   /** The pavement they were walking along. */
   road: number; dir: number; vertical: boolean; dx: number; dz: number; cd: number;
 }
@@ -184,7 +188,8 @@ export type EventKind =
   | 'whirl' | 'soak' | 'motor' | 'breach' | 'chant'
   | 'tick' | 'timeup' | 'extra' | 'round' | 'bout' | 'boutWon'
   | 'bridge' | 'cross' | 'leap' | 'tired' | 'gun' | 'turned' | 'toppled' | 'uncouple' | 'disarm'
-  | 'star' | 'cool' | 'squad' | 'collector' | 'hunter' | 'hunterDown';
+  | 'star' | 'cool' | 'squad' | 'collector' | 'hunter' | 'hunterDown'
+  | 'crack' | 'raze' | 'rubble' | 'sturdy' | 'finish' | 'charged' | 'bonk' | 'flat' | 'milestone';
 export interface GameEvent { k: EventKind; x: number; y: number; z: number; n: number; s: string }
 
 export interface World {
@@ -232,6 +237,10 @@ export interface World {
   chances: number;
   /** Which pieces of Levy property have been smashed, in the order of FIXTURES. */
   broken: boolean[];
+  /** Strength left in every damaged building, by its place in this area's list: 0 once it is down, missing while it is untouched. `falls` are the ones on their way to the ground. */
+  walls: Record<string, number>; falls: { i: number; t: number; by: number }[];
+  /** Buildings brought down and passers-by sent flying so far. */
+  razed: number; bonked: number;
   /** Which boss ends this run, which two lieutenants turn up on the way, and live traffic cones. */
   finale: BossKind; cast: number[]; mines: { id: number; x: number; z: number; t: number; fuse: number }[];
   /** Seconds of blackout left, and runaway tow trucks. */

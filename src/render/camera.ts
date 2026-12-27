@@ -32,7 +32,7 @@ export class ChaseCam {
   follow = 1;
   /** Which player this screen belongs to, and how much of the shake to show. */
   me = 0; shaky = 1;
-  private punch = 0; private area = AREAS.port;
+  private punch = 0; private area = AREAS.port; private walls: World['walls'] = {};
   /** Lean in for a moment, for the hit that ends a fight. */
   lunge() { this.punch = 1; }
   private aim = 0.22; private lift = 0;
@@ -61,7 +61,7 @@ export class ChaseCam {
   get gap() { return Math.hypot(this.x - this.pivot.x, this.y - this.pivot.y, this.z - this.pivot.z); }
 
   update(w: World, k: number, dt: number, title: boolean) {
-    this.area = areaOf(w);
+    this.area = areaOf(w); this.walls = w.walls;
     const own = w.players[this.me] ?? w.players[0], p = w.players.find((q) => q.id === own.rider) ?? own; // riding along: watch the driver
     const v = Math.hypot(p.vx, p.vz), big = p.hero !== 'quickstep', aims = p.hero === 'plumbline' && !title;
     this.up = aims ? -1.05 : -0.75; this.low = aims ? 1.4 : 1.15; this.aim = Math.max(this.up, Math.min(this.low, this.aim));
@@ -146,7 +146,8 @@ export class ChaseCam {
   /** Fraction of the way from the hero to the wanted spot before something solid is in the way. */
   private clear(q: { x: number; y: number; z: number }, ox: number, oy: number, oz: number) {
     let best = 1;
-    const see = (b: Box) => {
+    const see = (b: Box, i: number) => {
+      if (this.walls[i] === 0) return; // no longer there
       // Keep off walls, by less when the hero is hugging one: starting inside the margin would skip the wall entirely.
       const apart = Math.max(b.x0 - q.x, q.x - b.x1, b.z0 - q.z, q.z - b.z1, b.base - q.y, q.y - b.top);
       if (apart <= 0) return;

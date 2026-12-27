@@ -26,12 +26,12 @@ export class Near {
     return u >= 0 && v >= 0 && u < this.wide && v < this.deep ? this.cells[u * this.deep + v] : NONE;
   }
   /** Every building a straight line passes, as far as `reach()` says it still matters. Some come up more than once. */
-  along(x: number, z: number, dx: number, dz: number, reach: () => number, see: (b: Box) => void) {
+  along(x: number, z: number, dx: number, dz: number, reach: () => number, see: (b: Box, i: number) => void) {
     const flat = Math.hypot(dx, dz), hop = PAD; let last: readonly number[] = NONE;
-    if (flat < 1e-6) { for (const i of this.at(x, z)) see(this.boxes[i]); return; }
+    if (flat < 1e-6) { for (const i of this.at(x, z)) see(this.boxes[i], i); return; }
     for (let s = 0; ; s += hop / flat) {
       const list = this.at(x + dx * s, z + dz * s);
-      if (list !== last) { last = list; for (const i of list) see(this.boxes[i]); }
+      if (list !== last) { last = list; for (const i of list) see(this.boxes[i], i); }
       if (s > reach()) return;
     }
   }

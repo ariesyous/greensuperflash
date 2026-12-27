@@ -49,7 +49,7 @@ function cross(w: World) {
   w.boss = null; w.bossT = 0; w.chances = -1; w.final = false; w.notices = 0; w.finale = 'chief';
   w.grip = B.grip; w.havoc = 0; w.act = 1; w.bout.before = w.solved - T.crimes.perAct; w.free = []; w.swept = false;
   w.cast = [w.cast[0], [0, 1, 3].find((v) => !w.cast.includes(v)) ?? 0]; // the lieutenant you have not met yet
-  w.enemies = []; w.builds = []; w.shots = []; w.zones = []; w.mines = []; w.trucks = []; w.crimes = []; w.civs = []; w.pickups = []; w.props = []; w.trial = null; w.dark = 0;
+  w.enemies = []; w.builds = []; w.shots = []; w.zones = []; w.mines = []; w.trucks = []; w.crimes = []; w.civs = []; w.pickups = []; w.props = []; w.trial = null; w.dark = 0; w.walls = {}; w.falls = [];
   w.wanted.hunter = 0; w.wanted.squad = 14; w.wanted.hunt = 12; w.crimeT = B.delay; // a few quiet seconds on the bridge
   w.bag = bagWest(w); w.trail = [{ x: ENTRY.x - 70, z: ENTRY.z, kind: '', reward: 'tokens' }];
   if (w.lives >= 0) w.lives = Math.min(livesFor(w.mode, rule(w, 'count'), w.players.length), w.lives + 1); // a win is worth a second wind

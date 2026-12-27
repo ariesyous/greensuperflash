@@ -36,6 +36,7 @@ Run `npm test` and `npm run build` before calling a change finished. There is no
 | `src/sim/types.ts` | `World`, `InputFrame`, and every entity and event type |
 | `src/sim/crimes/` | Jobs. `crimes.ts` starts and steps them; the bigger ones have their own file |
 | `src/sim/city.ts`, `mainland.ts`, `area.ts` | The two maps, and `areaOf(w)` for whichever one the run is in |
+| `src/sim/ruin.ts` | Buildings that can be knocked down: how strong they are, which never fall, and what falls with them |
 | `src/config/tuning.ts` | `T`: speeds, damage, timers and other balance numbers |
 | `src/render/`, `src/ui/`, `src/audio/` | Draw, describe and play what the simulation did |
 | `src/net/` | Co-op. `coop.ts` keeps two simulations in step; `peer.ts` is the connection |
@@ -69,6 +70,10 @@ Jobs, upgrade offers, bosses and the like must not depend on how someone fights.
 ### Input from the other player is checked
 
 `tidy` in `coop.ts` is the only gate for remote input. If you add a button, blueprint, upgrade choice or `InputFrame` field, or make the map bigger, update its limits too, or the new input is silently dropped in co-op. If you add important world state, consider adding it to `fingerprint`, which is how the two sides notice they have drifted apart.
+
+### Buildings can be gone
+
+`w.walls` holds the strength left in each damaged building, by its place in the current area's list, and 0 means it is down. `CITY` and `WEST` never change, so anything new that reads them, or `Near`, has to skip fallen ones (`fallen` in `ruin.ts`). A job that needs a particular building must either protect it in `safe` or put it back with `rebuild`, so that the same seed still brings the same jobs.
 
 ### Buildings keep their order
 

@@ -18,6 +18,7 @@ import { stepQuickstep } from './heroes/quickstep';
 import { speedOf } from './heroes/shared';
 import { dropHeld, slamLand, stepTonnage } from './heroes/tonnage';
 import { rivalSettled, stepRival } from './rival';
+import { stepRuins } from './ruin';
 import { chip, nearProperty, spoils, stepProperty } from './grip';
 import { nearCargo, newCranes, stepBounce, stepCranes, stepMolten, stepRides, stepSprinklers } from './rigging';
 import { stepGuns } from './guns';
@@ -49,7 +50,7 @@ function makePlayer(w: World, slot: number, hero: BaseHero): Player {
     facing: 0, aimX: 0, aimZ: 0, hp: T.playerHp, hurtT: 99, invuln: 0, ko: 0, ground: true, flying: false, wall: false, wallSpeed: 0,
     safeX: x, safeZ: z, prev: 0, atkT: 0, atkCd: 0, chain: 0, chainT: 0, keepSpeed: 0, move: 'dash', dodgeT: 0, dodgeCd: 0, focus: 0, echoT: 0, echoR: 0, spT: 0, spCd: 0, slam: 0, slamY: 0,
     hits: [], ramT: 0, held: -1, swapCd: 0, mergeT: 0, fuseT: 0, rider: -1, glove: false, ink: 0, bp: 0, gloveCd: 0, autoT: 4, wind: false,
-    beam: false, bx: x, by: 1, bz: z, pen: 1, dry: false, tool: 0, lock: -1, run: { t: 0, x, z, downs: 0, wet: 0, cars: 0, carT: 0, seen: [], flew: false },
+    beam: false, bx: x, by: 1, bz: z, pen: 1, dry: false, tool: 0, lock: -1, buf: 0, hold: -1, pow: -1, climb: 0, mark: -1, hopped: false, run: { t: 0, x, z, downs: 0, wet: 0, cars: 0, carT: 0, seen: [], flew: false },
   };
 }
 
@@ -96,7 +97,7 @@ function addProps(w: World) {
     const z = rz + (nextRandom(w) < 0.5 ? -3.8 : 3.8), gap = [-165, -125, -85, -51, -17, 17, 51, 85, 122].every((r) => Math.abs(r - x) > 8);
     if (gap && nextRandom(w) < 0.26 && roomFor(x - 2, z) && roomFor(x + 2, z)) add('car', x, z, Math.PI / 2);
   }
-  const extra = w.sky === 'barrels' ? T.sky.barrels : w.mode === 'rampage' ? T.rampage.barrels : 0;
+  const extra = w.sky === 'barrels' ? T.sky.barrels : w.mode === 'rampage' ? T.rampage.barrels : w.mode === 'sandbox' ? T.sandbox.barrels : 0;
   for (let n = 0, tries = 0; n < extra && tries < 900; tries++) { // delivered to the kerb, or near enough
     const x = -172 + nextRandom(w) * 312, z = -98 + nextRandom(w) * 256;
     if (Math.abs(z) > 5 && roomFor(x, z)) { add('barrel', x, z); n++; }
@@ -127,8 +128,8 @@ export function createWorld(seed: number, players = 1, o: RunOptions = {}): Worl
     crimes: [], boss: null, cranes: [], gloveSpot: 0, gloveFound: false, score: 0, combo: 0, comboT: 0, bestCombo: 0, style: 0, moves: [], bestStyle: 0,
     meter: 0, solved: 0, lost: 0, act: 0, crimeT: T.crimes.firstDelay, bag: [], bossT: 0,
     slow: 0, tokens: 0, bought: 0, atShop: -1, up: {}, pool: o.pool ?? [...START_POOL], picks: 0, offerT: 0, bias: 'tokens', offer: null,
-    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), rules, sky: o.sky ?? conditionFor(seed), mode, bout: newBout(hot), day: o.day ?? 0, lives: livesFor(mode, rules.count ?? 0, players),
-    wanted: { level: hot, shown: hot, calm: 0, squad: mode === 'rampage' ? 1.5 : 8, hunt: 6, hunter: 0, beaten: 0 }, calls: 0, bags: 0, offers: 0, trail: [{ x: 0, z: -31, kind: '', reward: 'tokens' }], grip: 100, havoc: 0, free: [], swept: false, notices: 0, final: false, chances: -1, broken: FIXTURES.map(() => false), events: [],
+    outposts: OUTPOSTS.map(() => ({ spawned: false, done: false })), trial: null, trialsDone: TRIALS.map(() => false), rules, sky: o.sky ?? conditionFor(seed), mode, bout: newBout(hot, mode), day: o.day ?? 0, lives: livesFor(mode, rules.count ?? 0, players),
+    wanted: { level: hot, shown: hot, calm: 0, squad: mode === 'rampage' ? 1.5 : 8, hunt: 6, hunter: 0, beaten: 0 }, calls: 0, bags: 0, offers: 0, trail: [{ x: 0, z: -31, kind: '', reward: 'tokens' }], grip: 100, havoc: 0, free: [], swept: false, notices: 0, final: false, chances: -1, broken: FIXTURES.map(() => false), walls: {}, falls: [], razed: 0, bonked: 0, events: [],
     folk: [], fans: 0, dark: 0, trucks: [], lastSurprise: '', bagT: 24, rival: { seen: 0, beaten: false, guard: 'dash', t: 0 }, used: {}, places: {}, stunts: {}, stuntT: 0, boomT: 0,
     chooser: players - 1, finale: o.boss ?? (seed % 2 ? 'toll' : 'impound'), cast: [[0, 1], [3, 1], [0, 3]][Math.abs(seed >> 1) % 3], mines: [],
   };
@@ -160,6 +161,7 @@ export function step(w: World, inputs: InputFrame[], dt = T.dt) {
   w.players.forEach((p, n) => stepPlayer(w, p, inputs[n] ?? NO_INPUT, inputs, dt));
   for (const p of w.players) p.prev = (inputs[p.slot] ?? NO_INPUT).buttons;
   stepProperty(w);
+  stepRuins(w, dt);
   stepBuilds(w, dt);
   stepEnemies(w, edt);
   stepProps(w, dt);
@@ -223,7 +225,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
     if (p.hero === 'freight') endMerge(w, p);
     if (p.ko <= 0) {
       p.hp = T.playerHp; p.invuln = 2; p.x = p.safeX; p.z = p.safeZ; p.y = 0; p.vx = p.vy = p.vz = 0;
-      p.flying = false; p.slam = 0; p.wall = false; p.atkT = 0; p.spT = 0;
+      p.flying = false; p.slam = 0; p.wall = false; p.atkT = 0; p.spT = 0; p.pow = p.hold = -1; p.buf = 0;
     }
     return;
   }
@@ -238,7 +240,7 @@ function stepPlayer(w: World, p: Player, i: InputFrame, inputs: InputFrame[], dt
     dropHeld(w, p);
     p.hero = p.base = HEROES[(HEROES.indexOf(p.base) + 1) % HEROES.length];
     p.beam = false;
-    p.swapCd = 0.35; p.flying = false; p.wall = false; p.slam = 0; p.atkT = 0; p.spT = 0; p.spCd = Math.min(p.spCd, 1);
+    p.swapCd = 0.35; p.flying = false; p.wall = false; p.slam = 0; p.atkT = 0; p.spT = 0; p.pow = p.hold = -1; p.buf = 0; p.spCd = Math.min(p.spCd, 1);
     emit(w, 'swap', p.x, p.y + 1, p.z, 0, p.hero);
   }
 

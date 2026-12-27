@@ -117,7 +117,7 @@ export class Sound {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     for (const e of list) {
-      if (now - (this.last[e.k] ?? -1) < 0.045) continue; // avoid stacking identical sounds
+      if (now - (this.last[e.k] ?? -1) < (e.k === 'crack' || e.k === 'sturdy' ? 0.09 : 0.045)) continue; // avoid stacking identical sounds
       this.last[e.k] = now;
       if (this.clip(e)) continue;
       const v = 0.94 + Math.random() * 0.12;
@@ -129,6 +129,15 @@ export class Sound {
         case 'dash': this.hiss(700, 3600, 0.15, 0.32); break;
         case 'boost': this.hiss(300, 1500, 0.4, 0.5); this.tone('sawtooth', 90, 210, 0.4, 0.2); break;
         case 'swing': this.hiss(1100, 400, 0.12, 0.16); break;
+        case 'finish': this.tone('sine', 190, 34, 0.42, 0.9); this.hiss(3400, 240, 0.3, 0.6); this.tone('square', 130, 48, 0.22, 0.3); break;
+        case 'charged': this.tone('triangle', 330, 990, 0.16, 0.2); break;
+        case 'crack': this.hiss(1500, 220, 0.2, 0.4); this.tone('square', 150 - (1 - e.n) * 50, 52, 0.12, 0.18); break;
+        case 'sturdy': this.tone('square', 420, 260, 0.07, 0.08); break;
+        case 'raze': this.tone('sine', 78, 22, 1.5, 1); this.hiss(900, 70, 1.7, 0.8); this.hiss(3200, 300, 0.5, 0.35); break;
+        case 'rubble': this.tone('sine', 62, 20, 0.9, 1); this.hiss(520, 60, 1.3, 0.7); break;
+        case 'bonk': this.tone('sine', 520 * v, 170, 0.16, 0.22); this.tone('triangle', 900 * v, 1500, 0.2, 0.07); break;
+        case 'milestone': this.tune([0, 4, 7, 12], 0.07); break;
+        case 'flat': this.tune([0, 4, 7, 12, 16, 19, 24], 0.09); break;
         case 'jump': this.tone('triangle', 260 * v, 480, 0.12, 0.13); break;
         case 'grab': this.tone('square', 130, 190, 0.1, 0.16); break;
         case 'throw': this.hiss(500, 1700, 0.22, 0.32); break;

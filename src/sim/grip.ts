@@ -45,6 +45,9 @@ function smash(w: World, i: number) {
   spoils(w, s.score, s.meter); dropTokens(w, f.x, f.y, f.z, s.tokens); remember(w, f.x, f.z, G.love, 0); chip(w, s.grip); provoke(w, T.wanted[f.kind]); chain(w);
 }
 
+/** Break whatever stood on something that has just come down. */
+export function breakOn(w: World, on: (f: (typeof FIXTURES)[number]) => boolean) { FIXTURES.forEach((f, i) => { if (!w.broken[i] && f.y > 1 && on(f)) smash(w, i); }); }
+
 /** Which bits of Levy property stand within r of a point, between two heights. */
 const within = (w: World, x: number, z: number, r: number, low: number, high: number) =>
   FIXTURES.flatMap((f, i) => (!w.broken[i] && low < f.y + f.h && high > f.y && Math.hypot(f.x - x, f.z - z) < r + f.r ? [i] : []));

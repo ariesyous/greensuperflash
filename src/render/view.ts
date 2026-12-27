@@ -13,6 +13,8 @@ import { runawayPieces, tableAt, timetable } from '../sim/movers';
 import { spraying } from '../sim/rigging';
 import { ramShaking } from '../sim/crimes/press';
 import { floorAt, RAMP, WALL } from '../sim/collision';
+import { aimAt } from '../sim/combat';
+import { winding } from '../sim/heroes/shared';
 import { standing } from '../sim/memory';
 import { nearestHero } from '../sim/who';
 import { isOpenCore, weakSpot } from '../sim/weak';
@@ -31,7 +33,7 @@ import { FAINT, inTheWay } from './sight';
 /** A whole run after dark. Lighter than a blackout, so the streets stay easy to read. */
 const DUSK: Mood = { fog: [0.2, 0.19, 0.38], top: [0.07, 0.08, 0.24], tint: [0.5, 0.53, 0.88] };
 const NIGHT: Mood = { fog: [0.09, 0.09, 0.2], top: [0.03, 0.03, 0.1], tint: [0.4, 0.42, 0.7] };
-interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string; /** How far it has faded, being in the way. */ faint: number }
+interface Actor { rig: Rig; shadow: Mesh; phase: number; seen: number; kind: string; /** How far it has faded, being in the way. */ faint: number; /** The swing being acted out: which one, how much of it is left, and the cooldown it was spotted by. */ act?: { n: number; t: number; cd: number } }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 const NONE = { x: 0, y: 0, z: 0 };
@@ -45,6 +47,7 @@ export class View {
   private shadowSrc: Mesh; private marker: Mesh[] = []; private altitude: Mesh; private halo: Mesh;
   private lit = 0;
   readonly cam = new ChaseCam(); private sky: Mesh; private aspect = 1; private mood: Mood = structuredClone(MOODS[0]); private tokens: Mesh; private tokenData = new Float32Array(16 * 160);
+  private target: Mesh;
   private boss: Rig | null = null; private bossFor = 0; private bossSquash = 0;
   private glove: Rig; private crowd: number; private rays: Mesh[] = []; private bends: { x: number; y: number; z: number; tx: number; ty: number; tz: number; t: number }[] = []; private lane: Mesh; private floor: Mesh;
   /** Which player this screen follows. */
@@ -107,6 +110,9 @@ export class View {
     for (let k = 0; k < CRANES.length; k++) { const m = beam.clone('rope' + k); m.material = rope; m.setEnabled(false); this.ropes.push(m); const r = this.shadowSrc.clone('drop' + k); r.isVisible = true; r.material = flat(s, 0.95, 0.2, 0.15, 0.41); r.setEnabled(false); this.rings.push(r); }
     this.lane = new Geo(0).poly([[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]], 0).build('lane', s); this.lane.material = flat(s, 0.95, 0.2, 0.15, 0.42); this.lane.setEnabled(false);
     this.floor = this.shadowSrc.clone('floor'); this.floor.isVisible = true; this.floor.material = flat(s, 1, 0.75, 0.3, 0.34); this.floor.setEnabled(false);
+    const mark = new Geo(0); // four brackets round whoever is next
+    for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) { const p = (n: number, r: number): [number, number] => { const a = k * 1.5708 + n * 0.2; return [Math.sin(a) * r, Math.cos(a) * r]; }; mark.poly([p(i, 1), p(i + 1, 1), p(i + 1, 0.76), p(i, 0.76)], 0); }
+    this.target = mark.build('target', s); this.target.material = flat(s, 1, 0.45, 0.15, 0.95); this.target.setEnabled(false);
     const star = new Geo(0), pts2: [number, number][] = []; // a jagged scorch mark
     for (let i = 0; i < 18; i++) { const r = i % 2 ? 0.62 : 0.85 + ((i * 7) % 5) * 0.05; pts2.push([Math.sin((i / 18) * 6.2832) * r, Math.cos((i / 18) * 6.2832) * r]); }
     for (let i = 0; i < 18; i++) star.poly([[0, 0], pts2[i], pts2[(i + 1) % 18]], 0);
@@ -138,8 +144,11 @@ export class View {
     for (const b of this.builds.values()) b.dispose();
     this.builds.clear();
     this.boss?.dispose(); this.boss = null; this.bossFor = 0;
-    this.fresh = true; this.bends = []; this.slide.clear(); for (const m of this.scars) m.setEnabled(false);
+    this.city.rubble.reset(); this.fresh = true; this.bends = []; this.slide.clear(); for (const m of this.scars) m.setEnabled(false);
   }
+
+  /** Counts down after a wall is hit, so a beam held on one does not shake the screen the whole time. */
+  private tapped = 0;
 
   /** Something was moved by a correction. Draw it where it was, and let it drift to where it is. */
   nudge(id: number, x: number, y: number, z: number) { const o = this.slide.get(id); if (o) { o.x += x; o.y += y; o.z += z; } else this.slide.set(id, { x, y, z }); }
@@ -226,6 +235,15 @@ export class View {
       case 'getaway': f.burst('dust', e.x, 0.4, e.z, 26, 11, 0.7, 4); f.burst('coin', e.x, 2.4, e.z, 16, 10, 0.3, 14); break;
       case 'bounce': f.burst(e.n ? 'dust' : 'teal', e.x, e.y, e.z, 9, 8, 0.24, 5); f.ring(e.x, e.y + 0.1, e.z, 2.6, [1, 0.97, 0.85], 0.3); break;
       case 'giveslip': f.burst('grit', e.x, e.y, e.z, 40, 9, 0.7, 2, 1.1); f.burst('coin', e.x, e.y, e.z, 20, 13, 0.3, 14); break;
+      case 'crack': { const close = Math.hypot(e.x - this.cam.x, e.z - this.cam.z), hard = !this.tapped; this.tapped = 0.12; f.burst('brick', e.x, e.y, e.z, hard ? 12 : 3, hard ? 13 : 7, 0.34, 26, 0.9); f.burst('dust', e.x, e.y, e.z, hard ? 7 : 2, 6, 0.5, 2, 0.7); if (hard && close < 40) this.kick(0.3 + (1 - e.n) * 0.25); break; }
+      case 'sturdy': f.burst('grit', e.x, e.y, e.z, 5, 8, 0.22); break;
+      case 'raze': { const close = Math.hypot(e.x - this.cam.x, e.z - this.cam.z); f.burst('brick', e.x, e.y, e.z, 40, 22, 0.8, 22, 1.4); f.burst('spark', e.x, e.y, e.z, 14, 16, 0.4); if (close < 90) this.kick(1.1 - close / 120); if (close < 22) this.cam.lunge(); break; }
+      case 'rubble': { const close = Math.hypot(e.x - this.cam.x, e.z - this.cam.z); for (let n = 0; n < 26; n++) { const a = (n / 26) * 6.283, s = Math.sin(a), c = Math.cos(a), v = 12 + Math.random() * 7; f.billow(e.x + s * e.n * 0.5, 0.8, e.z + c * e.n * 0.5, s * v, c * v, 1.1 + Math.random() * 1.3); } f.burst('brick', e.x, 1, e.z, 30, 18, 0.6, 22, 1.2); f.ring(e.x, 0, e.z, e.n * 1.5, [1, 0.9, 0.7], 0.6); if (close < 80) this.kick(0.9 - close / 110); break; }
+      case 'finish': f.burst('coin', e.x, e.y, e.z, 16, 20, 0.34, 8, 0.7); f.burst('spark', e.x, e.y, e.z, 22, 24, 0.44, 8, 0.6); f.ring(e.x, Math.max(0, e.y - 1), e.z, 4 + e.n * 2.5, [1, 0.95, 0.8], 0.35); this.kick(0.35 + e.n * 0.25); break;
+      case 'charged': f.ring(e.x, Math.max(0, e.y - 0.9), e.z, 2.6, [1, 0.8, 0.3], 0.3); break;
+      case 'bonk': f.burst('dust', e.x, e.y, e.z, 5, 8, 0.3, 6); f.burst('coin', e.x, e.y, e.z, 4, 9, 0.2, 16); break;
+      case 'milestone': f.burst('coin', e.x, e.y, e.z, 40, 16, 0.36, 12, 1.2); break;
+      case 'flat': f.burst('coin', e.x, e.y, e.z, 80, 26, 0.5, 14, 1.8); f.ring(e.x, 0, e.z, 24, [1, 0.85, 0.4], 1.1); break;
       case 'spring': f.burst('violet', e.x, e.y, e.z, 16, 13, 0.26, 6); f.ring(e.x, e.y, e.z, 4, [0.7, 0.45, 1], 0.35); break;
     }
   }
@@ -252,6 +270,9 @@ export class View {
     this.beams(w, dt);
     this.happenings(w, k, dt);
     this.hazards(w, dt);
+    this.tapped -= dt; if (this.tapped < 0) this.tapped = 0;
+    this.city.rubble.update(w, dt, this.fx, (x, z) => Math.hypot(x - this.cam.x, z - this.cam.z), (n) => this.kick(n));
+    this.aim(w, title);
     for (const [id, a] of this.actors) if (a.seen !== this.frame) { a.rig.dispose(); a.shadow.dispose(); this.actors.delete(id); }
 
     const g = GLOVE_SPOTS[w.gloveSpot], hide = !w.gloveFound && !title;
@@ -300,6 +321,15 @@ export class View {
     return a;
   }
 
+  /** A ring under whoever the next blow would go to, so attacks never come as a surprise. */
+  private aim(w: World, title: boolean) {
+    const p = w.players[this.me] ?? w.players[0], on = !title && p.ko <= 0 && p.rider < 0 && (p.hero === 'quickstep' || p.hero === 'tonnage') && !w.offer;
+    const t = on ? aimAt(w, p, p.held >= 0 ? 38 : p.hero === 'tonnage' && p.ground ? T.tonnage.lunge + 1 : 14).t : null;
+    this.target.setEnabled(!!t); if (!t) return;
+    const r = (t.r + 0.75) * (1 + Math.sin(this.time * 9) * 0.06) * (winding(p) ? 1.35 - Math.min(0.35, p.hold * 0.4) : 1);
+    this.target.position.set(t.x, floorAt(w, t.x, t.z, t.y) + 0.14, t.z); this.target.scaling.set(r, 1, r); this.target.rotation.y = this.time * 1.6;
+  }
+
   private hero(w: World, p: Player, k: number, dt: number) {
     if (p.rider >= 0) return;
     const a = this.actor(p.id, p.hero, p.hero === 'quickstep' || p.hero === 'plumbline' ? 0.75 : 1.15), { root, body, parts: q } = a.rig;
@@ -320,7 +350,8 @@ export class View {
     a.phase += dt * (3 + v * (p.hero === 'quickstep' ? 0.95 : 1.15));
     const s = Math.sin(a.phase), moving = v > 0.8;
     let lean = run * (p.hero === 'quickstep' ? 0.62 : p.hero === 'freight' ? 0.5 : 0.14), legs = moving ? 0.5 + run * 0.7 : 0, arms = legs;
-    let armL = -s * arms, armR = s * arms, legL = s * legs, legR = -s * legs, roll = 0.08;
+    const act = (a.act ??= { n: 0, t: 0, cd: 0 }); act.t = Math.max(0, act.t - dt * (act.n === 2 ? 2.6 : 3.8)); if (p.atkCd > act.cd + 0.04 && p.pow < 0) { act.n = p.chain; act.t = 1; } act.cd = p.atkCd;
+    let turn = 0, spin = 0, armL = -s * arms, armR = s * arms, legL = s * legs, legR = -s * legs, roll = 0.08;
     if (!moving) { const b = Math.sin(this.time * 2.6) * 0.05; armL = armR = b; body.scaling.y = 1 + b * 0.3; } else body.scaling.y = 1;
     if (!p.ground && !p.wall) { legL = -0.7; legR = 0.45; armL = armR = -0.5; roll = 0.7; }
     if (p.wall) lean = -1.25;
@@ -333,16 +364,32 @@ export class View {
       }
       if (p.held >= 0) { armL = armR = -2.95; roll = 0.05; }
       if (p.slam === 1) { armL = armR = -0.4; roll = 0.1; lean = 0.5; legL = legR = -0.9; }
-      if (p.atkT > 0) { const j = 1.5 * Math.sin((p.atkT / 0.2) * 3.14) + 0.2; if (p.chain % 2) armL = -j; else armR = -j; if (p.chain === 2) armL = armR = -j * 1.3; lean += 0.2; }
+      if (winding(p) && p.held < 0) { armR = 1.5 + Math.sin(this.time * 40) * 0.06; armL = -0.9; lean = -0.25; turn = 0.7; legL = -0.5; legR = 0.5; } // one arm all the way back
+      if (p.move === 'heavy' && p.pow >= 0) { armR = -1.75; armL = 0.9; lean = p.climb < -4 ? 1.3 : 0.7; turn = -0.5; roll = 0.1; }
+      else if (act.t > 0 && p.move !== 'throw') { // out fast, back slowly
+        const s = act.t > 0.75 ? (1 - act.t) * 4 : act.t / 0.75, j = -1.7 * s;
+        if (p.move === 'charge') { armL = armR = -2.6 * s; lean = 1.25 * s; }
+        else if (act.n === 2) { armL = armR = j * 1.5; lean += 0.35 * s; spin = act.t > 0.4 ? ((1 - act.t) / 0.6) * 6.283 : 0; }
+        else if (act.n % 2) { armL = j; armR = 0.8 * s; turn = 0.75 * s; lean += 0.25 * s; } else { armR = j; armL = 0.8 * s; turn = -0.75 * s; lean += 0.25 * s; }
+      } else if (act.t > 0) { armL = armR = -1.4 * act.t; lean = 0.35 * act.t; }
     } else if (p.hero === 'plumbline') { // stands on the sheet and leans into the wind; never walks
       lean = run * 0.42; roll = 0.16; legL = 0.12 + run * 0.35; legR = -0.18 + run * 0.35; armL = 0.25 + run * 0.7; armR = -0.35;
       body.position.y = 0.34 + Math.sin(this.time * 2.4) * 0.07;
       if (p.beam) { armR = -1.5 - Math.atan2(p.by - y - 1.5, Math.hypot(p.bx - x, p.bz - z)); armL = 0.5; lean = 0.08; roll = 0.1; } else if (p.atkT > 0) { armL = armR = -2.4; roll = 0.5; lean = -0.1; }
       q.sheet.position.y = -0.1; q.sheet.rotation.x = run * 0.1; q.sheet.scaling.setAll(1 + (p.flying ? 0.12 : 0) + Math.sin(this.time * 6) * 0.02);
       if (Math.random() < dt * (6 + v * 0.8)) this.fx.puff('violet', x + (Math.random() - 0.5) * 1.4, y + 0.1, z + (Math.random() - 0.5) * 1.2, 0.16, -2);
+    } else if (p.hero === 'quickstep' && winding(p)) { lean = 0.85; armL = armR = 1.3; legL = -1; legR = 0.9; body.position.y = -0.12 + Math.sin(this.time * 50) * 0.02; } // on the blocks
+    else if (p.hero === 'quickstep' && p.pow >= 0) { lean = 1.35; armL = armR = -2.9; roll = 0.05; legL = legR = 0.3; spin = this.time * 24; }
+    else if (p.hero === 'quickstep' && act.t > 0) { // a punch, a flying kick, and a spin that clears the room
+      const s = act.t > 0.75 ? (1 - act.t) * 4 : act.t / 0.75;
+      if (act.n === 2) { lean = 0.3; armL = armR = -0.2; roll = 1.4 * s; legL = -1.5 * s; legR = 0.2; spin = (1 - act.t) * 12.566; }
+      else if (act.n === 1) { lean = -0.55 * s; legR = -1.7 * s; legL = 0.5; armL = armR = 0.7 * s; roll = 0.5; turn = -0.5 * s; }
+      else { lean = 0.75; armR = -1.7 * s; armL = 1.1 * s; roll = 0.15; turn = -0.55 * s; }
     } else if (p.atkT > 0) { lean = 0.9; armL = armR = p.hero === 'freight' ? -0.7 : 0.9; roll = 0.25; }
     if (p.dodgeT > 0 && p.hero === 'quickstep') { lean = 0.3; legL = legR = -1.5; armL = armR = -1.2; } else if (p.dodgeT > 0) { lean = -0.35; roll = 0.9; }
-    body.rotation.y = p.dodgeT > 0 && p.hero === 'quickstep' ? (1 - p.dodgeT / T.dodge.time) * 6.28 : 0;
+    body.rotation.y = p.dodgeT > 0 && p.hero === 'quickstep' ? (1 - p.dodgeT / T.dodge.time) * 6.28 : spin || lerp(body.rotation.y > 3 ? 0 : body.rotation.y, turn, Math.min(1, dt * 26));
+    if (winding(p) && p.held < 0) { const full = Math.min(1, (p.hold - T.attack.hold) / (T.attack.full - T.attack.hold)); if (Math.random() < dt * (20 + full * 60)) { const o = Math.random() * 6.28, r = 2.2 - full; this.fx.puff(full > 0.9 ? 'hot' : 'coin', x + Math.sin(o) * r, y + 0.4 + Math.random() * 1.8, z + Math.cos(o) * r, 0.16 + full * 0.14, 2); } }
+    if (p.pow >= 0) for (let n = 0; n < 2; n++) this.fx.streak(n ? 'coin' : 'spark', x + (Math.random() - 0.5) * 2, y + 0.4 + Math.random() * 2, z + (Math.random() - 0.5) * 2, p.facing, 4, 0.16);
     if (p.focus > 0 && Math.random() < dt * 30) this.fx.puff('teal', x + Math.random() * 1.6 - 0.8, y + Math.random() * 2, z + Math.random() * 1.6 - 0.8, 0.16, 2);
     const m = Math.min(1, dt * 20);
     body.rotation.x = lerp(body.rotation.x, lean, m);
@@ -758,6 +805,10 @@ export class View {
       if (f.y < -20 || ++n > this.crowd || this.far(f.x, f.z)) continue;
       const a = this.actor(f.id, 'civ' + f.look, 0.6), { root, body, parts: q } = a.rig, x = lerp(f.px, f.x, k), y = lerp(f.py, f.y, k), z = lerp(f.pz, f.z, k), t = this.time * 1 + f.id;
       root.position.set(x, y + 0.05, z); root.rotation.y = f.facing; a.shadow.position.set(x, floorAt(w, x, z, y + 0.1) + 0.11, z);
+      if (f.mood === 'flung') { // head over heels, then flat on their back
+        const up = y > 0.35 && f.vy !== 0; body.rotation.x = up ? -this.time * 13 : -1.5; body.position.y = up ? 0.7 : 0.25; q.armL.rotation.x = q.armR.rotation.x = -2.6 + Math.sin(t * 25) * 0.6; q.armL.rotation.z = -0.8; q.armR.rotation.z = 0.8; q.legL.rotation.x = Math.sin(t * 22) * 0.8; q.legR.rotation.x = -q.legL.rotation.x; continue;
+      }
+      body.position.y = 0;
       const run = f.mood === 'flee', s = Math.sin(t * (run ? 19 : 5.2)) * (run ? 1 : f.mood === 'stroll' ? 0.5 : 0);
       q.legL.rotation.x = s; q.legR.rotation.x = -s; body.rotation.x = run ? 0.25 : f.mood === 'gawp' ? -0.25 : 0; body.rotation.y = 0;
       let l = -s, r = s;

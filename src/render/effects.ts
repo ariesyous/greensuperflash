@@ -6,7 +6,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
 
-const COLORS = { dust: 0xf3ead6, spark: 0xff9a3d, teal: 0x4fd0c8, violet: 0x9a6bff, coin: 0xffd34d, grit: 0x6b7080, water: 0xd6f5f2, hot: 0xff4f7a, green: 0x8dffb0 } as const;
+const COLORS = { dust: 0xf3ead6, spark: 0xff9a3d, teal: 0x4fd0c8, violet: 0x9a6bff, coin: 0xffd34d, grit: 0x6b7080, water: 0xd6f5f2, hot: 0xff4f7a, green: 0x8dffb0, brick: 0xb0654a, smoke: 0xcfc3ae } as const;
 export type Tint = keyof typeof COLORS;
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; size: number; len: number; g: number; yaw: number; spin: number }
 
@@ -14,8 +14,8 @@ interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: num
 class Pool {
   bits: Bit[] = [];
   private data: Float32Array; private mesh: Mesh;
-  constructor(scene: Scene, m: Materials, name: Tint, private max: number) {
-    this.mesh = new Geo(0.12).box(0, 0, 0, 1, 1, 1, COLORS[name], { glow: true }).build('bits.' + name, scene);
+  constructor(scene: Scene, m: Materials, private name: Tint, private max: number) {
+    this.mesh = (name === 'smoke' ? new Geo(0.05).ball(0, 0, 0, 0.8, 0.6, 0.8, COLORS[name], { n: 7, glow: true }) : new Geo(0.12).box(0, 0, 0, 1, 1, 1, COLORS[name], { glow: true })).build('bits.' + name, scene);
     this.mesh.material = m.solid; this.mesh.alwaysSelectAsActiveMesh = true;
     this.data = new Float32Array(max * 16);
     this.mesh.thinInstanceSetBuffer('matrix', this.data, 16, false);
@@ -29,7 +29,7 @@ class Pool {
       b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.yaw += b.spin * dt;
       if (b.y < 0.1 && b.g > 0) { b.y = 0.1; b.vy *= -0.4; b.vx *= 0.7; b.vz *= 0.7; }
       const near = Math.hypot(b.x - eye.x, b.y - eye.y, b.z - eye.z);
-      if (near < 2) continue; // nothing should smack into the lens
+      if (near < (this.name === 'smoke' ? 6 : 2)) continue; // nothing should smack into the lens
       const k = 1 - b.t / b.life, s = 0.62 * Math.min(1, near / 7) * b.size * (b.len > 1 ? k : Math.min(1, k * 1.8)), c = Math.cos(b.yaw), q = Math.sin(b.yaw), d = this.data, o = n * 16;
       d[o] = c * s; d[o + 1] = 0; d[o + 2] = -q * s; d[o + 3] = 0;
       d[o + 4] = 0; d[o + 5] = s; d[o + 6] = 0; d[o + 7] = 0;
@@ -48,7 +48,7 @@ export class Effects {
   private rings: { mesh: Mesh; mat: ShaderMaterial; t: number; life: number; r: number; c: number[] }[] = [];
   private front: Mesh;
   constructor(scene: Scene, m: Materials, private quality: number) {
-    for (const k of Object.keys(COLORS) as Tint[]) this.pools[k] = new Pool(scene, m, k, quality > 0 ? 90 : 40);
+    for (const k of Object.keys(COLORS) as Tint[]) this.pools[k] = new Pool(scene, m, k, (quality > 0 ? 90 : 40) * (k === 'smoke' || k === 'brick' ? 3 : 1));
     const ring = new Geo(0);
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * 6.2832, b = ((i + 1) / 28) * 6.2832;
@@ -76,6 +76,15 @@ export class Effects {
   }
   puff(tint: Tint, x: number, y: number, z: number, size: number, up = 2) {
     this.pools[tint].add({ x, y, z, vx: (Math.random() - 0.5) * 2, vy: up, vz: (Math.random() - 0.5) * 2, t: 0, life: 0.5, size, len: 1, g: 0, yaw: Math.random() * 6, spin: 2 });
+  }
+  /** A roll of dust off a falling building: big, slow and low. */
+  billow(x: number, y: number, z: number, vx: number, vz: number, size: number) {
+    if (this.quality <= 0 && Math.random() < 0.5) return;
+    this.pools.smoke.add({ x, y, z, vx, vy: 1 + Math.random() * 2.5, vz, t: 0, life: 0.9 + Math.random() * 0.9, size, len: 1, g: 0, yaw: Math.random() * 6, spin: 1.5 });
+  }
+  /** One piece of masonry on its way somewhere. */
+  chunk(tint: Tint, x: number, y: number, z: number, vx: number, vz: number, size: number) {
+    this.pools[tint].add({ x, y, z, vx, vy: 4 + Math.random() * 9, vz, t: 0, life: 1 + Math.random() * 0.8, size, len: 1, g: 26, yaw: Math.random() * 6, spin: 9 });
   }
   ring(x: number, y: number, z: number, r: number, c: [number, number, number], life = 0.45) {
     const s = this.rings.reduce((a, b) => (b.t / b.life > a.t / a.life ? b : a));

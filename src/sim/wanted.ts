@@ -29,7 +29,7 @@ export const warning = (w: World) => (stars(w) >= 4 ? W.warnMost : stars(w) >= 2
 export function provoke(w: World, n: number) {
   if (w.phase !== 'city' || w.mode === 'rush') return;
   w.wanted.calm = 0;
-  w.wanted.level = Math.min(5.9, w.wanted.level + (w.mode === 'rampage' ? n * T.rampage.rage : n) / (1 + stars(w) * W.steep));
+  w.wanted.level = Math.min(5.9, w.wanted.level + n * (w.mode === 'rampage' ? T.rampage.rage : w.mode === 'sandbox' ? T.sandbox.rage : 1) / (1 + stars(w) * W.steep));
 }
 
 const ours = (e: Enemy) => e.crime === SQUAD || e.crime === HUNTER;
@@ -77,7 +77,7 @@ function hunt(w: World) {
 }
 
 export function stepWanted(w: World, dt: number) {
-  const q = w.wanted, wild = w.mode === 'rampage';
+  const q = w.wanted, wild = w.mode === 'rampage', sand = w.mode === 'sandbox';
   if (w.phase !== 'city' || w.mode === 'rush') return; // a Boss rush brings its own trouble
   q.calm += dt;
   if (q.hunter) {
@@ -89,7 +89,7 @@ export function stepWanted(w: World, dt: number) {
       const at = e ?? w.players[0]; dropTokens(w, at.x, at.y, at.z, 12); emit(w, 'hunterDown', at.x, at.y + 2, at.z);
     } else if (p && Math.hypot(e.x - p.x, e.z - p.z) > 60) { const at = around(w, 13, 17); if (at) { e.x = e.px = at.x; e.z = e.pz = at.z; e.y = e.py = 12; } }
   }
-  if (q.calm < W.calm) q.level = Math.min(5.9, q.level + (W.creep * (wild ? T.rampage.creep : 1) * dt) / (1 + stars(w) * W.steep));
+  if (q.calm < W.calm) q.level = Math.min(5.9, q.level + (W.creep * (wild ? T.rampage.creep : sand ? 0 : 1) * dt) / (1 + stars(w) * W.steep));
   else if (q.level > lowest(w)) q.level = Math.max(lowest(w), q.level - W.cool * dt);
   if (q.level < lowest(w)) q.level = Math.min(lowest(w), q.level + W.catchUp * dt);
 
@@ -97,7 +97,7 @@ export function stepWanted(w: World, dt: number) {
   if (n !== q.shown) { const p = anyHero(w); emit(w, n > q.shown ? 'star' : 'cool', p.x, p.y + 2, p.z, n); if (n > q.shown) { q.squad = Math.min(q.squad, 5); q.hunt = Math.min(q.hunt, 4); } q.shown = n; }
   if (w.tick % 30 === 0) w.enemies = w.enemies.filter((e) => { if (e.crime !== SQUAD || e.state === 'down') return true; const p = nearestHero(w, e); return Math.hypot(e.x - p.x, e.z - p.z) < W.leave; });
   if (w.picks > 0 || w.final || w.players.every((p) => p.ko > 0)) return; // no kicking anyone who is down
-  if ((n >= 3 || wild) && (q.squad -= dt) <= 0) q.squad = squad(w, Math.max(n, 3)) ? (wild ? T.rampage.squad[n] : W.squad[n - 3]) * range(w, 0.85, 1.15) : 3; // in a Rampage there is always somebody to hit
+  if ((n >= (sand ? 1 : 3) || wild) && (q.squad -= dt) <= 0) q.squad = squad(w, sand ? n + 1 : Math.max(n, 3)) ? (wild ? T.rampage.squad[n] : sand ? T.sandbox.squad[n] : W.squad[n - 3]) * range(w, 0.85, 1.15) : 3; // in a Rampage there is always somebody to hit
   if (n >= 4 && w.enemies.filter((e) => e.kind === 'collector' && e.state !== 'down').length < n - 3 && (q.hunt -= dt) <= 0) q.hunt = collector(w) ? W.again : 3;
   if (n >= 5 && !q.hunter) hunt(w);
 }

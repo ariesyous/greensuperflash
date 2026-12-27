@@ -144,10 +144,22 @@ export class Geo {
 
   get empty() { return !this.idx.length; }
 
-  build(name: string, scene: Scene): Mesh {
+  /** How much has been drawn so far. Corners are never shared, so this counts both corners and indices. */
+  get count() { return this.idx.length; }
+  get indices(): readonly number[] { return this.idx; }
+  /** A copy of one stretch, moved so that x, z becomes its middle. */
+  cut(from: number, to: number, x: number, z: number): Geo {
+    const g = new Geo(this.ink);
+    g.pos = this.pos.slice(from * 3, to * 3).map((v, i) => (i % 3 === 0 ? v - x : i % 3 === 2 ? v - z : v));
+    g.nor = this.nor.slice(from * 3, to * 3); g.col = this.col.slice(from * 4, to * 4); g.idx = this.idx.slice(from, to).map((i) => i - from);
+    return g;
+  }
+
+  /** `open` keeps the indices changeable, for taking pieces out later. */
+  build(name: string, scene: Scene, open = false): Mesh {
     const m = new Mesh(name, scene), d = new VertexData();
     d.positions = this.pos; d.normals = this.nor; d.colors = this.col; d.indices = this.idx;
-    d.applyToMesh(m);
+    d.applyToMesh(m, open);
     m.isPickable = false;
     return m;
   }

@@ -4,6 +4,7 @@ import { floorAt, raycast } from '../collision';
 import { aimAt, blast, emit, strike, targets, type Target } from '../combat';
 import { smashAlong } from '../grip';
 import { cutAlong } from '../rigging';
+import { wallAt, wound } from '../ruin';
 import { Btn, type Build, type InputFrame, type Player, type Tool, TOOLS, type World } from '../types';
 import { lv } from '../upgrades';
 import { drive } from './shared';
@@ -36,7 +37,7 @@ function sight(w: World, p: Player, i: InputFrame): Sight {
     const gap = Math.max(Math.hypot(t.x - sx - l.dx * s, t.z - sz - l.dz * s) - t.r, Math.abs(t.y - sy - l.dy * s) - t.h);
     return { t, s, gap, slack: 0.25 + l.ease * (s + skip) };
   }).filter((q) => q.s > 0 && q.s < end + q.t.r + 3 && q.gap < q.slack)
-    .sort((a, b) => Math.max(0, a.gap) / a.slack - Math.max(0, b.gap) / b.slack || a.s - b.s);
+    .sort((a, b) => Number(!!a.t.soft) - Number(!!b.t.soft) || Math.max(0, a.gap) / a.slack - Math.max(0, b.gap) / b.slack || a.s - b.s);
   for (const { t, s, gap } of near) {
     const c = to(t.x, t.y, t.z, t);
     if (c.d > P.aimReach || raycast(w, ox, oy, oz, c.x, c.y, c.z, c.d) < c.d - t.r - 0.6) continue; // something is in the way
@@ -103,9 +104,10 @@ function ruledLine(w: World, p: Player, i: InputFrame, aim: Sight, dt: number) {
     o.state = 'flying'; o.by = p.id; const v = o.kind === 'car' ? 15 : 27; o.vx = ux * v; o.vz = uz * v; o.vy = 7;
     break;
   }
-  if (!hit.length) { // nobody there: cut down whatever the Levy left standing
+  if (!hit.length) { // nobody there: cut down whatever the Levy left standing, or the wall behind it
     const box = cutAlong(w, p, { x: ox, y: oy, z: oz }, aim, end), s = box >= 0 ? box : smashAlong(w, { x: ox, y: oy, z: oz }, aim, end, 0.4);
     if (s >= 0) { p.bx = ox + ux * s; p.by = oy + uy * s; p.bz = oz + uz * s; }
+    else { const b = wallAt(w, p.bx + ux * 0.2, p.by + uy * 0.2, p.bz + uz * 0.2); if (b >= 0) wound(w, b, dmg, 'beam', p, p.bx, p.by, p.bz); }
     return;
   }
   // Prism: the line bends on to more crooks. Kaleidoscope: it reaches everyone in sight.

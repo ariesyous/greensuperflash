@@ -5,6 +5,7 @@ import { emit, hurtEnemy, hurtPlayer, knockout, strike, warded } from '../combat
 import { nearestHero } from '../who';
 import { gravity } from '../conditions';
 import { again, progress } from '../modes';
+import { wallAt, wound } from '../ruin';
 import { rule } from '../surcharge';
 import { stars, warning } from '../wanted';
 import { thinkSpecial } from './specials';
@@ -52,6 +53,7 @@ function stepEnemy(w: World, e: Enemy, dt: number) {
     } else if (e.state === 'flung' || (e.state === 'stun' && flungSpeed > 16)) {
       e.hp -= 14; e.hurt = 0.15; emit(w, 'hit', e.x, e.y + 1, e.z, 14);
       if (e.hp <= 0 || e.state === 'flung') { e.state = 'down'; e.t = 0; knockout(w, e); }
+      const b = wallAt(w, e.x - c.nx * (spec.r + 0.3), e.y + 0.5, e.z - c.nz * (spec.r + 0.3)); if (b >= 0) wound(w, b, T.ruin.crook, 'throw', nearestHero(w, e), e.x - c.nx * spec.r, e.y + 1, e.z - c.nz * spec.r);
       e.vx = c.nx * 6; e.vz = c.nz * 6;
     } else { const into = e.vx * c.nx + e.vz * c.nz; if (into < 0) { e.vx -= into * c.nx; e.vz -= into * c.nz; } }
   }
@@ -94,7 +96,7 @@ function think(w: World, e: Enemy, dt: number) {
     for (const c of w.civs) {
       if (c.safe) continue;
       const q = Math.hypot(c.x - e.x, c.z - e.z);
-      if (q < d) { d = q; tx = c.x; tz = c.z; }
+      if (q < d && (c.crime === e.crime || q < 30)) { d = q; tx = c.x; tz = c.z; } // walking across town to somebody else's job would leave this one without an end
     }
   }
   if (d === Infinity) { e.vx *= 0.9; e.vz *= 0.9; return; }

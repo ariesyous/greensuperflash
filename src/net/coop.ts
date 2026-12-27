@@ -54,6 +54,7 @@ export function fingerprint(w: World): number {
   add(w.area === 'port' ? 0 : 1); add(w.banked); for (const g of w.guns) add(g.hp); for (const c of w.crimes) add(c.stall);
   for (const p of w.players) { add(p.x); add(p.y); add(p.z); add(p.hp); }
   for (const e of w.enemies) { add(e.id); add(e.x); add(e.z); add(e.hp); }
+  add(w.razed); add(w.bonked); for (const i in w.walls) add(w.walls[i]);
   if (w.boss) { add(w.boss.x); add(w.boss.y); add(w.boss.core); }
   return h;
 }

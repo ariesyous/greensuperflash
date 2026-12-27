@@ -15,6 +15,7 @@ import { spawnEnemy } from '../enemies/levy';
 import { surpriseIn } from '../surprise';
 import { loosen } from '../grip';
 import { again, hasJobs, jobsNow } from '../modes';
+import { rebuild, ROOF_BOX } from '../ruin';
 import { speedOf } from '../heroes/shared';
 import { remember } from '../memory';
 import { BAG, DUEL, JOBS, nextRandom, pick, range, stream } from '../rng';
@@ -77,6 +78,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
         if (CITY.some((q) => q.top > b.top && x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) continue; // a tower stands on this one
         if (c.spots.every((q) => Math.hypot(q.x - x, q.z - z) > 8)) c.spots.push({ x, y: b.top, z, done: false });
       }
+      rebuild(w, (b) => c.spots.some((q) => q.y === b.top && q.x > b.x0 && q.x < b.x1 && q.z > b.z0 && q.z < b.z1));
       for (const q of c.spots) w.civs.push({ id: w.nextId++, x: q.x, y: q.y, z: q.z, crime: c.id, t: nextRandom(w) * 3, safe: false });
       c.limit = C.roofs.limit;
     }
@@ -102,7 +104,7 @@ export function startCrime(w: World, kind: CrimeKind, wait = false): Crime {
       c.limit = C.parcel.time + Math.hypot(q.x - at.x, q.z - at.z) * 0.08;
     }
   } else if (kind === 'ship') moor(c, grow(w));
-  else if (kind === 'chase') hide(s, c, lead, grow(w));
+  else if (kind === 'chase') { hide(s, c, lead, grow(w)); rebuild(w, (_, i) => ROOF_BOX.includes(i)); } // nowhere to run without the roofs
   else if (kind === 'press') fire(c, grow(w));
   else if (kind === 'heist') caseJoint(c);
   else if (kind === 'wheel') jam(c, grow(w));
@@ -353,7 +355,7 @@ function blimp(w: World, c: Crime, dt: number) {
   c.angle += (Math.hypot(c.x - sky.x, c.z - sky.z) > 75 ? Math.sign(turn) * 0.5 : Math.sin(c.t * 0.3) * 0.25) * dt;
   c.speed = C.blimp.speed;
   c.x += Math.sin(c.angle) * c.speed * dt; c.z += Math.cos(c.angle) * c.speed * dt;
-  const roof = near.at(c.x, c.z).reduce((m, i) => { const b = near.boxes[i]; return c.x > b.x0 - 4 && c.x < b.x1 + 4 && c.z > b.z0 - 4 && c.z < b.z1 + 4 ? Math.max(m, b.top) : m; }, 0);
+  const roof = near.at(c.x, c.z).reduce((m, i) => { const b = near.boxes[i]; return w.walls[i] !== 0 && c.x > b.x0 - 4 && c.x < b.x1 + 4 && c.z > b.z0 - 4 && c.z < b.z1 + 4 ? Math.max(m, b.top) : m; }, 0);
   c.y += (Math.max(C.blimp.y, roof + 5) - c.y) * Math.min(1, dt * 1.5);
   c.cd -= dt;
   const p = w.players.find((q) => q.ko <= 0 && q.rider < 0 && Math.hypot(q.x - c.x, q.z - c.z) < 30);

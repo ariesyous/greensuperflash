@@ -1,11 +1,12 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import {
-  BANK, blockRect, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START, WEST,
+  BANK, blockRect, MOLTEN, PRESS, RIDES, SPRINKLERS, WHEEL, type Bouncer, BOUNCERS, type Box, CANALS, CRANES, chalkTrail, CITY, DECK, type District, districtOf, hasRoad, isOpen, isWater, LAND, PIERS, ROADS_X, ROADS_Z, SEA, SLOPES, TRAM_END, TRAM_START, WEST,
 } from '../sim/city';
 import { HIGH_ROAD, HQ, LAND_WEST, LINES, LOW_ROAD, ROADS_WX, ROADS_WZ, hasRoadWest, SEA_WEST, SLOPES_WEST, TABLES, VAULT, YARD } from '../sim/mainland';
 import { Geo } from './geo';
 import { flat, type Materials } from './materials';
+import { Rubble, type Slot, Tile } from './rubble';
 
 type Pt = [number, number];
 const SUN = { x: 0.42 / 0.78, z: 0.46 / 0.78 };
@@ -62,7 +63,7 @@ const rect = (x0: number, x1: number, z0: number, z1: number): Pt[] => [[x0, z0]
 
 const PAVE: Record<District, number> = { downtown: 0xd8d0c0, docks: 0xb9b2a4, boardwalk: 0xe6c79a, oldtown: 0xd9b79a, foundry: 0xa9a49c, gardens: 0x8fbf6a, interchange: 0xc4bdb0, railyard: 0x9d9488, heights: 0xd9cfd6 };
 
-export interface CityView { wheel: Mesh; setTrail(spot: number, visible: boolean): void }
+export interface CityView { wheel: Mesh; rubble: Rubble; setTrail(spot: number, visible: boolean): void }
 
 export function buildCityView(scene: Scene, m: Materials): CityView {
   // Everything is baked into 48 m tiles, so whatever is behind you or lost in haze costs nothing.
@@ -103,20 +104,23 @@ export function buildCityView(scene: Scene, m: Materials): CityView {
   const water = new Geo(0).slab(-800, 400, -340, 410, -0.9, 0xffffff).build('water', scene);
   water.material = m.water; water.freezeWorldMatrix(); water.alwaysSelectAsActiveMesh = true;
 
-  CITY.forEach((b, i) => building(at((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2), b, i));
-  WEST.forEach((b, i) => building(at((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2), b, i + 500));
+  // Each building, and each awning, remembers its place in its tile, so that it can be knocked out of it.
+  const baked = new Map<Geo, Tile>(), tile = (g: Geo) => { let t = baked.get(g); if (!t) baked.set(g, (t = new Tile(g))); return t; };
+  const slot = (g: Geo, draw: () => void): Slot => { const from = g.count; draw(); return { tile: tile(g), from, to: g.count }; };
+  const slots = [...CITY.map((b, i) => [b, i] as const), ...WEST.map((b, i) => [b, i + 500] as const)].map(([b, i]) => { const g = at((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2); return slot(g, () => building(g, b, i)); });
   furniture(at); mainlandFurniture(at);
-  for (const [k, g] of tiles) if (!g.empty) finish(g.build('tile' + k, scene));
+  const cloth = BOUNCERS.map((b, i) => { const g = at(b.x, b.z); return slot(g, () => hang(g, b, i)); });
+  for (const [k, g] of tiles) if (!g.empty) finish(tile(g).bake('tile' + k, scene));
 
   // Soft-edged shadows would cost too much, so each building gets one flat printed shadow.
   const sh = new Geo(0);
-  for (const b of [...CITY, ...WEST]) {
-    if (b.kind === 'ship') continue;
+  const printed = [...CITY, ...WEST].map((b) => slot(sh, () => {
+    if (b.kind === 'ship') return;
     const pts: Pt[] = [];
     for (const x of [b.x0, b.x1]) for (const z of [b.z0, b.z1]) for (const y of [b.base, b.top]) pts.push([x + SUN.x * y, z + SUN.z * y]);
     sh.poly(hull(pts), 0.09);
-  }
-  const shadow = sh.build('shadows', scene);
+  }));
+  const shadow = tile(sh).bake('shadows', scene);
   shadow.material = flat(scene, 0.12, 0.1, 0.3, 0.4, true); shadow.freezeWorldMatrix(); shadow.alwaysSelectAsActiveMesh = true;
 
   // The big wheel on the fun pier turns.
@@ -132,7 +136,7 @@ export function buildCityView(scene: Scene, m: Materials): CityView {
   let trail: Mesh | null = null, shown = -1;
   const chalk = flat(scene, 0.62, 0.36, 1, 0.95);
   return {
-    wheel,
+    wheel, rubble: new Rubble(scene, m, slots, printed, cloth),
     setTrail(spot, visible) {
       if (spot !== shown) {
         trail?.dispose(); shown = spot;
@@ -220,18 +224,6 @@ function furniture(at: (x: number, z: number) => Geo) {
     for (let k = 0; k < 7; k++) g.box(r.x + 2.92, 1 + k * 1.1, r.z, 0.08, 0.6, 1.1, [0x6cc4a1, 0xf6bf26, 0xf2a03d, 0xd3423a][k >> 1], { ink: 0, glow: true });
   }
   for (const q of SPRINKLERS) { const g = at(q.x, q.z).cyl(q.x, 0.25, q.z, 0.18, 0.12, 0.5, 6, 0x3c4658).box(q.x, 0.55, q.z, 0.8, 0.14, 0.14, 0xf6bf26, { ink: 0.03 }); for (let k = 0; k < 8; k++) g.ball(q.x + Math.sin(k * 0.785) * 5.8, 0.06, q.z + Math.cos(k * 0.785) * 5.8, 0.3, 0.08, 0.3, 0x5f9a48, { n: 5, ink: 0 }); }
-  // Awnings and washing in the Canal Quarter, all of it springy.
-  for (const [i, b] of BOUNCERS.entries()) {
-    const g = at(b.x, b.z), s = Math.sin(b.a), c = Math.cos(b.a), p = (u: number, v: number): Pt => [b.x + s * u + c * v, b.z + c * u - s * v];
-    if (b.kind === 'awning') {
-      const tint = [0xd3423a, 0x1f9e9a, 0xe3a72f, 0x7a5c99][i % 4], n = 5, w2 = (b.wide * 2) / n;
-      for (let k = 0; k < n; k++) { const [x, z] = p(0, -b.wide + w2 * (k + 0.5)); g.box(x, b.y - 0.02, z, w2, 0.14, b.long * 2, k % 2 ? 0xf6f1e4 : tint, { ry: b.a, rx: 0.16, ink: 0.04 }); const [x2, z2] = p(b.long, -b.wide + w2 * (k + 0.5)); g.box(x2, b.y - 0.42, z2, w2, 0.4, 0.08, k % 2 ? 0xf6f1e4 : tint, { ry: b.a, ink: 0.03 }); }
-      for (const v of [-1, 1]) { const [x, z] = p(0.1, v * (b.wide - 0.15)); g.box(x, b.y - 0.75, z, 0.1, 0.1, 2.6, 0x3c4658, { ry: b.a, rx: -0.42, ink: 0 }); }
-    } else {
-      for (const v of [-0.55, 0.55]) { const [x, z] = p(0, v); g.box(x, b.y, z, 0.07, 0.07, b.long * 2 + 0.8, 0xf6f1e4, { ry: b.a, ink: 0.02 }); }
-      for (let u = -b.long + 1, k = i; u < b.long - 0.6; u += 1.7, k++) { const [x, z] = p(u, k % 2 ? 0.55 : -0.55), h = [1, 1.35, 0.7][k % 3]; g.box(x, b.y - h / 2, z, 0.06, h, 1.25, [0xf6f1e4, 0xe85d75, 0x4fb8c4, 0xf2c14e, 0x9b7fd1][k % 5], { ry: b.a, ink: 0.03, taper: 0.94 }); }
-    }
-  }
   // Closed bridge to the mainland.
   for (const z of [30, 34, 38]) at(-177, z).box(-177.5, 0.7, z, 1, 1.4, 3.4, z === 34 ? 0xf6f1e4 : 0xd3423a);
   for (let x = -256; x < -180; x += 19) for (const z of [29.4, 38.6]) at(x, z).box(x, 7, z, 0.9, 14, 0.9, 0xb0563f).box(x, 0.8, z, 19, 0.3, 0.3, 0xb0563f, { ink: 0 });
@@ -257,6 +249,19 @@ function furniture(at: (x: number, z: number) => Geo) {
     for (let u = -0.4; u < 0.45; u += 0.2) { const y = s.top * (u + 0.5) + 0.06, x = s.x + Math.sin(s.angle) * u * s.len, z = s.z + Math.cos(s.angle) * u * s.len; g.box(x, y, z, s.wid > 6 ? 0.3 : s.wid - 1, 0.06, 1.4, 0xf4e7b4, { ry: s.angle, rx: -Math.atan2(s.top, s.len), ink: 0 }); }
   }
   for (const x of [TRAM_START - 5, TRAM_END + 5]) at(x, 0).box(x, 0.8, 0, 0.8, 1.6, 3.6, 0xd95d39).box(x, 1.2, 0, 0.9, 0.4, 3.7, 0xf6f1e4);
+}
+
+/** An awning or a washing line in the Canal Quarter, all of it springy. */
+function hang(g: Geo, b: Bouncer, i: number) {
+  const s = Math.sin(b.a), c = Math.cos(b.a), p = (u: number, v: number): Pt => [b.x + s * u + c * v, b.z + c * u - s * v];
+  if (b.kind === 'awning') {
+    const tint = [0xd3423a, 0x1f9e9a, 0xe3a72f, 0x7a5c99][i % 4], n = 5, w2 = (b.wide * 2) / n;
+    for (let k = 0; k < n; k++) { const [x, z] = p(0, -b.wide + w2 * (k + 0.5)); g.box(x, b.y - 0.02, z, w2, 0.14, b.long * 2, k % 2 ? 0xf6f1e4 : tint, { ry: b.a, rx: 0.16, ink: 0.04 }); const [x2, z2] = p(b.long, -b.wide + w2 * (k + 0.5)); g.box(x2, b.y - 0.42, z2, w2, 0.4, 0.08, k % 2 ? 0xf6f1e4 : tint, { ry: b.a, ink: 0.03 }); }
+    for (const v of [-1, 1]) { const [x, z] = p(0.1, v * (b.wide - 0.15)); g.box(x, b.y - 0.75, z, 0.1, 0.1, 2.6, 0x3c4658, { ry: b.a, rx: -0.42, ink: 0 }); }
+  } else {
+    for (const v of [-0.55, 0.55]) { const [x, z] = p(0, v); g.box(x, b.y, z, 0.07, 0.07, b.long * 2 + 0.8, 0xf6f1e4, { ry: b.a, ink: 0.02 }); }
+    for (let u = -b.long + 1, k = i; u < b.long - 0.6; u += 1.7, k++) { const [x, z] = p(u, k % 2 ? 0.55 : -0.55), h = [1, 1.35, 0.7][k % 3]; g.box(x, b.y - h / 2, z, 0.06, h, 1.25, [0xf6f1e4, 0xe85d75, 0x4fb8c4, 0xf2c14e, 0x9b7fd1][k % 5], { ry: b.a, ink: 0.03, taper: 0.94 }); }
+  }
 }
 
 /** Ground across the bridge: land, streets, pavements and railway lines. */

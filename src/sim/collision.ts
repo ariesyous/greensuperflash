@@ -34,6 +34,7 @@ export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): num
   const area = areaOf(w);
   for (const i of area.near.at(x, z)) {
     const b = area.near.boxes[i];
+    if (w.walls[i] === 0) continue; // knocked down
     if (b.top > best && y >= b.top - STEP && x > b.x0 - r * 0.5 && x < b.x1 + r * 0.5 && z > b.z0 - r * 0.5 && z < b.z1 + r * 0.5) best = b.top;
   }
   for (const s of area.slopes) {
@@ -60,7 +61,7 @@ export function floorAt(w: World, x: number, z: number, y: number, r = 0.4): num
 /** Would a small object at this point be inside something solid? */
 export function blocked(w: World, x: number, y: number, z: number): boolean {
   const near = areaOf(w).near;
-  if (near.at(x, z).some((i) => { const b = near.boxes[i]; return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < b.top && y > b.base; })) return true;
+  if (near.at(x, z).some((i) => { const b = near.boxes[i]; return w.walls[i] !== 0 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < b.top && y > b.base; })) return true;
   return w.builds.some((b) => { if (b.kind !== 'wall') return false; const l = toLocal(b, x, z); return Math.abs(l.u) < (WALL.len * b.scale) / 2 && Math.abs(l.v) < (WALL.wid * b.scale) / 2 && y < b.y + WALL.top * b.scale; });
 }
 
@@ -78,7 +79,7 @@ export function raycast(w: World, ox: number, oy: number, oz: number, dx: number
     if (t0 > 0) best = t0;
   };
   const o = [ox, oy, oz], d = [dx, dy, dz];
-  areaOf(w).near.along(ox, oz, dx, dz, () => best, (b) => slab(o, d, [b.x0, b.base, b.z0], [b.x1, b.top, b.z1]));
+  areaOf(w).near.along(ox, oz, dx, dz, () => best, (b, i) => w.walls[i] !== 0 && slab(o, d, [b.x0, b.base, b.z0], [b.x1, b.top, b.z1]));
   for (const b of w.builds) if (b.kind === 'wall') {
     const l = toLocal(b, ox, oz), s = Math.sin(b.angle), c = Math.cos(b.angle), u = (WALL.len * b.scale) / 2, v = (WALL.wid * b.scale) / 2;
     slab([l.u, oy, l.v], [dx * s + dz * c, dy, dx * c - dz * s], [-u, b.y, -v], [u, b.y + WALL.top * b.scale, v]);
@@ -114,6 +115,7 @@ export function collide(w: World, p: { x: number; y: number; z: number }, r: num
   let list = r > PAD ? area.near.all : area.near.at(p.x, p.z);
   for (let k = 0; k < list.length; k++) {
     const i = list[k], b = boxes[i];
+    if (w.walls[i] === 0) continue;
     if (p.y >= b.top - STEP || p.y < b.base - 2.4) continue;
     if (p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) continue;
     if (!pushBox(p, r, b.x0, b.x1, b.z0, b.z1, out, b.top) || r > PAD) continue;

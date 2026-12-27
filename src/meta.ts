@@ -65,6 +65,7 @@ export const streakOn = (day: number) => (day - save.daily.last <= 1 ? save.dail
 function repFor(w: World): number {
   const won = w.phase === 'won' || w.banked >= 0, hard = Math.round(pointsOf(w.rules) / 2);
   if (w.mode === 'rampage') return w.bout.top + (won ? 1 : 0);
+  if (w.mode === 'sandbox') return Math.min(8, Math.floor(w.razed / 12)); // enough to unlock things, but never the quickest way
   if (w.mode === 'rush') return w.bout.stage + (won ? 2 + hard : 0);
   return w.solved + w.act * 2 + w.bout.round * (8 + hard) + (won ? 4 + hard : 0) + (w.area === 'mainland' && w.phase === 'won' ? 6 + hard : 0);
 }

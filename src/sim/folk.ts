@@ -3,16 +3,18 @@ import { T } from '../config/tuning';
 import { areaOf } from './area';
 import { isMolten, isWater } from './city';
 import { collide, floorAt } from './collision';
-import { dropTokens, emit } from './combat';
+import { dropTokens, emit, score } from './combat';
 import { turnTo } from './heroes/shared';
-import { remark, standing } from './memory';
+import { wild } from './modes';
+import { remark, remember, standing } from './memory';
 import { nextRandom, range } from './rng';
-import type { EventKind, Folk, World } from './types';
+import type { EventKind, Folk, Player, World } from './types';
+import { provoke } from './wanted';
 import { lv } from './upgrades';
 
 const S = T.street;
 /** What makes people run, and how far away they notice it. */
-const LOUD: Partial<Record<EventKind, number>> = { boom: 26, burst: 18, crash: 15, shock: 14, stomp: 40, heavy: 8, bossStart: 80, truck: 24 };
+const LOUD: Partial<Record<EventKind, number>> = { boom: 26, raze: 30, rubble: 22, burst: 18, crash: 15, shock: 14, stomp: 40, heavy: 8, bossStart: 80, truck: 24 };
 const GOOD: Partial<Record<EventKind, number>> = { crimeWon: 45, outpost: 45, trialWon: 40, rivalDown: 60, rivalFled: 40, merge: 34, perfect: 20, bag: 30, gate: 22, smash: 13 };
 
 export function addFolk(w: World, n = 22) {
@@ -39,6 +41,38 @@ function recycle(w: World, f: Folk) {
 
 const set = (f: Folk, mood: Folk['mood'], t: number) => { f.mood = mood; f.t = t; };
 
+/** Sent flying by a hero. It looks worse than it is. */
+export function bonk(w: World, f: Folk, dx: number, dz: number, kb: number, by: Player | null) {
+  const B = T.bonk;
+  set(f, 'flung', 0); f.dx = dx * kb * B.kb; f.dz = dz * kb * B.kb; f.vy = Math.max(f.vy, B.up + kb * 0.22); f.y += 0.05;
+  if (!by) return;
+  w.bonked++; if (wild(w)) { score(w, B.score); provoke(w, B.anger); }
+  remember(w, f.x, f.z, 0, 0.06);
+  emit(w, 'bonk', f.x, f.y + 1.6, f.z, Math.floor(nextRandom(w) * 12));
+}
+
+/** With a city to save nobody aims at passers-by, but standing next to a brawl is still a bad idea. */
+export function jostle(w: World, by: Player | null, x: number, y: number, z: number, r: number, kb: number, dir: { x: number; z: number } | null) {
+  for (const f of w.folk) {
+    const dx = f.x - x, dz = f.z - z, d = Math.hypot(dx, dz);
+    if (d < r + 0.3 && Math.abs(f.y - y) < 3 && (f.mood !== 'flung' || f.t > 0.4)) bonk(w, f, dir ? dir.x : dx / (d + 0.1), dir ? dir.z : dz / (d + 0.1), kb, by);
+  }
+}
+
+/** In the air, then flat out for a moment, then up and away. For these `t` counts up. */
+function tumble(w: World, f: Folk, dt: number) {
+  f.t += dt * 2; // stepFolk has just taken one off
+  f.vy -= 24 * dt; f.x += f.dx * dt; f.y += f.vy * dt; f.z += f.dz * dt;
+  const c = collide(w, f, 0.4, true);
+  if (c.hit) { const into = f.dx * c.nx + f.dz * c.nz; if (into < 0) { f.dx -= into * c.nx * 1.5; f.dz -= into * c.nz * 1.5; } }
+  const g = floorAt(w, f.x, f.z, f.y + 0.3); if (f.y > g) return;
+  if (g === 0 && isWater(f.x, f.z)) { emit(w, 'splash', f.x, 0, f.z, 1); f.y = f.py = -50; return; }
+  f.y = g; if (f.vy < -7) { f.vy *= -0.35; f.t = Math.min(f.t, 0.3); } else f.vy = 0;
+  const k = Math.exp(-7 * dt); f.dx *= k; f.dz *= k;
+  if (f.t < T.bonk.lie || f.vy) return;
+  const p = nearestHero(w, f); away(f, p.x, p.z); set(f, 'flee', 2.5 + nextRandom(w) * 1.5);
+}
+
 /** Everyone on the street, reacting to what just happened. Runs last, so it hears this step's events. */
 export function stepFolk(w: World, dt: number) {
   const loud = w.events.filter((e) => LOUD[e.k]), good = w.events.filter((e) => GOOD[e.k]);
@@ -53,6 +87,7 @@ export function stepFolk(w: World, dt: number) {
     const p = nearestHero(w, f), v = Math.hypot(p.vx, p.vz), d = Math.hypot(f.x - p.x, f.z - p.z);
     if (f.y < -20 || d > 90) { if ((w.tick + f.id) % 20 === 0) recycle(w, f); continue; }
     f.t -= dt; f.cd -= dt;
+    if (f.mood === 'flung') { tumble(w, f, dt); continue; }
 
     for (const e of loud) {
       const q = Math.hypot(f.x - e.x, f.z - e.z);

@@ -13,7 +13,9 @@ import { chiefFloor } from './chief';
 import { hitGun } from './guns';
 import { GUNS } from './mainland';
 import { PRESS } from './city';
-import { lateBack } from './modes';
+import { lateBack, wild } from './modes';
+import { batter, facade } from './ruin';
+import { bonk, jostle } from './folk';
 import { nextRandom } from './rng';
 import { bonusOf, rule } from './surcharge';
 import { bite, calmDown, pay, provoke } from './wanted';
@@ -66,7 +68,7 @@ export function dropTokens(w: World, x: number, y: number, z: number, n: number)
 /** A crook backed by a clerk nearby shrugs off most damage. */
 export const warded = (w: World, e: Enemy) => e.kind !== 'clerk' && w.enemies.some((c) => c.kind === 'clerk' && c.state !== 'down' && c.state !== 'held' && Math.hypot(c.x - e.x, c.z - e.z) < T.wardRange);
 
-const BREAKS: Tag[] = ['slam', 'throw', 'ram', 'draft', 'counter', 'slip', 'env', 'burn', 'tool'];
+const BREAKS: Tag[] = ['slam', 'throw', 'ram', 'draft', 'counter', 'slip', 'env', 'burn', 'tool', 'heavy'];
 /** Barriers stop frontal blows. Get behind, hit from above, throw something, or counter. */
 function guarded(e: Enemy, dx: number, dz: number, tag: Tag) {
   if (BREAKS.includes(tag)) return false;
@@ -76,6 +78,8 @@ function guarded(e: Enemy, dx: number, dz: number, tag: Tag) {
 
 /** Anything a hero can hit. */
 export interface Target {
+  /** Only worth aiming at when there is nothing better. */
+  soft?: boolean;
   id: number; x: number; y: number; z: number; r: number; h: number;
   apply(dmg: number, dx: number, dz: number, kb: number, by: Player | null, tag: Tag): void;
 }
@@ -139,6 +143,10 @@ export function targets(w: World): Target[] {
       apply: (d, dx, dz, kb, _by, tag) => { landed(w, d, tag); hurtEnemy(w, e, d, dx, dz, kb, tag); },
     });
   }
+  if (wild(w)) for (const f of w.folk) if (f.y > -20 && (f.mood !== 'flung' || f.t > 0.25)) out.push({
+    id: f.id, x: f.x, y: f.y + 1, z: f.z, r: 0.5, h: 1.1, soft: true,
+    apply: (d, dx, dz, kb, by, tag) => { if (d < 2) return; if (by) landed(w, Math.min(d, 20), tag); bonk(w, f, dx, dz, kb, by); },
+  });
   for (const c of w.crimes) {
     if (c.after > 0 || c.wait) continue;
     if (c.kind === 'blimp') out.push({
@@ -250,7 +258,8 @@ export function strike(
     if (tag !== 'beam' || w.tick % 24 < 6) emit(w, dmg >= 30 ? 'heavy' : 'hit', t.x, t.y, t.z, dmg);
     n++;
   }
-  if (by && tag !== 'burn') { smashAround(w, x, y, z, r, vertical); cutLoose(w, by, x, y + 1, z, r, vertical); }
+  if (!wild(w) && dmg > 2 && tag !== 'burn' && tag !== 'beam') jostle(w, by, x, y, z, r, kb, dir);
+  if (by && tag !== 'burn') { smashAround(w, x, y, z, r, vertical); cutLoose(w, by, x, y + 1, z, r, vertical); if (tag !== 'beam') batter(w, by, x, y, z, r, dmg, vertical, tag, hits); }
   if (n && by && tag !== 'ram' && tag !== 'burn' && tag !== 'env') w.used[tag] = (w.used[tag] ?? 0) + (tag === 'beam' ? 0.2 : 1);
   if (n && by && tag === 'beam' && w.moves[w.moves.length - 1] === 'beam') by.focus = Math.max(0, by.focus);
   else if (n && by && !FREE.includes(tag)) {
@@ -284,11 +293,11 @@ export function aimAt(w: World, p: Player, reach: number): { x: number; z: numbe
     if (d > reach + t.r || Math.abs(t.y - p.y - 1) > 9 + d * 0.3) continue;
     const cos = d > 0.01 ? (dx * fx + dz * fz) / d : 1;
     if (manual && cos < 0.35 && d > 2.6) continue;
-    const s = d * (1.6 - cos * 0.6);
+    const s = d * (1.6 - cos * 0.6) * (t.id === p.mark && p.chainT > 0 ? T.attack.sticky : 1) + (t.soft ? 100 : 0); // stay on whoever the last blow landed on
     if (s < bs) { bs = s; best = t; bd = d; }
   }
-  const lure = best ? null : temptation(w, p, fx, fz, reach);
-  if (lure) return { x: lure.x, z: lure.z, t: null, d: lure.d };
+  const lure = best && !best.soft ? null : temptation(w, p, fx, fz, reach) ?? (best ? null : facade(w, p, fx, fz, reach));
+  if (lure && !(best && bd < lure.d)) return { x: lure.x, z: lure.z, t: null, d: lure.d };
   if (!best || bd < 0.01) return { x: fx, z: fz, t: best, d: bd };
   return { x: (best.x - p.x) / bd, z: (best.z - p.z) / bd, t: best, d: bd };
 }

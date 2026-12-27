@@ -1,4 +1,5 @@
 import { T } from '../config/tuning';
+import { strung } from './ruin';
 import { gravity } from './conditions';
 import { BOUNCERS, type Bouncer, CRANES, isMolten, isWater, MOLTEN, rideAt, SPRINKLERS } from './city';
 import { floorAt, toLocal } from './collision';
@@ -130,16 +131,16 @@ export function stepSprinklers(w: World, dt: number) {
   });
 }
 
-const onto = (o: { x: number; y: number; z: number; py: number }): Bouncer | undefined => BOUNCERS.find((b) => {
+const onto = (w: World, o: { x: number; y: number; z: number; py: number }): Bouncer | undefined => BOUNCERS.find((b, i) => {
   if (o.y > b.y || o.py < b.y - 0.05 || Math.abs(o.x - b.x) > 11 || Math.abs(o.z - b.z) > 11) return false;
-  const l = toLocal({ x: b.x, z: b.z, angle: b.a }, o.x, o.z); return Math.abs(l.u) < b.long && Math.abs(l.v) < b.wide;
+  const l = toLocal({ x: b.x, z: b.z, angle: b.a }, o.x, o.z); return Math.abs(l.u) < b.long && Math.abs(l.v) < b.wide && strung(w, i);
 });
 
 /** Awnings and washing lines throw back anything that drops onto them. Holding jump sends a hero higher. */
 export function stepBounce(w: World) {
   for (const p of w.players) {
     if (p.ko > 0 || p.rider >= 0 || p.flying || p.wall || p.slam || p.atkT > 0 || p.vy >= 0) continue;
-    const b = onto(p); if (!b) continue;
+    const b = onto(w, p); if (!b) continue;
     const s = Math.hypot(p.vx, p.vz), k = s > 1 ? Math.min(B.top, s * B.push) / s : 1;
     p.y = b.y; p.vy = p.prev & Btn.Jump ? B.high : B.up; p.ground = false; p.atkCd = 0;
     if (k > 1) { p.vx *= k; p.vz *= k; }
@@ -148,12 +149,12 @@ export function stepBounce(w: World) {
   }
   for (const e of w.enemies) {
     if (e.vy > -3 || e.state === 'held' || e.kind === 'drone' || e.kind === 'lieutenant') continue;
-    const b = onto(e); if (!b) continue;
+    const b = onto(w, e); if (!b) continue;
     e.y = b.y; e.vy = B.up * 0.75; if (e.state !== 'down') { e.state = 'stun'; e.t = 0; }
     emit(w, 'bounce', e.x, b.y, e.z, 1, b.kind);
   }
   for (const o of w.props) {
     if (o.state !== 'flying' || o.vy > -3) continue;
-    const b = onto(o); if (b) { o.y = b.y; o.vy = B.up * 0.7; emit(w, 'bounce', o.x, b.y, o.z, 1, b.kind); }
+    const b = onto(w, o); if (b) { o.y = b.y; o.vy = B.up * 0.7; emit(w, 'bounce', o.x, b.y, o.z, 1, b.kind); }
   }
 }

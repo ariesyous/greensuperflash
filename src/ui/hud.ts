@@ -1,8 +1,8 @@
 import { T } from '../config/tuning';
 import type { Device, Input } from '../input/input';
 import type { View } from '../render/view';
-import { BANK, BOUNCERS, BOUNDS as PORT, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, MOLTEN, OUTPOSTS, RIDES, SPRINKLERS, ROADS_X, ROADS_Z, SHOPS, TRIALS, WEST } from '../sim/city';
-import { AREAS } from '../sim/area';
+import { BANK, type Box, BOUNCERS, BOUNDS as PORT, CITY, type District, districtAt, DISTRICT_NAMES, districtOf, FIXTURES, GLOVE_SPOTS, isWater, MOLTEN, OUTPOSTS, RIDES, SPRINKLERS, ROADS_X, ROADS_Z, SHOPS, TRIALS, WEST } from '../sim/city';
+import { AREAS, areaOf } from '../sim/area';
 import { choosing } from '../sim/bridge';
 import { exposed } from '../sim/crimes/west';
 import { GUNS, LIFTS, ROADS_WX, ROADS_WZ, SLOPES_WEST, STANDS, TABLES } from '../sim/mainland';
@@ -14,6 +14,7 @@ import { motors, riders } from '../sim/crimes/wheel';
 import { stoking } from '../sim/crimes/press';
 import { havocLeft } from '../sim/grip';
 import { standing } from '../sim/memory';
+import { breakable, felled } from '../sim/ruin';
 import { shopPrice } from '../sim/street';
 import { STUNTS } from '../sim/stunts';
 import { codeOf, type RunCode, writeCode } from '../sim/code';
@@ -41,13 +42,14 @@ const JOBS: Record<CrimeKind, [string, string]> = {
 };
 const LTS = ['Big Fine', 'Lady Late Fee', 'The Adjuster', 'Surge Price'];
 const BOSSES = { toll: ['The Toll Collector', 'The Levy wants its city back', 'Toll waived!'], impound: ['The Impounder', 'The Levy is towing the whole city', 'Scrapped!'], chief: ['The Chief Collector', 'Nobody has ever been this far behind on their payments', 'Account closed!'] } as const;
-const MOVES: Record<Tag, string> = { dash: 'dashes', air: 'air strikes', slip: 'Slipstream', throw: 'throws', punch: 'punches', slam: 'Drop Load', charge: 'tackles', beam: 'your beam', tool: 'drafted tools', draft: 'glove drafts', counter: 'counters', ram: 'rams', burn: 'fire', env: 'accidents' };
+const MOVES: Record<Tag, string> = { dash: 'dashes', air: 'air strikes', slip: 'Slipstream', throw: 'throws', punch: 'punches', slam: 'Drop Load', charge: 'tackles', beam: 'your beam', tool: 'drafted tools', draft: 'glove drafts', counter: 'counters', ram: 'rams', heavy: 'heavy blows', burn: 'fire', env: 'accidents' };
 /** Each mode: its name, what it is, and the two lines it opens with. */
 const KIND: Record<Pick, [name: string, what: string, small: string, big: string]> = {
   classic: ['Classic', 'Break their grip on the city, then beat the boss', 'The Levy charges for everything', 'Break their stuff'],
   rampage: ['Rampage', 'Three minutes of pure destruction. Long chains win more time, knockouts cost it', 'Three minutes on the clock', 'Wreck everything'],
   endless: ['Endless', 'Every boss you beat brings the Levy back tougher. Three knockouts and it is over', 'They will keep coming back', 'Hold the city'],
   rush: ['Boss rush', 'Three lieutenants, the Adjuster and both bosses, with an upgrade after each', 'Six fights in a row', 'Take them all on'],
+  sandbox: ['Sandbox', 'No jobs, no clock, no losing. Every wall and everyone is fair game', 'Nobody is keeping score', 'Knock it all down'],
   daily: ['Daily', 'The same city, hero and rules for everyone', 'Today only', 'Make it count'],
 };
 /** What a difficulty means where knockouts are counted some other way. */
@@ -84,10 +86,13 @@ const BOUNDS = { x0: AREAS.mainland.bounds.x0, x1: PORT.x1, z0: Math.min(PORT.z0
 const S = 2.4; // map pixels per metre
 const el = <E extends HTMLElement = HTMLElement>(html: string): E => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as E; };
 
+/** Passers-by on being sent across the street. */
+const BONKED = ['Wheee!', 'Excuse me!', 'I saw that coming!', 'My hat!', 'Rude!', 'Not the face!', 'Again! Again!', 'I am fine!', 'I know your mother!', 'Ow. Worth it.', 'I pay taxes!', 'Put me down!'];
+
 const KEY_ROWS = `
 <tr><th></th><th>Keyboard and mouse</th><th>Gamepad</th></tr>
 <tr><td>Move</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Left stick</td></tr>
-<tr><td>Attack, grab, throw</td><td>Left click or <kbd>J</kbd></td><td>X</td></tr>
+<tr><td>Attack. Tap for a combo, hold for a heavy blow</td><td>Left click or <kbd>J</kbd></td><td>X</td></tr>
 <tr><td>Special move</td><td>Right click or <kbd>K</kbd></td><td>Y</td></tr>
 <tr><td>Jump, fly up / fly down</td><td><kbd>Space</kbd> / <kbd>C</kbd></td><td>A / Left bumper</td></tr>
 <tr><td>Dodge. At the last moment it slows time</td><td><kbd>Shift</kbd></td><td>B</td></tr>
@@ -170,7 +175,16 @@ export class Hud {
     c.fillStyle = '#6b5548'; for (const z of [-66, -76, -96]) c.fillRect((-497 - BOUNDS.x0) * S, (BOUNDS.z1 - z - 1.5) * S, 224 * S, 3 * S);
     c.fillStyle = '#c9ccd6'; for (const s of SLOPES_WEST) c.fillRect((s.x - s.wid / 2 - BOUNDS.x0) * S, (BOUNDS.z1 - s.z - s.len / 2) * S, s.wid * S, s.len * S);
     c.fillStyle = '#9cc67a'; c.fillRect((-46 - BOUNDS.x0) * S, (BOUNDS.z1 - 145) * S, 92 * S, 68 * S);
-    for (const q of [...CITY, ...WEST]) { c.fillStyle = q.kind === 'hq' ? '#8c2f45' : q.kind === 'deck' ? '#c9ccd6' : q.kind === 'hedge' ? '#5d9a48' : '#b49a78'; c.fillRect((q.x0 - BOUNDS.x0) * S, (BOUNDS.z1 - q.z1) * S, (q.x1 - q.x0) * S, (q.z1 - q.z0) * S); }
+    for (const q of [...CITY, ...WEST]) this.plot(c, q, false);
+  }
+  private plot(c: CanvasRenderingContext2D, q: Box, down: boolean) { c.fillStyle = down ? '#5a5360' : q.kind === 'hq' ? '#8c2f45' : q.kind === 'deck' ? '#c9ccd6' : q.kind === 'hedge' ? '#5d9a48' : '#b49a78'; c.fillRect((q.x0 - BOUNDS.x0) * S, (BOUNDS.z1 - q.z1) * S, (q.x1 - q.x0) * S, (q.z1 - q.z0) * S); }
+  /** Buildings that are down go grey on the map, and come back when they are rebuilt. */
+  private gone = new Set<Box>();
+  private replot(w: World) {
+    const { boxes } = areaOf(w).near, c = this.mapBase.getContext('2d')!, now = new Set(Object.keys(w.walls).filter((i) => w.walls[i] === 0).map((i) => boxes[+i]));
+    for (const b of now) if (!this.gone.has(b)) this.plot(c, b, true);
+    for (const b of this.gone) if (!now.has(b)) this.plot(c, b, false);
+    this.gone = now;
   }
 
   private text(k: string, s: string) { const n = this.q[k]; if (this.lastText.get(n) !== s) { n.textContent = s; this.lastText.set(n, s); } }
@@ -179,7 +193,7 @@ export class Hud {
   show(on: boolean) { this.hud.hidden = !on; }
 
   update(w: World, dt: number) {
-    this.world = w;
+    this.world = w; if (w.tick % 30 < 3) this.replot(w);
     const own = this.self(w), ride = w.players.find((o) => o.id === own.rider), p = ride ?? own, q = this.q, mate = this.mate(w);
     this.text('name', ride ? 'Gunner' : NAMES[p.hero]);
     this.text('special', ride ? 'Partner steers' : p.hero === 'plumbline' ? `Next: ${TOOL_NAMES[TOOLS[p.tool]]}` : p.spCd > 0 ? `Special ${Math.ceil(p.spCd)}` : 'Special ready');
@@ -219,6 +233,7 @@ export class Hud {
   private grip(w: World) {
     const n = this.q.grip, timed = w.mode === 'rampage'; n.hidden = w.phase !== 'city' || w.mode === 'rush';
     this.wanted(w); this.q.turf.hidden = timed; n.classList.toggle('clock', timed); n.classList.toggle('late', timed && w.bout.clock <= 10);
+    if (w.mode === 'sandbox') { const all = breakable(w), left = 1 - felled(w) / all; this.q.turf.hidden = this.q.stamps.hidden = true; this.text('gripT', `${felled(w)} / ${all} down`); this.fill('gripB', left); this.fill('gripGhost', left); this.held = -1; return; }
     if (timed) { this.q.stamps.hidden = true; this.text('gripT', clock(Math.ceil(w.bout.clock))); this.fill('gripB', w.bout.clock / T.rampage.time); this.fill('gripGhost', w.bout.clock / T.rampage.time); this.held = -1; return; }
     this.turf(w); this.text('gripT', w.mode === 'endless' ? `Round ${w.bout.round + 1}: the Levy's grip` : "The Levy's grip");
     if (w.grip === this.held) return;
@@ -469,6 +484,11 @@ export class Hud {
       || say('hover', w.time > 0.5 && line, `Aim with the crosshair and hold ${hit} for the beam. ${key('Right click', 'Square', 'Y')} drafts a giant tool, and landing one refills your pen.`)
       || say('hover2', w.time > 9 && line, `Hold ${key('Space', 'Jump', 'A')} to rise. Look down and you can fire from the sky.`)
       || say('fly', w.time > 0.5 && !quick && !line, `Hold ${key('Space', 'Jump', 'A')} to fly. ${hit} next to a car picks it up, then throws it.`)
+      || say('combo', w.time > 5 && !line, `Keep tapping ${hit}: the third blow is a big one. Or hold it, then let go.`)
+      || say('dive', w.time > 16 && !line && !p.ground, quick ? `In the air, hold ${hit} and look where you want to go.` : `In the air, hold ${hit}, look at a building and let go.`)
+      || say('walls', w.time > 10 && w.phase === 'city', 'Buildings come down if you hit them enough. Most of them, anyway.')
+      || say('people', w.mode === 'sandbox' && w.time > 20, 'Everyone is fair game here. They always get back up.')
+      || say('hop', quick && w.time > 30, `Jump again in mid-air. Hold ${key('Space', 'Jump', 'A')} to glide.`)
       || say('smash', w.time > 7 && w.phase === 'city' && FIXTURES.some((f, i) => !w.broken[i] && Math.hypot(f.x - p.x, f.z - p.z) < 16 && Math.abs(f.y - p.y) < 9), 'Levy meters, cameras and billboards are all yours to break. Wrecks and stunts loosen their grip too.')
       || say('free', w.free.length > 0 && w.picks < 1, 'You freed a district! You heal faster there, and every free district weakens the boss.')
       || say('wanted', stars(w) > 0 && w.time > 12, 'Chaos earns stars. Each one pays better and brings more trouble. Lie low for a while to cool off.')
@@ -594,6 +614,12 @@ export class Hud {
       case 'hey': this.say(e, e.s); break;
       case 'bail': this.say(e, any(['My car!', 'I just paid that off!', 'Hey!'])); break;
       case 'honk': if (e.n < 2) this.say(e, any(['Honk!', 'Beeeep!', 'Move it!'])); break;
+      case 'raze': this.pow(e, any(['Timber!', 'Krrrumble!', 'Down she goes!', 'Ker-runch!']), '#ff9a3d', 58); break;
+      case 'finish': this.flick(e, false); this.pow(e, any(e.n > 1.5 ? ['KA-POW!', 'KRAKOOM!', 'Goodnight!'] : ['Pow!', 'Wham!', 'Kerpow!']), '#ff9a3d', 40 + e.n * 10); break;
+      case 'sturdy': if (Math.random() < 0.2) this.pow(e, 'Too tough!', '#b9c1c9', 22); break;
+      case 'bonk': this.say(e, BONKED[e.n % BONKED.length]); break;
+      case 'milestone': this.shout(`${e.n} buildings down!`, 'Here is something for your trouble'); break;
+      case 'flat': this.shout('Nothing left!', 'The builders have put it all back. Again?'); break;
       case 'boom': this.pow(e, 'Ba-boom!', '#ff9a3d', 54); break;
       case 'tool': this.pow(e, TOOL_NAMES[e.s as keyof typeof TOOL_NAMES] + '!', '#c9a4ff', 28); break;
       case 'bag': this.shout('Bag returned!', 'The owner tips well'); break;
@@ -731,7 +757,7 @@ export class Hud {
       <div class="picks">${card('quickstep', 'Quickstep', 'Runs up walls, strikes at speed')}${card('tonnage', 'Tonnage', 'Flies, throws cars, lands hard')}${card('plumbline', 'Plumbline', 'Hovers, fires a beam, drafts giant tools')}</div>
       ${run ? '' : `<div class="lvls modes" role="group" aria-label="Mode">${(Object.keys(KIND) as Pick[]).map((k) => `<button class="lvl${k === kind ? ' sel' : ''}" data-a="m-${k}" aria-pressed="${k === kind}">${KIND[k][0]}</button>`).join('')}</div><div class="lvlwhat">${KIND[kind][1]}.</div>`}
       ${daily ? this.today(day) : run ? `<div class="run"><div><b>${KIND[run.mode][0]}, ${this.level(run.rules).toLowerCase()}, ${CONDITIONS[conditionFor(run.seed)][0].toLowerCase()}</b><span class="code">${writeCode(run)}</span></div><button class="btn alt" data-a="nocode">Clear</button></div>`
-        : `<div class="lvls" role="group" aria-label="Difficulty">${(Object.keys(PRESETS) as Preset[]).map((k) => level(k, PRESETS[k].name)).join('')}${level('custom', 'Custom')}</div><div class="lvlwhat">${mine ? (kind === 'rampage' || kind === 'endless' ? SHORT[mine] : PRESETS[mine].what) : RULES.filter((q) => r[q.id]).map((q) => q.name + (q.points.length > 1 ? ` ${r[q.id]}` : '')).join(', ')}.${bonus}</div>`}
+        : `<div class="lvls" role="group" aria-label="Difficulty">${(Object.keys(PRESETS) as Preset[]).map((k) => level(k, PRESETS[k].name)).join('')}${level('custom', 'Custom')}</div><div class="lvlwhat">${mine ? (kind === 'rampage' || kind === 'endless' || kind === 'sandbox' ? SHORT[mine] : PRESETS[mine].what) : RULES.filter((q) => r[q.id]).map((q) => q.name + (q.points.length > 1 ? ` ${r[q.id]}` : '')).join(', ')}.${bonus}</div>`}
       <div class="row"><button class="btn" data-a="play">Play</button>${daily ? '' : '<button class="btn" data-a="duo">Play together</button>'}<button class="btn alt" data-a="code">Run code</button><button class="btn alt" data-a="how">How to play</button><button class="btn alt" data-a="set">Settings</button><button class="btn alt" data-a="q">Graphics: ${low ? 'light' : 'full'}</button>
 </div>
       <div class="best">${this.record(kind)}${save.rep && toNext() ? `${toNext()} more reputation unlocks an upgrade.` : ''}</div></div></div>`, {
@@ -778,6 +804,7 @@ export class Hud {
       <div><h3 class="disp" style="color:#c2521a">Freight Train</h3><p>A full meter fuses you with the crew for ${T.freight.time} seconds. Runs through nearly anything. Special: Full Stop shockwave.</p></div>
       <div><h3 class="disp" style="color:#6a3fd0">Drafting Glove</h3><p>Hidden nearby in every run. Follow the violet chalk, then draft planes, hammers, cannons, walls, ramps and springs out of light.</p></div></div>
       ${this.input.device === 'touch' ? '<p style="font-size:14px">Left thumb moves. Drag on the right to look around. Hits go where you push the stick.</p>' : `<table class="keys">${KEY_ROWS}</table>`}
+      <p style="font-size:14px"><b>Fight:</b> tap attack and the third blow is a big one. Hold it and let go for a heavy blow, which in the air goes wherever you look. The orange ring shows who is next. Buildings come down too, if you keep at them.</p>
       <p style="font-size:14px"><b>Break the Levy's grip:</b> smash their meters, cameras, billboards and toll booths, wreck cars and show off. Jobs loosen it most and earn upgrades, and some pairs fuse into something wild. Beat two lieutenants and empty the bar, and one of two bosses comes out. Beat it, and you can cash out or cross the bridge to the mainland for a tougher second half.</p><p style="font-size:14px"><b>Hold your ground:</b> every job decides a district. Win and it is free: you heal faster there and the boss gets weaker. Fail, or leave a call too long, and the Levy moves back in. ${T.notice.most} failed jobs bring the boss early, and that is a fight you can lose.</p><p style="font-size:14px"><b>Wanted stars:</b> chaos earns them. Every star pays more points and tokens, and sends more after you: bigger crews, then response squads, then Collectors, then a lieutenant. Lie low to cool off. A knockout costs you two.</p><p style="font-size:14px"><b>Playing together:</b> stand close with a full meter and both press Merge. Whoever pressed first steers, the other aims and attacks. You take turns choosing upgrades.</p><p style="font-size:14px"><b>Other modes:</b> ${(['rampage', 'endless', 'rush'] as Mode[]).map((k) => `${KIND[k][0]}: ${KIND[k][1].replace(/^./, (c) => c.toLowerCase())}.`).join(' ')} Daily: the same city, hero and rules for everyone, new at midnight UTC, and only your first try counts.</p><button class="btn" data-a="back">Got it</button></div></div>`, { back });
   }
 
@@ -799,6 +826,7 @@ export class Hud {
     const rows: [string, string][] = [['Score', n(w.score)]]; if (!w.day) rows.push(['Best score', `${n(Math.max(old, w.score))}${w.score > old ? ' (new!)' : ''}`]);
     const show: [string, string][] = [['Best combo', String(w.bestCombo)], ['Best style', RANKS[w.bestStyle] || 'None']];
     if (w.mode === 'rampage') return { head: "Time's up", text: '', rows: [...rows, ['Most stars', `${b.top} of 5`], ['Extra time won', `${b.won}s`], ...show] };
+    if (w.mode === 'sandbox') return { head: 'Playtime is over', text: '', rows: [...rows, ['Buildings flattened', String(w.razed)], ['Bystanders launched', String(w.bonked)], ...show] };
     if (w.mode === 'endless') return { head: `You held out until round ${b.round + 1}`, text: (w.lives === 0 ? out : 'The boss got the last word.') + keep, rows: [...rows, ['Best round', String(save.round)], ['Time', clock(w.time)], ['Jobs done', String(w.solved)], ...show] };
     if (w.mode === 'rush') return { head: lost ? `Beaten in fight ${Math.min(FIGHTS, b.stage + 1)} of ${FIGHTS}` : 'All six beaten', text: lost ? out + keep : '', rows: [...rows, ['Time', clock(w.time)], ...(save.fastest ? [['Fastest win', `${clock(save.fastest)}${!lost && save.fastest === w.time ? ' (new!)' : ''}`] as [string, string]] : []), ...show] };
     const free: [string, string] = [w.area === 'mainland' ? 'Mainland districts' : 'Free districts', `${w.free.length} of ${districtsOf(w).length}`];

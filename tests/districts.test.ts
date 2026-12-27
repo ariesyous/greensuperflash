@@ -42,7 +42,7 @@ describe('awnings and washing lines', () => {
     expect(BOUNCERS.filter((b) => b.kind === 'awning').length).toBeGreaterThan(40); expect(BOUNCERS.filter((b) => b.kind === 'line').length).toBeGreaterThan(20);
     for (const b of BOUNCERS) { expect(districtAt(b.x, b.z)).toMatch(/oldtown|foundry|downtown/); expect(CITY.some((q) => q.top > b.y && b.x > q.x0 && b.x < q.x1 && b.z > q.z0 && b.z < q.z1), JSON.stringify(b)).toBe(false); }
   });
-  const drop = (kind: 'awning' | 'line', buttons = 0) => { const w = still(), b = BOUNCERS.find((q) => q.kind === kind)!, p = place(w, b.x, b.z, b.y + 1.5); p.ground = false; let top = 0; const seen = run(w, 1.2, () => { top = Math.max(top, p.y); return input({ buttons }); }); return { top, b, seen }; };
+  const drop = (kind: 'awning' | 'line', buttons = 0) => { const w = still(), b = BOUNCERS.find((q) => q.kind === kind)!, p = place(w, b.x, b.z, b.y + 1.5); p.ground = false; p.prev = buttons; let top = 0; const seen = run(w, 1.2, () => { top = Math.max(top, p.y); return input({ buttons }); }); return { top, b, seen }; };
   it('throw you high enough to reach the roofs, and higher with jump held', () => {
     for (const kind of ['awning', 'line'] as const) { const a = drop(kind); expect(a.seen.some((e) => e.k === 'bounce')).toBe(true); expect(a.top).toBeGreaterThan(8); expect(drop(kind, Btn.Jump).top).toBeGreaterThan(a.top + 2); }
   });

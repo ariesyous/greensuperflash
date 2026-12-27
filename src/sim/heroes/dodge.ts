@@ -33,7 +33,7 @@ export function dodge(w: World, p: Player, i: InputFrame) {
   const x = m > 0.2 ? i.mx / m : -Math.sin(p.facing), z = m > 0.2 ? i.mz / m : -Math.cos(p.facing);
   const perfect = p.invuln <= 0 && closeCall(w, p), keep = Math.max(0, p.vx * x + p.vz * z);
   p.dodgeT = D.time; p.dodgeCd = perfect ? 0.2 : D.cd; p.invuln = Math.max(p.invuln, D.invuln);
-  p.atkT = 0; p.wall = false; p.keepSpeed = keep;
+  p.atkT = 0; p.pow = -1; p.hold = Math.min(0, p.hold); p.wall = false; p.keepSpeed = keep;
   const s = Math.max(D.speed, keep * 1.1);
   p.vx = x * s; p.vz = z * s;
   emit(w, 'dodge', p.x, p.y + 1, p.z);

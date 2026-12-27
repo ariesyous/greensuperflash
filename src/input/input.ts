@@ -145,8 +145,8 @@ export class Input {
     return { x, y: this.invert ? -y : y };
   }
 
-  /** Build this step's input. Movement is relative to where the camera is looking. Pass `look` for a hero who aims with a crosshair. */
-  sample(yaw: number, look?: Omit<Look, 'ease'>): InputFrame {
+  /** Build this step's input. Movement is relative to where the camera is looking. `look` is the line through the middle of the screen, and `cross` is for a hero who always aims along it. */
+  sample(yaw: number, look?: Omit<Look, 'ease'>, cross = !!look): InputFrame {
     let sx = 0, sy = 0, buttons = this.held | this.latch;
     const k = (c: string) => this.down.has(c);
     if (k('KeyD')) sx++; if (k('KeyA')) sx--; if (k('KeyW')) sy++; if (k('KeyS')) sy--;
@@ -165,7 +165,7 @@ export class Input {
 
     const s = Math.sin(yaw), c = Math.cos(yaw), mx = sx * c + sy * s, mz = sy * c - sx * s, m = Math.hypot(mx, mz);
     // Attacks go where you push. Standing still, they go where you look.
-    const aim = m > 0.25 && !look ? { x: mx / m, z: mz / m } : { x: s, z: c };
+    const aim = m > 0.25 && !cross ? { x: mx / m, z: mz / m } : { x: s, z: c };
     const out: InputFrame = { mx, mz, ax: aim.x, az: aim.z, buttons, blueprint: this.blueprint, pick: this.choosing ? this.pick : -1 };
     if (look) out.look = { ...look, ease: EASE[this.device] };
     this.latch = 0; this.blueprint = -1; this.pick = -1;

@@ -19,7 +19,7 @@ export function rivalSettled(w: World): boolean {
   return false;
 }
 
-const STUDY: Tag[] = ['dash', 'air', 'slip', 'throw', 'punch', 'slam', 'charge', 'beam', 'tool', 'draft'];
+const STUDY: Tag[] = ['dash', 'air', 'slip', 'throw', 'punch', 'slam', 'charge', 'beam', 'tool', 'draft', 'heavy'];
 export const favourite = (w: World): Tag => STUDY.reduce((a, b) => ((w.used[b] ?? 0) > (w.used[a] ?? 0) ? b : a), STUDY[0]);
 
 export function arrive(w: World) {

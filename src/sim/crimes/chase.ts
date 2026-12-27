@@ -3,6 +3,7 @@ import { ROOFS } from '../city';
 import { dropTokens, emit } from '../combat';
 import { spawnEnemy } from '../enemies/levy';
 import { nextRandom, pick } from '../rng';
+import { fallen, ROOF_BOX } from '../ruin';
 import { nearestHero } from '../who';
 import type { Crime, World } from '../types';
 
@@ -18,8 +19,9 @@ export function hide(s: { rng: number }, c: Crime, lead: { x: number; z: number 
 
 /** Off to whichever roof takes them furthest from the nearest hero, without doubling straight back. */
 function choose(w: World, c: Crime) {
-  const p = nearestHero(w, c); let best = -Infinity, to = c.toI;
-  for (const i of ROOFS[c.toI].near) {
+  const p = nearestHero(w, c), up = (i: number) => !fallen(w, ROOF_BOX[i]); let best = -Infinity, to = c.toI;
+  // With every roof nearby gone, it is one enormous leap to any that is left.
+  for (const i of ROOFS[c.toI].near.some(up) ? ROOFS[c.toI].near.filter(up) : ROOFS.map((_, n) => n).filter((n) => up(n) && n !== c.toI)) {
     const r = ROOFS[i], s = Math.hypot(r.x - p.x, r.z - p.z) + nextRandom(w) * 12 - (i === c.fromI ? 14 : 0);
     if (s > best) { best = s; to = i; }
   }

@@ -2,11 +2,21 @@
 
 A free 3D superhero game that runs in the browser, on computers and phones, alone or with a friend online. Pick one of three original heroes, clean up the bay city of Port Meridian, and build a different hero every run.
 
-- **Quickstep**, a courier who builds momentum, runs up walls and skims across water
-- **Tonnage**, a dockworker who flies, throws cars and drops like an anvil
+- **Quickstep**, a courier who builds momentum, runs up walls, glides and skims across water
+- **Tonnage**, a dockworker who flies, throws cars, dives through buildings and drops like an anvil
 - **Plumbline**, a surveyor who hovers on a sheet of light, fires a ruled beam wherever the crosshair points and drafts giant tools as attacks
 - **Freight Train**, when a full Merge meter fuses the crew for 20 seconds
 - **The Drafting Glove**, hidden nearby in every run, which drafts planes, hammers, cannons, walls, ramps and springs out of light
+
+## Fighting and wrecking
+
+- **Tap** attack and the blows chain by themselves: left, right, and a finisher that sends people across the street. Pressing a little early still counts.
+- **Hold** it to wind up a heavy blow, and let go. On the ground it clears the street ahead. In the air it goes wherever you are looking, walls included.
+- An orange ring shows who is next. A dodge gets you out of anything, and hitting back right after one is a counter.
+- Tonnage can keep hold of attack next to a dazed crook to pick them up, and let go to throw them.
+- Quickstep can jump again in mid-air, and hold jump to glide.
+- **Buildings come down.** Hit one with anything and it cracks, smokes and falls. It flattens whoever is below and leans on its neighbours, so a row can go like dominoes. A few that jobs and bosses need stay up.
+- Passers-by who are in the way go flying. They always get up again, and they always have something to say about it.
 
 ## How a run goes
 
@@ -32,7 +42,7 @@ The city reacts. People run, cheer and film, and a crowd fills your Merge meter 
 
 Between jobs there are pickpockets to chase, toll booths to clear, hoop races, tokens, and carts that sell extra upgrades. Runs earn reputation, which unlocks more upgrades. Progress is saved in your browser.
 
-Repeating one move makes it weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
+Repeating one move makes it a little weaker, and mixing moves raises your style. Dodging at the last moment slows everything but you.
 
 ## Across the bridge
 
@@ -47,6 +57,7 @@ Crossing takes your upgrades and your stars to the mainland, which is about as l
 
 Everything above is a **Classic** run. Pick another on the title screen:
 
+- **Sandbox**: no jobs, no clock and no way to lose. Softer walls, and everyone is fair game. Chaos brings stars and crooks to fight, every few buildings earn an upgrade, and once the city is flat it gets built again.
 - **Rampage**: three minutes, no jobs, pure destruction. Stars come fast and each new one is an upgrade. Long chains win a little more time, knockouts cost some, and whatever you smash goes back up once you are out of sight.
 - **Endless**: beat the boss and the Levy retakes the city, tougher each round, while you keep your upgrades. Three knockouts end it.
 - **Boss rush**: three lieutenants, the Adjuster and both bosses in a row, with an upgrade after each. Your fastest win is kept.
@@ -84,7 +95,7 @@ Two browsers are introduced by PeerJS's free public service and then connect to 
 |---|---|---|---|
 | Move | WASD | Left stick | Left thumb |
 | Look | Mouse or arrow keys | Right stick | Drag on the right |
-| Attack, grab, throw, hold for beam | Left click or J | X | Hit / Beam |
+| Attack, grab, throw. Hold for a heavy blow or the beam | Left click or J | X | Hit / Beam |
 | Special | Right click or K | Y | Slip / Drop / Tool / Stop |
 | Jump, fly up / down | Space / C | A / Left bumper | Jump / Down |
 | Dodge | Shift | B | Dodge |

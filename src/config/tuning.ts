@@ -8,18 +8,22 @@ export const T = {
   koTime: 2.5,
 
   dodge: { speed: 25, time: 0.26, cd: 0.62, invuln: 0.32, slow: 1.5, slowTo: 0.28 },
-  style: { decay: 4.5, ranks: [18, 40, 64, 88], stale: 0.17, fresh: 1.3, floor: 0.4 },
+  style: { decay: 4.5, ranks: [18, 40, 64, 88], stale: 0.12, fresh: 1.3, floor: 0.6 },
+  /** `buffer` is how early a press still counts. Hold Attack for `hold` seconds to start winding up a heavy blow, which goes off by itself at `full`. `link` is how long a combination waits for its next press. */
+  attack: { buffer: 0.24, hold: 0.26, full: 0.95, link: 0.75, sticky: 0.5 },
 
   quickstep: {
     max: 40, accel: 21, burst: 70, burstUntil: 14, grip: 6.5, brake: 75, friction: 34, jump: 14,
-    dashSpeed: 52, dashTime: 0.17, dashCd: 0.3, dashDmg: 13, dashSpeedDmg: 19, dashKb: 11,
+    dashSpeed: 52, dashTime: 0.17, dashCd: 0.24, dashDmg: 12, dashSpeedDmg: 17, dashKb: 9, finish: 1.7, finishKb: 23, finishCd: 0.42,
+    heavyDmg: 34, heavyMore: 50, heavySpeed: 74, heavyTime: 0.2, heavyKb: 27, glide: 6.5,
     wallMin: 13, wallDrain: 9, vaultMin: 12, waterMin: 17,
     slipTime: 2.6, slipCd: 7, slipRadius: 6.5, slipFling: 26, slipDmg: 20,
   },
   tonnage: {
     max: 13, accel: 70, grip: 10, brake: 70, friction: 50, jump: 12,
     airMax: 27, airAccel: 40, rise: 15, sink: 19, ceiling: 34,
-    punchDmg: 26, punchKb: 17, punchRange: 3.6, punchCd: 0.36, throwSpeed: 42, chargeDmg: 30, chargeSpeed: 44,
+    punchDmg: 26, punchKb: 9, punchRange: 3.6, punchCd: 0.29, lunge: 7.5, lungeSpeed: 34, finish: 1.6, finishKb: 27, finishCd: 0.5, throwSpeed: 42, chargeDmg: 30, chargeSpeed: 46, chargeCd: 0.42,
+    heavyDmg: 48, heavyMore: 62, heavySpeed: 62, heavyKb: 34, heavyR: 3.4,
     slamSpeed: 62, slamCd: 3.5, slamRadius: 5, slamDmg: 28,
   },
   plumbline: {
@@ -128,6 +132,12 @@ export const T = {
   endless: { count: 2, perAct: 2, job: 16, rest: 3, picks: 1, hp: 0.22, dmg: 0.16, boss: 0.25, elites: 0.06 },
   /** Boss rush: seconds before the first fight and between fights, how tough each lieutenant is, and what a win brings. */
   rush: { first: 1.2, rest: 2.5, hp: [0.8, 1, 1.2], picks: 1, meter: 30, pace: 2 },
+  /** Sandbox: an upgrade after `first` buildings, then after `more` extra each time. Crooks toughen up every `pace` buildings, and once `share` of the city is flat it all gets built again. `rage` is how much faster stars come. */
+  sandbox: { first: 3, more: 1, pace: 9, share: 0.85, rage: 2.5, squad: [0, 22, 19, 17, 15, 14], barrels: 45 },
+  /** What it takes to knock a building down: `base` plus `size` for its volume to the `power`. `tough` is how much harder that is when there is a city to save. A falling one leans on whatever is within `reach` for up to `shove` of its strength. */
+  ruin: { base: 40, size: 5, power: 0.55, tough: 1.5, low: 1.6, delay: 0.55, reach: 3.5, shove: 0.55, crook: 18, dmg: 34, most: 15, score: 80, each: 0.8, anger: 0.2 },
+  /** Passers-by who get in the way. */
+  bonk: { up: 8, kb: 0.9, lie: 1.1, score: 20, anger: 0.05 },
   overtime: { coins: 12, help: 17 },
   bargain: { chance: 0.34, dmg: 2, special: 2, cost: 4, grip: 12, meter: 2, spill: 9, tokens: 3, crew: 2 },
 

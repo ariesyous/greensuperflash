@@ -135,7 +135,7 @@ function feel(list: GameEvent[]) {
     const d = Math.hypot(e.x - p.x, e.y - p.y - 1, e.z - p.z);
     if (e.k === 'finale') knock(0.9, 240); else if (e.k === 'merge' || e.k === 'bossBreak' || e.k === 'bossDead') knock(1, 380);
     else if (e.k === 'hurt' && d < 3) knock(0.6, 130); else if (e.k === 'ko' && d < 3) knock(1, 420); else if (e.k === 'perfect' && d < 4) knock(0.4, 80);
-    else if (e.k === 'heavy' && d < 7) knock(0.42, 70); else if (e.k === 'hit' && d < 6) knock(0.16, 35); else if (e.k === 'shock' && d < 14) knock(0.7, 170); else if (e.k === 'boom' && d < 18) knock(0.65 - d * 0.02, 190);
+    else if (e.k === 'heavy' && d < 7) knock(0.42, 70); else if (e.k === 'finish' && d < 7) knock(0.75, 120); else if (e.k === 'raze' && d < 50) knock(1 - d * 0.012, 420); else if (e.k === 'crack' && d < 9) knock(0.35, 60); else if (e.k === 'charged' && d < 3) knock(0.2, 40); else if (e.k === 'hit' && d < 6) knock(0.16, 35); else if (e.k === 'shock' && d < 14) knock(0.7, 170); else if (e.k === 'boom' && d < 18) knock(0.65 - d * 0.02, 190);
   }
   if (power) input.rumble(power, ms);
 }
@@ -147,13 +147,15 @@ function report(list: GameEvent[]) {
   if (list.some((e) => e.k === 'cross')) view.cam.snap(world); // look where you are going
   if (link) return; // two players share one clock, so it cannot stop for either of them
   if (list.some((e) => HEAVY.has(e.k))) freeze = 0.045;
+  const end = list.find((e) => e.k === 'finish'); if (end) freeze = 0.05 + end.n * 0.02; // the last blow of a combination hangs in the air
+  if (list.some((e) => e.k === 'raze' && Math.hypot(e.x - view.cam.x, e.z - view.cam.z) < 40)) freeze = 0.07;
   if (list.some((e) => e.k === 'finale')) { freeze = 0.07; drag = 0.5; }
 }
 function offerChanged(had: boolean) {
   if (!!world.offer === had) return;
   if (world.offer) { input.clear(); input.free(); } else if (input.device === 'keys') input.capture(canvas);
 }
-const local = () => { input.choosing = !!world.offer; return input.sample(view.cam.yaw, hud.self(world).hero === 'plumbline' && hud.self(world).rider < 0 ? view.cam.sight() : undefined); };
+const local = () => { input.choosing = !!world.offer; const p = hud.self(world); return input.sample(view.cam.yaw, p.rider < 0 && p.hero !== 'freight' ? view.cam.sight() : undefined, p.hero === 'plumbline' && p.rider < 0); };
 
 function advanceDuo(dt: number) {
   const l = link!; bank = Math.min(bank + dt, 0.1);
